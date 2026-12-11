@@ -4,13 +4,7 @@ system page, network (ports, bonds, WireGuard, OpenVPN, rollback), SMB with acco
 HTTPS through Let's Encrypt, the first install on the real NAS, byonas's own alert mails. First
 person singular, English, about 1700 words.
 
-Screenshots still to take (on the NAS or the VM, no internal addresses or host names in view):
-- 03-network.png: System > Network, the port list, ideally with the dialog open on the "Kept as they
-  are" list
-- 03-rollback.png: the banner that counts down to the rollback after a network change
-- 03-smb-accounts.png: Shares > Accounts with a share-only account and a group
-- 03-alerts.png: Alerts > Who mails, with byonas itself as a sender
-- 03-overview.png: the overview with the board, memory modules and the charts
+Screenshots taken on the dev VM on 2026-12-11 (scratchpad shoot3.js).
 
 ---
 
@@ -38,6 +32,8 @@ A NAS that doesn't tell you when something breaks isn't safe; it's just quiet. D
 byonas sets up msmtp as the system's sendmail, so root's mail goes through your own mail server to your own address, and then checks each sender. Does zed have an address to mail? Is smartd running, and does its config say `-m root`? Is the `mail` command installed that both of them call? Each sender shows up with what it mails, or why it doesn't, plus the command that fixes it. A test button sends a mail the same way the alerts go.
 
 Some problems no Debian program mails about: a pool filling up, automatic snapshots that stopped, a disk that has shown warnings for days. byonasd now mails those itself. Once an hour it reads what the overview reads and sends one mail when an alert opens and one when it is solved. It keeps the open ones in a small state file, so nothing is mailed twice. Two details mattered. A pool at 90% opens an alert, but it only closes below 85%, otherwise a pool hovering around the line mails every hour. And a disk that is asleep doesn't count as healthy: byonas doesn't wake disks to read their SMART data, so an alert for a sleeping disk stays open until the disk can be read again.
+
+![Alerts > Who mails: byonas itself is one of the senders, with the alert it has open and mailed.](img/03-alerts.png)
 
 ## The network, with a way back
 
@@ -85,6 +81,8 @@ The page also checks what the name points to on your own network. A certificate 
 ## Smaller things that make it feel finished
 
 The overview now shows the machine itself: the board, the BIOS version, the memory modules per slot, and charts of processor load, memory use and temperature over the last hour or day. Every page keeps itself current, so the page you left open in a tab doesn't lie. Where a page used to say "run `apt install samba`", it now has an Install button. byonasd only installs names from a fixed list, in a systemd unit of its own, and the page follows the job. Your profile page lets you change your name and your login password, after checking the current one through PAM. And the browser tab finally has an icon.
+
+![The overview: what needs attention first, then the machine, its pools and the last hour of processor and memory use.](img/03-overview.png)
 
 ## What went wrong
 
