@@ -30,6 +30,7 @@ async function load() {
     overview.value = await getOverview(inflight.signal)
     error.value = ''
     loadedAt.value = new Date()
+    forgetGone()
     loadHistory()
   } catch (e) {
     if ((e as Error).name === 'AbortError') return
@@ -48,6 +49,26 @@ function disks(a: RaidArray): string {
   let s = `${a.working} of ${a.disks}`
   if (a.sync) s += `, ${a.sync} ${a.progress?.toFixed(1)}%`
   return s
+}
+
+// Notes can be dismissed in this browser. A note is known by its text with
+// the numbers left out, so "45% done" stays dismissed at 46%; once a note
+// is gone from the overview its dismissal is forgotten, so it shows again
+// when it comes back.
+const DISMISSED = 'byonas-dismissed-notes'
+const dismissed = ref<string[]>(JSON.parse(localStorage.getItem(DISMISSED) ?? '[]'))
+const noteKey = (n: string) => n.replace(/\d+(?:[.,]\d+)?/g, '#')
+const shownNotes = computed(() => overview.value?.notes.filter((n) => !dismissed.value.includes(noteKey(n))) ?? [])
+const hiddenNotes = computed(() => (overview.value?.notes.length ?? 0) - shownNotes.value.length)
+function keepDismissed(list: string[]) {
+  dismissed.value = list
+  localStorage.setItem(DISMISSED, JSON.stringify(list))
+}
+const dismiss = (n: string) => keepDismissed([...dismissed.value, noteKey(n)])
+const showHidden = () => keepDismissed([])
+function forgetGone() {
+  const keys = overview.value?.notes.map(noteKey) ?? []
+  keepDismissed(dismissed.value.filter((k) => keys.includes(k)))
 }
 
 // The charts: one range for all of them, set in the row above.
@@ -401,11 +422,21 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section v-if="!error && overview.notes.length" class="card">
-        <header class="card__head"><h2>Good to know</h2></header>
+      <section v-if="!error && shownNotes.length" class="card">
+        <header class="card__head">
+          <h2>Good to know</h2>
+          <div class="actions">
+            <button v-if="hiddenNotes" type="button" class="ghost compact small" @click="showHidden">Show {{ hiddenNotes }} hidden</button>
+          </div>
+        </header>
         <div class="card__body">
           <ul class="notes">
-            <li v-for="note in overview.notes" :key="note">{{ note }}</li>
+            <li v-for="note in shownNotes" :key="note">
+              <button type="button" class="ghost compact note__close" title="Dismiss" :aria-label="`Dismiss: ${note}`" @click="dismiss(note)">
+                <Icon name="cross" />
+              </button>
+              {{ note }}
+            </li>
           </ul>
         </div>
       </section>

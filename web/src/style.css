@@ -371,6 +371,22 @@ thead th,
   color: var(--muted);
 }
 
+.notes li {
+  display: flow-root;
+}
+
+.notes li + li {
+  margin-top: 0.35rem;
+}
+
+/* The cross on the right; the bullet stays. */
+.note__close {
+  float: right;
+  margin-left: 0.75rem;
+  padding: 0.15rem;
+  color: var(--muted);
+}
+
 /* Tables sit flush in their card. */
 .table-wrap {
   overflow-x: auto;
