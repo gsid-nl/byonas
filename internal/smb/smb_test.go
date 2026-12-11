@@ -329,3 +329,93 @@ func TestGroupAndTimeMachine(t *testing.T) {
 		t.Error("a size of lots was accepted")
 	}
 }
+
+// TestAccounts: byonas makes accounts for the shares only, removes only
+// those, and keeps groups that a share or an account still needs.
+func TestAccounts(t *testing.T) {
+	m, f, conf := newTest(t)
+	ctx := context.Background()
+	changes := func() (out []string) {
+		for _, c := range f.calls {
+			if !strings.HasPrefix(c, "pdbedit ") && !strings.HasPrefix(c, "systemctl ") {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	for name, a := range map[string]AccountArgs{
+		"capitals":      {Name: "Kees", Password: "longenough"},
+		"exists":        {Name: "anna", Password: "longenough"},
+		"a group":       {Name: "family", Password: "longenough"},
+		"short":         {Name: "kees", Password: "short"},
+		"unknown group": {Name: "kees", Password: "longenough", Groups: []string{"nope"}},
+		"own group":     {Name: "kees", Password: "longenough", Groups: []string{"guido"}},
+		"comma":         {Name: "kees", FullName: "Kees, de", Password: "longenough"},
+	} {
+		if err := m.AddAccount(ctx, a); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if len(changes()) != 0 {
+		t.Fatalf("calls on refused accounts: %q", f.calls)
+	}
+	if err := m.AddAccount(ctx, AccountArgs{Name: "kees", FullName: "Kees de Vries", Password: "longenough", Groups: []string{"family"}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"adduser --disabled-login --no-create-home --home /nonexistent --shell /usr/sbin/nologin --comment Kees de Vries kees",
+		"smbpasswd -s -a kees",
+		"adduser kees family",
+	}
+	if !slices.Equal(changes(), want) || !slices.Contains(f.stdin, "longenough\nlongenough\n") {
+		t.Errorf("calls %q", f.calls)
+	}
+
+	// kees now exists, for the shares only, and a share names him and
+	// the family.
+	b, _ := os.ReadFile(m.Passwd)
+	os.WriteFile(m.Passwd, append(b, "kees:x:1002:1002:Kees de Vries:/nonexistent:/usr/sbin/nologin\n"...), 0o644)
+	c, _ := os.ReadFile(conf)
+	os.WriteFile(conf, append(c, "\n[photos]\n\tpath = /srv\n\tvalid users = kees @family\n"...), 0o644)
+	st, err := m.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(st.Users, func(u User) bool { return u.Name == "kees" })
+	if i < 0 || !st.Users[i].ShareOnly || st.Users[0].ShareOnly {
+		t.Errorf("users %+v", st.Users)
+	}
+	f.calls = nil
+	if err := m.DeleteAccount(ctx, "guido"); err == nil || !strings.Contains(err.Error(), "can log in") {
+		t.Errorf("deleted an account that logs in: %v", err)
+	}
+	if err := m.DeleteAccount(ctx, "kees"); err == nil || !strings.Contains(err.Error(), "photos") {
+		t.Errorf("deleted an account a share names: %v", err)
+	}
+	if err := m.DeleteGroup(ctx, "family"); err == nil || !strings.Contains(err.Error(), "photos") {
+		t.Errorf("deleted a group a share uses: %v", err)
+	}
+	if err := m.DeleteGroup(ctx, "users"); err == nil {
+		t.Error("deleted users")
+	}
+	if len(changes()) != 0 {
+		t.Fatalf("calls on refused deletes: %q", f.calls)
+	}
+	os.WriteFile(conf, c, 0o644)
+	if err := m.DeleteAccount(ctx, "kees"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetMembers(ctx, GroupArgs{Name: "family", Members: []string{"guido"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AddGroup(ctx, GroupArgs{Name: "friends", Members: []string{"anna"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.DeleteGroup(ctx, "family"); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"deluser kees", "adduser guido family", "deluser anna family", "addgroup friends", "adduser anna friends", "delgroup family"}
+	if !slices.Equal(changes(), want) {
+		t.Errorf("calls %q", f.calls)
+	}
+}

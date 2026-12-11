@@ -176,6 +176,14 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		func(v *smb.PasswordArgs, r *http.Request) { v.User = r.PathValue("user") })))
 	mux.HandleFunc("DELETE /api/smb/users/{user}", a.requireSession(act(a, "smb.unuser",
 		func(v *smb.UserArgs, r *http.Request) { v.User = r.PathValue("user") })))
+	mux.HandleFunc("POST /api/smb/accounts", a.requireSession(act[smb.AccountArgs](a, "smb.account.add", nil)))
+	mux.HandleFunc("DELETE /api/smb/accounts/{user}", a.requireSession(act(a, "smb.account.delete",
+		func(v *smb.UserArgs, r *http.Request) { v.User = r.PathValue("user") })))
+	mux.HandleFunc("POST /api/smb/groups", a.requireSession(act[smb.GroupArgs](a, "smb.group.add", nil)))
+	mux.HandleFunc("PUT /api/smb/groups/{group}/members", a.requireSession(act(a, "smb.group.members",
+		func(v *smb.GroupArgs, r *http.Request) { v.Name = r.PathValue("group") })))
+	mux.HandleFunc("DELETE /api/smb/groups/{group}", a.requireSession(act(a, "smb.group.delete",
+		func(v *smb.GroupArgs, r *http.Request) { v.Name = r.PathValue("group") })))
 	mux.HandleFunc("GET /api/stacks", a.requireSession(a.stacks))
 	mux.HandleFunc("POST /api/stacks", a.requireSession(act[stacks.ComposeArgs](a, "stacks.create", nil)))
 	mux.HandleFunc("POST /api/stacks/check", a.requireSession(act[struct{}](a, "stacks.check", nil)))

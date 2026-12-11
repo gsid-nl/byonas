@@ -175,7 +175,7 @@ useLive(load, 15_000)
     :tabs="[
       { id: 'nfs', label: 'NFS', count: status?.exports.length },
       { id: 'smb', label: 'SMB' },
-      { id: 'passwords', label: 'Samba passwords' },
+      { id: 'passwords', label: 'Accounts' },
     ]"
   />
 

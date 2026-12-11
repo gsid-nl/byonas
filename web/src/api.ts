@@ -506,6 +506,7 @@ export interface SmbShare {
 export interface SmbGroup {
   name: string
   members: string[]
+  primary?: string[] // members for whom it is their own group: they stay in it
 }
 
 export interface SmbUser {
@@ -513,6 +514,7 @@ export interface SmbUser {
   full_name?: string
   samba: boolean
   disabled?: boolean
+  share_only?: boolean // cannot log in on the NAS: an account for the shares, byonas may remove it
 }
 
 export interface SmbStatus {
@@ -543,6 +545,13 @@ export const deleteSmbShare = (name: string) => request<void>('DELETE', `/api/sm
 export const setSmbPassword = (user: string, password: string) =>
   request<void>('PUT', `/api/smb/users/${encodeURIComponent(user)}/password`, { password })
 export const deleteSmbUser = (user: string) => request<void>('DELETE', `/api/smb/users/${encodeURIComponent(user)}`, {})
+export const addSmbAccount = (a: { name: string; full_name: string; password: string; groups: string[] }) =>
+  request<void>('POST', '/api/smb/accounts', a)
+export const deleteSmbAccount = (user: string) => request<void>('DELETE', `/api/smb/accounts/${encodeURIComponent(user)}`, {})
+export const addSmbGroup = (name: string, members: string[]) => request<void>('POST', '/api/smb/groups', { name, members })
+export const setSmbGroupMembers = (name: string, members: string[]) =>
+  request<void>('PUT', `/api/smb/groups/${encodeURIComponent(name)}/members`, { members })
+export const deleteSmbGroup = (name: string) => request<void>('DELETE', `/api/smb/groups/${encodeURIComponent(name)}`, {})
 
 export interface MailSetup {
   installed: boolean

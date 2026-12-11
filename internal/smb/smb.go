@@ -29,6 +29,9 @@ type User struct {
 	// Samba: the account has a Samba password; Disabled: it is switched off.
 	Samba    bool `json:"samba"`
 	Disabled bool `json:"disabled,omitempty"`
+	// ShareOnly: it cannot log in on the machine (shell nologin): an
+	// account for the shares, which byonas may remove.
+	ShareOnly bool `json:"share_only,omitempty"`
 }
 
 // Group is a group whose files a share can be given: the users group, or
@@ -36,6 +39,9 @@ type User struct {
 type Group struct {
 	Name    string   `json:"name"`
 	Members []string `json:"members"`
+	// Primary are the members for whom it is the own group (in passwd),
+	// which stay in it.
+	Primary []string `json:"primary,omitempty"`
 }
 
 // Status is what smb.list returns.
@@ -194,7 +200,7 @@ func (m *Manager) groups() ([]Group, error) {
 		if err != nil || gid != 100 && (gid < 1000 || gid >= 60000) {
 			continue
 		}
-		g := Group{Name: f[0], Members: slices.Clone(primary[f[2]])}
+		g := Group{Name: f[0], Members: slices.Clone(primary[f[2]]), Primary: primary[f[2]]}
 		for _, u := range strings.Split(f[3], ",") {
 			if u != "" && !slices.Contains(g.Members, u) {
 				g.Members = append(g.Members, u)
@@ -231,7 +237,7 @@ func linuxUsers(passwd string) ([]User, error) {
 			continue
 		}
 		full, _, _ := strings.Cut(f[4], ",")
-		list = append(list, User{Name: f[0], FullName: full})
+		list = append(list, User{Name: f[0], FullName: full, ShareOnly: shareOnly(f[6])})
 	}
 	return list, nil
 }
@@ -526,13 +532,8 @@ func (m *Manager) HandlePassword(ctx context.Context, raw json.RawMessage) (any,
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case len(a.Password) < 8:
-		return nil, rpc.BadRequest("a password has at least 8 characters")
-	case len(a.Password) > 128:
-		return nil, rpc.BadRequest("a password has at most 128 characters")
-	case strings.ContainsAny(a.Password, "\n\r\x00"):
-		return nil, rpc.BadRequest("a password cannot hold a line break")
+	if err := checkPassword(a.Password); err != nil {
+		return nil, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
