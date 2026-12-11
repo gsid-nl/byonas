@@ -69,7 +69,7 @@ func TestNetworkdBond(t *testing.T) {
 	// networkd has made the bond.
 	nw := filepath.Join(m.NetworkDir, "10-byonas-")
 	f.links = `{"Interfaces":[` + strings.ReplaceAll(strings.ReplaceAll(ports, `"unmanaged"`, `"configured"`), `"HardwareAddress":[82,84,0,18,52,8`, `"NetworkFile":"`+nw+`PORT.network","HardwareAddress":[82,84,0,18,52,8`) +
-		`,{"Name":"bond0","Type":"ether","Kind":"bond","AdministrativeState":"configured","NetworkFile":"` + nw + `bond0.network","NetDevFile":"` + nw + `bond0.netdev","HardwareAddress":[82,84,0,18,52,87]}]}`
+		`,{"Name":"bond0","Type":"bond","Kind":"bond","AdministrativeState":"configured","NetworkFile":"` + nw + `bond0.network","HardwareAddress":[82,84,0,18,52,87]}]}`
 	f.links = strings.Replace(strings.Replace(f.links, "PORT", "enp0s6", 1), "PORT", "enp0s7", 1)
 	st, err := m.List(context.Background())
 	if err != nil {

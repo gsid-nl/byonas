@@ -73,6 +73,10 @@ type Status struct {
 // Manager reads and changes the network configuration.
 type Manager struct {
 	NetworkDir string // /etc/systemd/network
+	// NetdevDirs are where networkd reads .netdev files, a file in an
+	// earlier one hiding one of the same name in a later one; just
+	// NetworkDir when nil.
+	NetdevDirs []string
 	StateDir   string // /var/lib/byonas/network
 	Interfaces string // /etc/network/interfaces, of ifupdown
 	Ifup       string // /usr/sbin/ifup: there when ifupdown is installed
@@ -92,7 +96,9 @@ type Manager struct {
 
 // NewManager returns the Manager of this machine.
 func NewManager(log *slog.Logger) *Manager {
-	return &Manager{NetworkDir: "/etc/systemd/network", StateDir: "/var/lib/byonas/network", Interfaces: "/etc/network/interfaces", Ifup: "/usr/sbin/ifup",
+	return &Manager{NetworkDir: "/etc/systemd/network",
+		NetdevDirs: []string{"/etc/systemd/network", "/run/systemd/network", "/usr/local/lib/systemd/network", "/usr/lib/systemd/network"},
+		StateDir:   "/var/lib/byonas/network", Interfaces: "/etc/network/interfaces", Ifup: "/usr/sbin/ifup",
 		NetplanDirs: []string{"/lib/netplan", "/etc/netplan", "/run/netplan"}, Log: log,
 		Delay: 2 * time.Second, Window: 2 * time.Minute, run: run, now: time.Now}
 }
@@ -115,7 +121,6 @@ type link struct {
 	Type        string `json:"Type"`
 	Kind        string `json:"Kind"`
 	NetworkFile string `json:"NetworkFile"`
-	NetDevFile  string `json:"NetDevFile"`
 	Setup       string `json:"AdministrativeState"`
 	RawMAC      []int  `json:"HardwareAddress"`
 	noNetworkd  bool   // networkd does not run
@@ -176,7 +181,8 @@ func (m *Manager) links(ctx context.Context) ([]link, error) {
 	for _, l := range doc.Interfaces {
 		// Ethernet ports and bonds only: no loopback, bridges, veths or
 		// tunnels.
-		if l.Type != "ether" || (l.Kind != "" && l.Kind != "bond") || dockerName.MatchString(l.Name) {
+		bond := l.Kind == "bond" && (l.Type == "ether" || l.Type == "bond")
+		if !bond && (l.Type != "ether" || l.Kind != "") || dockerName.MatchString(l.Name) {
 			continue
 		}
 		list = append(list, l)

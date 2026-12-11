@@ -60,17 +60,19 @@ func (m *Manager) networkdBond(l link, c Config) Config {
 			got.Bond = c.Bond
 		}
 		return got
-	case l.noNetworkd || file == "" || l.NetDevFile == "":
+	}
+	netdev := m.findNetdev(l.Name)
+	if l.noNetworkd || file == "" || netdev == "" {
 		c.Why = "no network file sets this bond up: it was made by hand"
 		return c
 	}
-	c.Stack, c.File, c.netdev = "networkd", file, l.NetDevFile
+	c.Stack, c.File, c.netdev = "networkd", file, netdev
 	b, err := os.ReadFile(file)
 	if err != nil {
 		c.Why = err.Error()
 		return c
 	}
-	nd, err := os.ReadFile(l.NetDevFile)
+	nd, err := os.ReadFile(netdev)
 	if err != nil {
 		c.Why = err.Error()
 		return c
@@ -86,7 +88,7 @@ func (m *Manager) networkdBond(l link, c Config) Config {
 		why = ndWhy
 	case name != l.Name:
 		why = "its .netdev names " + name
-	case !in(file) || !in(l.NetDevFile):
+	case !in(file) || !in(netdev):
 		why = "its files are not in " + m.NetworkDir + ", where byonas would change them"
 	}
 	got.Editable, got.Why = why == "", why
@@ -94,6 +96,40 @@ func (m *Manager) networkdBond(l link, c Config) Config {
 		got.Writer = "networkd"
 	}
 	return got
+}
+
+// findNetdev is the .netdev file networkd makes the device name from, or
+// "": the first by file name, as networkd reads them, of those naming it.
+// networkctl names it only in its text output.
+func (m *Manager) findNetdev(name string) string {
+	dirs := m.NetdevDirs
+	if dirs == nil {
+		dirs = []string{m.NetworkDir}
+	}
+	byBase := map[string]string{}
+	var bases []string
+	for _, d := range dirs {
+		paths, _ := filepath.Glob(filepath.Join(d, "*.netdev"))
+		for _, p := range paths {
+			if _, ok := byBase[filepath.Base(p)]; !ok {
+				byBase[filepath.Base(p)] = p
+				bases = append(bases, filepath.Base(p))
+			}
+		}
+	}
+	slices.Sort(bases)
+	for _, b := range bases {
+		text, err := os.ReadFile(byBase[b])
+		if err != nil {
+			continue
+		}
+		for _, s := range parseUnit(string(text)).sections {
+			if s.name == "NetDev" && slices.Contains(s.keys, keyValue{"Name", name}) {
+				return byBase[b]
+			}
+		}
+	}
+	return ""
 }
 
 // HandleBond is netconf.bond: it makes a bond of ports, or changes one,
@@ -275,6 +311,15 @@ func bare(port string) Config {
 	return Config{Interface: port, IPv4: Family{Mode: "off", Addresses: []string{}}, IPv6: Family{Mode: "auto", Addresses: []string{}}, DNS: []string{}}
 }
 
+// up raises the ports again: a port taken out of a bond stays down.
+func up(lists ...[]Config) []string {
+	var out []string
+	for _, n := range names(lists...) {
+		out = append(out, "ip link set dev "+n+" up")
+	}
+	return out
+}
+
 func names(lists ...[]Config) []string {
 	var out []string
 	for _, l := range lists {
@@ -335,7 +380,7 @@ func (m *Manager) networkdBondPlan(cur *Config, c Config, mode string, ports, le
 	all := strings.Join(names(ports, leaving), " ")
 	return plan{iface: name, files: files,
 		apply:   "ip link delete " + name + " 2>/dev/null; networkctl reload && networkctl reconfigure " + all,
-		restore: []string{"ip link delete " + name + " 2>/dev/null", "networkctl reload", "networkctl reconfigure " + all}}, nil
+		restore: append(append([]string{"ip link delete " + name + " 2>/dev/null"}, up(ports, leaving)...), "networkctl reload", "networkctl reconfigure "+all)}, nil
 }
 
 // networkdUnbondPlan removes the bond's files; the first port gets its
@@ -447,7 +492,7 @@ func (m *Manager) netplanBondPlan(ctx context.Context, cur *Config, c Config, mo
 	all := strings.Join(names(ports, leaving), " ")
 	return plan{iface: name, files: []planFile{{path: f.path, data: data, mode: 0o600}},
 		apply:   "ip link delete " + name + " 2>/dev/null; netplan generate && networkctl reload && networkctl reconfigure " + all,
-		restore: []string{"ip link delete " + name + " 2>/dev/null", "netplan generate", "networkctl reload", "networkctl reconfigure " + all}}, nil
+		restore: append(append([]string{"ip link delete " + name + " 2>/dev/null"}, up(ports, leaving)...), "netplan generate", "networkctl reload", "networkctl reconfigure "+all)}, nil
 }
 
 // netplanUnbondPlan takes the bond out of bonds; the first port's entry

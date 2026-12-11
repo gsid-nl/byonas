@@ -809,3 +809,37 @@ export const NET_V6: Topic = {
     },
   ],
 }
+
+export const BOND_MODES: Topic = {
+  title: 'Bond modes',
+  intro: 'How the ports of the bond share the work. All of them carry on when a cable or a switch port fails.',
+  choices: [
+    {
+      value: 'active-backup',
+      name: 'One at a time (active-backup)',
+      summary: 'One port carries all traffic; when its link fails, the next takes over within a moment.',
+      pros: ['Works with any switch, even with each cable in another switch', 'Nothing to set up on the switch'],
+      cons: ['Never faster than one port'],
+      best: 'Most homes: a second cable as a spare.',
+    },
+    {
+      value: '802.3ad',
+      name: 'Link aggregation (LACP, 802.3ad)',
+      summary: 'The ports and the switch make one link together; the switch spreads traffic over them too.',
+      pros: ['Several clients together get more than one port\'s speed, both ways', 'The standard way, which managed switches understand'],
+      cons: [
+        'Needs a managed switch with LACP on the ports the cables go into; without it the bond does not work properly',
+        'One copy to one client still gets one port\'s speed',
+      ],
+      best: 'A managed switch with LACP.',
+    },
+    {
+      value: 'balance-alb',
+      name: 'Spread without the switch (balance-alb)',
+      summary: 'The NAS spreads traffic over the ports by itself: outgoing per client, incoming by answering clients from different ports.',
+      pros: ['More than one port\'s speed for several clients, with any switch'],
+      cons: ['Incoming traffic is spread for IPv4 only', 'Some switches and routers get confused by the changing answers', 'One copy to one client still gets one port\'s speed'],
+      best: 'Several clients and a switch without LACP.',
+    },
+  ],
+}

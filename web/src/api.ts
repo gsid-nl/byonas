@@ -658,6 +658,9 @@ export interface NetConfig {
   ipv6: NetFamily
   dns: string[]
   mtu?: number
+  kind?: 'bond' // a bond; an ethernet port when absent
+  bond?: { mode: string; ports: string[] }
+  master?: string // the bond this port is part of
 }
 
 export interface NetPending {
@@ -686,6 +689,9 @@ export interface NetTry {
 
 export const setNetconf = (iface: string, c: NetChange) =>
   request<NetTry>('PUT', `/api/network/config/${encodeURIComponent(iface)}`, c)
+export const setBond = (name: string, b: { mode: string; ports: string[]; ipv4: NetFamily; ipv6: NetFamily; dns: string[]; mtu: number }) =>
+  request<NetTry>('PUT', `/api/network/bonds/${encodeURIComponent(name)}`, b)
+export const unbondNetwork = (name: string) => request<NetTry>('DELETE', `/api/network/bonds/${encodeURIComponent(name)}`, {})
 export const confirmNetwork = (token: string) => request<void>('POST', '/api/network/confirm', { token })
 export const undoNetwork = () => request<void>('POST', '/api/network/undo', {})
 
