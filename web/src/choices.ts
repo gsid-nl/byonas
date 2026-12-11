@@ -750,3 +750,62 @@ export const SMB_TIME_MACHINE: Topic = {
   ],
   note: 'Macs find the share by themselves when avahi-daemon runs on the NAS (apt install avahi-daemon). Without it, open the share once in the Finder (Go, Connect to Server) and it shows up in Time Machine\'s settings.',
 }
+
+export const NET_V4: Topic = {
+  title: 'IPv4',
+  intro: 'How the port gets its IPv4 address.',
+  choices: [
+    {
+      value: 'dhcp',
+      name: 'From the router (DHCP)',
+      summary: 'The router hands out the address, the gateway and the DNS servers.',
+      pros: ['Nothing to type, and nothing to change when the network changes', 'A fixed lease in the router keeps the address the same'],
+      cons: ['Without a running DHCP server (router off, power cut) the NAS has no address until the router is back'],
+      best: 'Most homes: set a fixed lease for the NAS in the router.',
+    },
+    {
+      value: 'static',
+      name: 'Fixed',
+      summary: 'The address, gateway and DNS servers are set here.',
+      pros: ['Works without a DHCP server, and the address never moves'],
+      cons: ['A typo cuts the NAS off (the change then goes back by itself)', 'The address must be outside the router\'s DHCP range, or two machines get it'],
+      best: 'Networks without a router you control, or a direct cable between two machines.',
+    },
+    {
+      value: 'off',
+      name: 'Off',
+      summary: 'No IPv4 on this port.',
+      pros: ['For an IPv6-only network, or a port that only carries IPv6'],
+      cons: ['Most homes still need IPv4 to reach the NAS'],
+    },
+  ],
+}
+
+export const NET_V6: Topic = {
+  title: 'IPv6',
+  intro: 'How the port gets its IPv6 addresses.',
+  choices: [
+    {
+      value: 'auto',
+      name: 'Automatic',
+      summary: 'From the router\'s announcements (SLAAC), with DHCPv6 when the router asks for it.',
+      pros: ['The usual way: works on any network with IPv6, and nothing breaks without it'],
+      cons: ['Addresses can change with the prefix your provider hands out'],
+      best: 'Almost always.',
+    },
+    {
+      value: 'static',
+      name: 'Fixed',
+      summary: 'The addresses and gateway are set here; router announcements are ignored.',
+      pros: ['An address that never moves'],
+      cons: ['Breaks when the provider changes the prefix'],
+    },
+    {
+      value: 'off',
+      name: 'Off',
+      summary: 'No IPv6 on this port at all, not even a link-local address.',
+      pros: ['One protocol less to think about, for networks without IPv6'],
+      cons: ['Some devices and services find each other over link-local IPv6'],
+    },
+  ],
+}

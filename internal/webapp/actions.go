@@ -9,6 +9,7 @@ import (
 
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/services"
@@ -111,6 +112,26 @@ func (a *app) shares(w http.ResponseWriter, r *http.Request) {
 	var st shares.Status
 	if a.call(w, r, "shares.list", nil, &st) {
 		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+func (a *app) netconf(w http.ResponseWriter, r *http.Request) {
+	var st netconf.Status
+	if a.call(w, r, "netconf.list", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+// netconfSet changes an interface and answers with the confirmation token.
+func (a *app) netconfSet(w http.ResponseWriter, r *http.Request) {
+	var args netconf.SetArgs
+	if !readBody(w, r, &args) {
+		return
+	}
+	args.Interface = r.PathValue("iface")
+	var res netconf.SetResult
+	if a.call(w, r, "netconf.set", args, &res) {
+		writeJSON(w, http.StatusOK, res)
 	}
 }
 

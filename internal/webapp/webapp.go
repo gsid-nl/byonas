@@ -15,6 +15,7 @@ import (
 
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -121,6 +122,13 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		func(v *shares.SetArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))
 	mux.HandleFunc("DELETE /api/shares/{path...}", a.requireSession(act(a, "shares.delete",
 		func(v *shares.PathArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))
+	mux.HandleFunc("GET /api/network/config", a.requireSession(a.netconf))
+	mux.HandleFunc("PUT /api/network/config/{iface}", a.requireSession(a.netconfSet))
+	mux.HandleFunc("POST /api/network/undo", a.requireSession(act[struct{}](a, "netconf.undo", nil)))
+	// No session: after an address change the browser comes back on the
+	// new address, where its cookie does not go. The token, handed out
+	// with the change, is the proof.
+	mux.HandleFunc("POST /api/network/confirm", act(a, "netconf.confirm", func(*netconf.TokenArgs, *http.Request) {}))
 	mux.HandleFunc("GET /api/smb", a.requireSession(a.smb))
 	mux.HandleFunc("PUT /api/smb/shares/{name}", a.requireSession(act(a, "smb.set",
 		func(v *smb.SetArgs, r *http.Request) { v.Name = r.PathValue("name") })))

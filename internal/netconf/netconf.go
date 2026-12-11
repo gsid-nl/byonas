@@ -1,0 +1,465 @@
+// Package netconf changes how interfaces get their addresses, in the files
+// of the network stack the machine already uses: systemd-networkd for now.
+// Every change goes in with a rollback armed: unless it is confirmed within
+// two minutes, from the browser that can still (or newly) reach the NAS,
+// the old files come back.
+package netconf
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gsid-nl/byonas/internal/rpc"
+)
+
+// Family is how an interface gets its IPv4 or IPv6 addresses.
+type Family struct {
+	// Mode: dhcp, static or off; for IPv6 also auto (router
+	// advertisements, with DHCPv6 when the router asks for it).
+	Mode      string   `json:"mode"`
+	Addresses []string `json:"addresses"` // with prefix length: 192.168.1.10/24
+	Gateway   string   `json:"gateway,omitempty"`
+}
+
+// Config is how one interface is set up.
+type Config struct {
+	Interface string `json:"interface"`
+	MAC       string `json:"mac,omitempty"`
+	// Stack is what sets the interface up: networkd, netplan, ifupdown,
+	// networkmanager, or "" when nothing does.
+	Stack string `json:"stack"`
+	File  string `json:"file,omitempty"`
+	// Editable: byonas can change it, in File or in a file of its own
+	// (NewFile); Why says why not.
+	Editable bool     `json:"editable"`
+	Why      string   `json:"why,omitempty"`
+	NewFile  string   `json:"new_file,omitempty"`
+	IPv4     Family   `json:"ipv4"`
+	IPv6     Family   `json:"ipv6"`
+	DNS      []string `json:"dns"`
+	MTU      int      `json:"mtu,omitempty"` // 0: the default
+}
+
+// Status is what netconf.list returns.
+type Status struct {
+	Configs []Config `json:"configs"`
+	Pending *Pending `json:"pending,omitempty"`
+}
+
+// Manager reads and changes the network configuration.
+type Manager struct {
+	NetworkDir string // /etc/systemd/network
+	StateDir   string // /var/lib/byonas/network
+	Interfaces string // /etc/network/interfaces, of ifupdown
+	Log        *slog.Logger
+	// Delay is how long after a change the network is reloaded, so that
+	// the answer reaches the browser first; Window how long a change
+	// waits for confirmation.
+	Delay, Window time.Duration
+
+	mu  sync.Mutex
+	run func(ctx context.Context, name string, args ...string) ([]byte, error)
+	now func() time.Time
+}
+
+// NewManager returns the Manager of this machine.
+func NewManager(log *slog.Logger) *Manager {
+	return &Manager{NetworkDir: "/etc/systemd/network", StateDir: "/var/lib/byonas/network", Interfaces: "/etc/network/interfaces", Log: log,
+		Delay: 2 * time.Second, Window: 2 * time.Minute, run: run, now: time.Now}
+}
+
+func run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err := cmd.Run()
+	if err != nil && errOut.Len() > 0 {
+		err = fmt.Errorf("%s: %s", name, strings.TrimSpace(errOut.String()))
+	}
+	return out.Bytes(), err
+}
+
+// link is what networkctl says about an interface.
+type link struct {
+	Name        string `json:"Name"`
+	Type        string `json:"Type"`
+	Kind        string `json:"Kind"`
+	NetworkFile string `json:"NetworkFile"`
+	Setup       string `json:"AdministrativeState"`
+	RawMAC      []int  `json:"HardwareAddress"`
+	noNetworkd  bool   // networkd does not run
+}
+
+func (l link) mac() string {
+	if len(l.RawMAC) != 6 {
+		return ""
+	}
+	p := make([]string, 6)
+	for i, b := range l.RawMAC {
+		p[i] = fmt.Sprintf("%02x", b)
+	}
+	return strings.Join(p, ":")
+}
+
+// links asks networkctl for the physical interfaces and which .network
+// file, if any, sets each up.
+func (m *Manager) links(ctx context.Context) ([]link, error) {
+	var doc struct {
+		Interfaces []link `json:"Interfaces"`
+	}
+	out, err := m.run(ctx, "networkctl", "status", "--json=short", "--no-pager")
+	if err != nil {
+		// networkd does not run: ip names the interfaces, none has a
+		// .network file that counts.
+		if out, err = m.run(ctx, "ip", "-j", "link", "show"); err != nil {
+			return nil, fmt.Errorf("ip link: %v", err)
+		}
+		var ip []struct {
+			Name     string `json:"ifname"`
+			LinkType string `json:"link_type"`
+			Address  string `json:"address"`
+			Info     *struct {
+				Kind string `json:"info_kind"`
+			} `json:"linkinfo"`
+		}
+		if err := json.Unmarshal(out, &ip); err != nil {
+			return nil, fmt.Errorf("ip link: %v", err)
+		}
+		for _, l := range ip {
+			k := ""
+			if l.Info != nil {
+				k = l.Info.Kind
+			}
+			var mac []int
+			for p := range strings.SplitSeq(l.Address, ":") {
+				var b int
+				fmt.Sscanf(p, "%x", &b)
+				mac = append(mac, b)
+			}
+			t := l.LinkType
+			if t == "ether" && k != "" {
+				t = k
+			}
+			doc.Interfaces = append(doc.Interfaces, link{Name: l.Name, Type: t, Setup: "unmanaged", RawMAC: mac, noNetworkd: true})
+		}
+	} else if err := json.Unmarshal(out, &doc); err != nil {
+		return nil, fmt.Errorf("networkctl: %v", err)
+	}
+	var list []link
+	for _, l := range doc.Interfaces {
+		// Ethernet ports only: no loopback, bridges, veths or tunnels.
+		if l.Type != "ether" || l.Kind != "" || dockerName.MatchString(l.Name) {
+			continue
+		}
+		list = append(list, l)
+	}
+	return list, nil
+}
+
+var dockerName = regexp.MustCompile(`^(veth|docker|br-)`)
+
+// config reads how networkd sets up one link.
+func (m *Manager) config(l link) Config {
+	c := Config{Interface: l.Name, MAC: l.mac(), IPv4: Family{Mode: "off", Addresses: []string{}}, IPv6: Family{Mode: "off", Addresses: []string{}}, DNS: []string{}}
+	file := l.NetworkFile
+	if stack, why := m.otherStack(l.Name); stack != "" {
+		c.Stack, c.Why = stack, why
+		return c
+	}
+	switch {
+	case l.noNetworkd:
+		c.Why = "nothing sets this interface up, and systemd-networkd does not run; byonas only writes networkd files yet"
+		return c
+	case strings.HasPrefix(file, "/run/systemd/network/") && strings.Contains(filepath.Base(file), "netplan"):
+		c.Stack, c.File, c.Why = "netplan", file, "netplan writes this interface's networkd file; byonas does not change netplan yet"
+		return c
+	case file == "" || l.Setup == "unmanaged":
+		own := filepath.Join(m.NetworkDir, "10-byonas-"+l.Name+".network")
+		if _, err := os.Stat(own); err == nil {
+			// Written by byonas, not loaded (yet).
+			file = own
+			break
+		}
+		c.Why = "nothing sets this interface up"
+		c.Editable, c.NewFile = true, own
+		return c
+	case !strings.HasPrefix(file, m.NetworkDir+"/"):
+		// A default of systemd or a package: a file of byonas's own, in
+		// /etc, goes before it.
+		c.Stack, c.File = "networkd", file
+		c.Editable, c.NewFile = true, filepath.Join(m.NetworkDir, "10-byonas-"+l.Name+".network")
+		return c
+	}
+	c.Stack, c.File = "networkd", file
+	b, err := os.ReadFile(file)
+	if err != nil {
+		c.Why = err.Error()
+		return c
+	}
+	got, why := fromNetworkd(string(b), l.Name, c.MAC)
+	got.Interface, got.MAC, got.Stack, got.File = c.Interface, c.MAC, c.Stack, c.File
+	got.Editable, got.Why = why == "", why
+	return got
+}
+
+var ifaceLine = regexp.MustCompile(`^\s*(?:iface|auto|allow-hotplug|allow-auto)\s+(.*)$`)
+
+// otherStack says whether ifupdown or NetworkManager sets up an
+// interface, which networkd then must leave alone.
+func (m *Manager) otherStack(name string) (string, string) {
+	files := []string{m.Interfaces}
+	more, _ := filepath.Glob(filepath.Join(filepath.Dir(m.Interfaces), "interfaces.d", "*"))
+	files = append(files, more...)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for l := range strings.SplitSeq(string(b), "\n") {
+			if mm := ifaceLine.FindStringSubmatch(l); mm != nil {
+				words := strings.Fields(mm[1])
+				if strings.HasPrefix(strings.TrimSpace(l), "iface") && len(words) > 0 {
+					words = words[:1]
+				}
+				if slices.Contains(words, name) {
+					return "ifupdown", "ifupdown sets it up in " + f + "; byonas does not change that file yet"
+				}
+			}
+		}
+	}
+	out, err := m.run(context.Background(), "nmcli", "-t", "-f", "DEVICE,STATE", "device")
+	if err == nil {
+		for l := range strings.SplitSeq(string(out), "\n") {
+			dev, state, _ := strings.Cut(l, ":")
+			if dev == name && state != "unmanaged" && state != "" {
+				return "networkmanager", "NetworkManager sets it up; byonas leaves NetworkManager's settings to it"
+			}
+		}
+	}
+	return "", ""
+}
+
+// List returns how each ethernet port is set up, and the change waiting
+// for confirmation, if any.
+func (m *Manager) List(ctx context.Context) (Status, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	links, err := m.links(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	st := Status{Configs: []Config{}}
+	for _, l := range links {
+		st.Configs = append(st.Configs, m.config(l))
+	}
+	st.Pending = m.pending()
+	return st, nil
+}
+
+var ifName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
+
+// check refuses a Config that byonas will not write.
+func check(c Config) error {
+	if !ifName.MatchString(c.Interface) {
+		return rpc.BadRequest("%q is not an interface name", c.Interface)
+	}
+	fams := []struct {
+		f     Family
+		name  string
+		modes []string
+		is4   bool
+	}{{c.IPv4, "IPv4", []string{"dhcp", "static", "off"}, true}, {c.IPv6, "IPv6", []string{"auto", "static", "off"}, false}}
+	for _, x := range fams {
+		if !slices.Contains(x.modes, x.f.Mode) {
+			return rpc.BadRequest("%s is %s", x.name, strings.Join(x.modes, ", "))
+		}
+		if x.f.Mode != "static" {
+			if len(x.f.Addresses) > 0 || x.f.Gateway != "" {
+				return rpc.BadRequest("fixed %s addresses and a gateway go with static", x.name)
+			}
+			continue
+		}
+		if len(x.f.Addresses) == 0 || len(x.f.Addresses) > 8 {
+			return rpc.BadRequest("give 1 to 8 %s addresses", x.name)
+		}
+		var nets []netip.Prefix
+		for _, a := range x.f.Addresses {
+			p, err := netip.ParsePrefix(a)
+			if err != nil || p.Addr().Is4() != x.is4 || p.Addr().Is4In6() {
+				return rpc.BadRequest("%q is not an %s address with a prefix length, such as %s", a, x.name, map[bool]string{true: "192.168.1.10/24", false: "2001:db8::10/64"}[x.is4])
+			}
+			if p.Bits() == p.Addr().BitLen() && x.is4 {
+				return rpc.BadRequest("%s/%d leaves no network: give the prefix length of the network, such as /24", p.Addr(), p.Bits())
+			}
+			nets = append(nets, p)
+		}
+		if x.f.Gateway != "" {
+			g, err := netip.ParseAddr(x.f.Gateway)
+			if err != nil || g.Is4() != x.is4 {
+				return rpc.BadRequest("%q is not an %s gateway address", x.f.Gateway, x.name)
+			}
+			if !g.IsLinkLocalUnicast() && !slices.ContainsFunc(nets, func(p netip.Prefix) bool { return p.Masked().Contains(g) }) {
+				return rpc.BadRequest("the gateway %s is not in the network of any of the addresses", g)
+			}
+		}
+	}
+	if c.IPv4.Mode == "off" && c.IPv6.Mode == "off" {
+		return rpc.BadRequest("with IPv4 and IPv6 both off the interface has no address at all")
+	}
+	if len(c.DNS) > 6 {
+		return rpc.BadRequest("name at most 6 DNS servers")
+	}
+	for _, d := range c.DNS {
+		if _, err := netip.ParseAddr(d); err != nil {
+			return rpc.BadRequest("%q is not the address of a DNS server", d)
+		}
+	}
+	if c.MTU != 0 && (c.MTU < 1280 || c.MTU > 9216) {
+		return rpc.BadRequest("the MTU is between 1280 and 9216, or empty for the default")
+	}
+	return nil
+}
+
+// SetArgs are the arguments of netconf.set.
+type SetArgs struct {
+	Interface string   `json:"interface"`
+	IPv4      Family   `json:"ipv4"`
+	IPv6      Family   `json:"ipv6"`
+	DNS       []string `json:"dns"`
+	MTU       int      `json:"mtu"`
+}
+
+// SetResult is what netconf.set returns: the token that confirms the
+// change, and until when it can.
+type SetResult struct {
+	Token    string `json:"token"`
+	Deadline int64  `json:"deadline"` // unix seconds
+}
+
+// TokenArgs are the arguments of netconf.confirm.
+type TokenArgs struct {
+	Token string `json:"token"`
+}
+
+func decode[T any](raw json.RawMessage) (T, error) {
+	var v T
+	err := rpc.DecodeArgs(raw, &v)
+	return v, err
+}
+
+// HandleList is netconf.list.
+func (m *Manager) HandleList(ctx context.Context, raw json.RawMessage) (any, error) {
+	if _, err := decode[struct{}](raw); err != nil {
+		return nil, err
+	}
+	return m.List(ctx)
+}
+
+// HandleSet is netconf.set: it writes the interface's new setup, and has
+// networkd load it a moment later, with the rollback armed.
+func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, error) {
+	a, err := decode[SetArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	c := Config{Interface: a.Interface, IPv4: a.IPv4, IPv6: a.IPv6, DNS: a.DNS, MTU: a.MTU}
+	for _, f := range []*Family{&c.IPv4, &c.IPv6} {
+		if f.Addresses == nil {
+			f.Addresses = []string{}
+		}
+	}
+	if c.DNS == nil {
+		c.DNS = []string{}
+	}
+	if err := check(c); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p := m.pending(); p != nil {
+		return nil, rpc.BadRequest("the change of %s still waits for confirmation", p.Interface)
+	}
+	links, err := m.links(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(links, func(l link) bool { return l.Name == c.Interface })
+	if i < 0 {
+		return nil, rpc.BadRequest("there is no ethernet port %s", c.Interface)
+	}
+	cur := m.config(links[i])
+	if !cur.Editable {
+		return nil, rpc.BadRequest("byonas leaves %s alone: %s", c.Interface, cur.Why)
+	}
+	file, match, header := cur.NewFile, []keyValue(nil), []string(nil)
+	if file == "" {
+		file = cur.File
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		match, header = matchOf(string(b)), parseUnit(string(b)).header
+	} else {
+		header = []string{"# Written by byonas for " + c.Interface + "."}
+	}
+	text := toNetworkd(c, match, header)
+	var cleanup []string
+	if _, err := os.Stat(file); cur.Stack == "" && err != nil {
+		// Nothing set the interface up before: its addresses go too.
+		cleanup = []string{"ip address flush dev " + c.Interface + " scope global"}
+	}
+	res, err := m.change(ctx, c.Interface, file, []byte(text), []string{"networkctl reload", "networkctl reconfigure " + c.Interface}, cleanup)
+	if err != nil {
+		return nil, err
+	}
+	m.Log.Info("network change waits for confirmation", "interface", c.Interface, "file", file, "ipv4", c.IPv4.Mode, "ipv6", c.IPv6.Mode)
+	return res, nil
+}
+
+// HandleConfirm is netconf.confirm: the change stays.
+func (m *Manager) HandleConfirm(ctx context.Context, raw json.RawMessage) (any, error) {
+	a, err := decode[TokenArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.confirm(ctx, a.Token); err != nil {
+		return nil, err
+	}
+	m.Log.Info("network change confirmed")
+	return struct{}{}, nil
+}
+
+// HandleUndo is netconf.undo: the old setup comes back now.
+func (m *Manager) HandleUndo(ctx context.Context, raw json.RawMessage) (any, error) {
+	if _, err := decode[struct{}](raw); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pending() == nil {
+		return nil, rpc.BadRequest("no network change waits for confirmation")
+	}
+	if err := m.undo(ctx); err != nil {
+		return nil, err
+	}
+	m.Log.Info("network change undone")
+	return struct{}{}, nil
+}
+
+var errNoPending = errors.New("no network change waits for confirmation")

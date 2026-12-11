@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { getSession, logout, Unauthorized } from './api'
+import { confirmNetwork, getSession, logout, Unauthorized } from './api'
 import LoginForm from './LoginForm.vue'
 import OverviewPage from './OverviewPage.vue'
 import PasskeysPage from './PasskeysPage.vue'
@@ -52,10 +52,32 @@ async function doLogout() {
   }
 }
 
-onMounted(check)
+// A network change made from the old address is kept from the new one
+// through a link with its token: that works before logging in, because the
+// session cookie belongs to the old address.
+const netNote = ref('')
+const netBad = ref(false)
+async function keepNetwork() {
+  const m = window.location.hash.match(/^#confirm=([A-Za-z0-9_-]+)$/)
+  if (!m) return
+  history.replaceState(null, '', window.location.pathname + window.location.search)
+  try {
+    await confirmNetwork(m[1])
+    netNote.value = 'The network change is kept.'
+  } catch (e) {
+    netBad.value = true
+    netNote.value = `The network change was not kept: ${(e as Error).message}`
+  }
+}
+
+onMounted(() => {
+  keepNetwork()
+  check()
+})
 </script>
 
 <template>
+  <p v-if="netNote" :class="['callout', netBad ? 'callout--warn' : 'callout--ok', 'net-note']" role="status">{{ netNote }}</p>
   <main v-if="error" class="page">
     <section class="status status--bad" role="alert">
       <Icon name="cross" class="status__icon" />

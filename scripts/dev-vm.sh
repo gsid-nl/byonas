@@ -141,7 +141,10 @@ cmd_start() {
 	running && die "already running"
 	[ -f "$VM_DIR/disk.qcow2" ] || die "no VM yet; run create"
 	# Four empty disks besides the system disk, for pools on real block
-	# devices and for SMART: two SATA, two NVMe.
+	# devices and for SMART: two SATA, two NVMe. Besides the network SSH
+	# and byonas-web come in on, two more NICs (MAC ...:57 and ...:58) that
+	# no config names: byonas can change their network without cutting
+	# the connection to the VM.
 	for d in sata1 sata2 nvme1 nvme2; do
 		[ -f "$VM_DIR/$d.qcow2" ] || qemu-img create -q -f qcow2 "$VM_DIR/$d.qcow2" 2G
 	done
@@ -157,6 +160,8 @@ cmd_start() {
 		-drive file="$VM_DIR/nvme2.qcow2",if=none,id=nvme2 -device nvme,drive=nvme2,serial=BYONVME2 \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22,hostfwd=tcp:127.0.0.1:"$WEB_PORT"-:8443 \
 		-device virtio-net-pci,netdev=net0 \
+		-netdev user,id=net1,net=10.0.3.0/24 -device virtio-net-pci,netdev=net1,mac=52:54:00:12:34:57 \
+		-netdev user,id=net2,net=10.0.4.0/24 -device virtio-net-pci,netdev=net2,mac=52:54:00:12:34:58 \
 		-display none -serial file:"$VM_DIR/console.log" \
 		-daemonize -pidfile "$VM_DIR/qemu.pid"
 	echo "Started; console output in $VM_DIR/console.log"

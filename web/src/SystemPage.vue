@@ -21,6 +21,7 @@ import { ago, bytes } from './format'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import Icon from './Icon.vue'
+import NetworkSetup from './NetworkSetup.vue'
 
 // The machine itself: apt updates, the services a NAS depends on, and the
 // network. apt runs in a systemd unit of its own, so the page follows it
@@ -347,7 +348,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
         <span v-for="d in network.dns" :key="d" class="mono">{{ d }}</span>
         <span v-if="!network.dns.length" class="bad-text">none</span>
       </p>
-      <p class="muted small">The network is set up the Debian way, outside byonas: /etc/network/interfaces, systemd-networkd or NetworkManager.</p>
     </div>
+    <NetworkSetup :interfaces="network.interfaces" @unauthorized="emit('unauthorized')" @changed="load" />
   </section>
 </template>

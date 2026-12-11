@@ -940,6 +940,22 @@ input[type='checkbox'] {
   padding-left: 2rem;
 }
 
+.net-note {
+  max-width: 40rem;
+  margin: 1rem auto 0;
+}
+
+.netsetup {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.netform h3 {
+  margin: 0 0 0.75rem;
+}
+
 .disk-maker {
   margin: 0;
   font-weight: 600;

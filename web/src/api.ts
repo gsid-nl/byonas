@@ -564,5 +564,48 @@ export interface NetworkStatus {
 
 export const getNetwork = () => request<NetworkStatus>('GET', '/api/network')
 
+export interface NetFamily {
+  mode: string // dhcp, static, off; IPv6: auto, static, off
+  addresses: string[] // with prefix length
+  gateway?: string
+}
+
+export interface NetConfig {
+  interface: string
+  mac?: string
+  stack: string // networkd, netplan, ifupdown, networkmanager, '' (nothing)
+  file?: string
+  editable: boolean
+  why?: string
+  new_file?: string
+  ipv4: NetFamily
+  ipv6: NetFamily
+  dns: string[]
+  mtu?: number
+}
+
+export interface NetPending {
+  interface: string
+  deadline: number // unix seconds
+}
+
+export interface NetconfStatus {
+  configs: NetConfig[]
+  pending?: NetPending
+}
+
+export interface NetChange {
+  ipv4: NetFamily
+  ipv6: NetFamily
+  dns: string[]
+  mtu: number
+}
+
+export const getNetconf = () => request<NetconfStatus>('GET', '/api/network/config')
+export const setNetconf = (iface: string, c: NetChange) =>
+  request<{ token: string; deadline: number }>('PUT', `/api/network/config/${encodeURIComponent(iface)}`, c)
+export const confirmNetwork = (token: string) => request<void>('POST', '/api/network/confirm', { token })
+export const undoNetwork = () => request<void>('POST', '/api/network/undo', {})
+
 export const eraseDisk = (disk: string, confirm: string) =>
   request<void>('POST', `/api/disks/${encodeURIComponent(disk)}/erase`, { confirm })

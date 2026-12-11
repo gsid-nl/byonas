@@ -23,6 +23,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
+	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
@@ -115,6 +116,14 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 	srv.Handle("updates.auto", apt.HandleAuto)
 	srv.Handle("updates.reboot", apt.HandleReboot)
 	srv.Handle("network.status", network.NewReader().HandleStatus)
+	nc := netconf.NewManager(log)
+	srv.Handle("netconf.list", nc.HandleList)
+	srv.Handle("netconf.set", nc.HandleSet)
+	srv.Handle("netconf.confirm", nc.HandleConfirm)
+	srv.Handle("netconf.undo", nc.HandleUndo)
+	// A change still pending after a restart had its rollback timer die
+	// with the old boot: take it back.
+	go nc.Recover(context.Background())
 	mail := alerts.NewManager(log)
 	srv.Handle("alerts.status", mail.HandleStatus)
 	srv.Handle("alerts.mail", mail.HandleMail)
