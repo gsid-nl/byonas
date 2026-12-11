@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
 )
@@ -115,6 +116,30 @@ func containerImage(ctx context.Context, socket, id string) (string, error) {
 	}
 	err := dockerGet(ctx, socket, "/containers/"+url.PathEscape(id)+"/json", &c)
 	return c.Config.Image, err
+}
+
+// containerTimes returns when a container last started and last stopped,
+// in unix seconds.
+func containerTimes(ctx context.Context, socket, id string) (started, finished int64, err error) {
+	var c struct {
+		State struct {
+			StartedAt  time.Time `json:"StartedAt"`
+			FinishedAt time.Time `json:"FinishedAt"`
+		} `json:"State"`
+	}
+	if err := dockerGet(ctx, socket, "/containers/"+url.PathEscape(id)+"/json", &c); err != nil {
+		return 0, 0, err
+	}
+	return unixOrZero(c.State.StartedAt), unixOrZero(c.State.FinishedAt), nil
+}
+
+// unixOrZero is 0 for the time Docker gives what never happened
+// (0001-01-01T00:00:00Z).
+func unixOrZero(t time.Time) int64 {
+	if t.Year() < 2000 {
+		return 0
+	}
+	return t.Unix()
 }
 
 // remoteDigest asks the registry, through Docker and with its logins, for

@@ -61,6 +61,7 @@ type Manager struct {
 	images         func(ctx context.Context) ([]rawImage, error)
 	imageEnv       func(ctx context.Context, id string) ([]string, error)
 	containerImage func(ctx context.Context, id string) (string, error)
+	containerTimes func(ctx context.Context, id string) (started, finished int64, err error)
 	remoteDigest   func(ctx context.Context, ref string) (string, error)
 	tags           func(ctx context.Context, repo string) ([]string, error)
 	now            func() time.Time
@@ -86,6 +87,7 @@ func NewManager(log *slog.Logger) *Manager {
 	m.images = func(ctx context.Context) ([]rawImage, error) { return images(ctx, m.Socket) }
 	m.imageEnv = func(ctx context.Context, id string) ([]string, error) { return imageEnv(ctx, m.Socket, id) }
 	m.containerImage = func(ctx context.Context, id string) (string, error) { return containerImage(ctx, m.Socket, id) }
+	m.containerTimes = func(ctx context.Context, id string) (int64, int64, error) { return containerTimes(ctx, m.Socket, id) }
 	m.remoteDigest = func(ctx context.Context, ref string) (string, error) { return remoteDigest(ctx, m.Socket, ref) }
 	registry := &http.Client{Timeout: 20 * time.Second}
 	m.tags = func(ctx context.Context, repo string) ([]string, error) {
@@ -111,6 +113,9 @@ func (m *Manager) List(ctx context.Context) ([]Stack, error) {
 	if m.images != nil {
 		m.enrich(ctx, list)
 	}
+	if m.containerTimes != nil {
+		m.times(ctx, list)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range list {
@@ -121,6 +126,22 @@ func (m *Manager) List(ctx context.Context) ([]Stack, error) {
 		}
 	}
 	return list, nil
+}
+
+// times fills in when each container last started and stopped; a
+// container Docker cannot tell about keeps zeros.
+func (m *Manager) times(ctx context.Context, list []Stack) {
+	for i := range list {
+		for j := range list[i].Containers {
+			c := &list[i].Containers[j]
+			if c.id == "" {
+				continue
+			}
+			if started, finished, err := m.containerTimes(ctx, c.id); err == nil {
+				c.Started, c.Finished = started, finished
+			}
+		}
+	}
 }
 
 // managed checks that name is a stack in Root with a compose file, and

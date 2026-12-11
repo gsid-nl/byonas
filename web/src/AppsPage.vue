@@ -12,7 +12,7 @@ import {
   type StackAction,
   type UpdateState,
 } from './api'
-import { ago, bytes } from './format'
+import { ago, bytes, duration, moment } from './format'
 import Icon from './Icon.vue'
 import ComposeDialog from './ComposeDialog.vue'
 import { useLive } from './live'
@@ -139,6 +139,23 @@ function updateTitle(u: UpdateState, cs: Container[]): string {
 }
 
 // The container a row stands for: the one people reach, else the first.
+// How long an app runs: since the last start of its running containers;
+// or, when it is stopped, since when.
+function since(s: Stack): { text: string; title: string } | undefined {
+  if (jobRunning(s)) return undefined
+  const up = s.containers.filter((c) => c.state === 'running' && c.started)
+  if (up.length) {
+    const t = Math.max(...up.map((c) => c.started!))
+    return { text: `up ${duration(Date.now() / 1000 - t)}`, title: `Started ${moment(t)}` }
+  }
+  const down = s.containers.filter((c) => c.finished)
+  if (s.state === 'stopped' && down.length) {
+    const t = Math.max(...down.map((c) => c.finished!))
+    return { text: `stopped ${ago(t)}`, title: `Stopped ${moment(t)}` }
+  }
+  return undefined
+}
+
 function main(s: Stack): Container | undefined {
   return s.containers.find((c) => c.endpoints.length || c.ports.length) ?? s.containers[0]
 }
@@ -378,6 +395,7 @@ function applyNow(name: string) {
               </th>
               <td>
                 <span :class="['badge', status(s).cls]" :title="s.problems.join('\n') || main(s)?.status">{{ status(s).text }}</span>
+                <span v-if="since(s)" class="sub" :title="since(s)!.title">{{ since(s)!.text }}</span>
               </td>
               <td class="mono small">{{ main(s)?.version || '–' }}</td>
               <td class="links">
@@ -429,7 +447,7 @@ function applyNow(name: string) {
                   <span class="mono">{{ c.service || c.name }}</span>
                   <span class="sub mono" :title="c.image">{{ shortImage(c.image) }}<template v-if="c.image.includes('@sha256:')">, pinned to a digest</template></span>
                 </th>
-                <td :class="['small', { 'bad-text': c.state === 'restarting' || c.health === 'unhealthy' }]">{{ c.status }}</td>
+                <td :class="['small', { 'bad-text': c.state === 'restarting' || c.health === 'unhealthy' }]" :title="c.state === 'running' && c.started ? `Started ${moment(c.started)}` : c.finished ? `Stopped ${moment(c.finished)}` : undefined">{{ c.status }}</td>
                 <td class="mono small">{{ c.version || '–' }}</td>
                 <td class="links">
                   <a v-for="l in links([c])" :key="l.href" :href="l.href" target="_blank" rel="noopener">{{ l.text }}</a>

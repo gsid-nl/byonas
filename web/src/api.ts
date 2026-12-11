@@ -413,6 +413,8 @@ export interface Container {
   version?: string
   state: string
   status: string
+  started?: number // unix seconds: when it last started
+  finished?: number // and when it last stopped
   health?: string
   ports: string[]
   endpoints: string[]

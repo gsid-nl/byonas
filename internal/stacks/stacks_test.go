@@ -256,3 +256,46 @@ func TestCreate(t *testing.T) {
 		t.Fatal("the directory of a rejected stack stayed")
 	}
 }
+
+func TestTimes(t *testing.T) {
+	cs := vmContainers(t)
+	gone := cs[0].ID
+	m := &Manager{Root: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), jobs: map[string]*job{},
+		containers: func(context.Context) ([]rawContainer, error) { return cs, nil },
+		containerTimes: func(_ context.Context, id string) (int64, int64, error) {
+			if id == gone {
+				return 0, 0, errors.New("no such container")
+			}
+			return 1_800_000_000, 1_799_990_000, nil
+		},
+	}
+	list, err := m.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, s := range list {
+		for _, c := range s.Containers {
+			n++
+			want := [2]int64{1_800_000_000, 1_799_990_000}
+			if c.id == gone {
+				want = [2]int64{}
+			}
+			if got := [2]int64{c.Started, c.Finished}; got != want {
+				t.Errorf("%s: started, finished = %v, want %v", c.Name, got, want)
+			}
+		}
+	}
+	if n != len(cs) {
+		t.Fatalf("%d containers listed, want %d", n, len(cs))
+	}
+}
+
+func TestUnixOrZero(t *testing.T) {
+	if got := unixOrZero(time.Time{}); got != 0 {
+		t.Errorf("zero time = %d, want 0", got)
+	}
+	if got := unixOrZero(time.Date(2026, 12, 11, 18, 49, 24, 98071537, time.UTC)); got != 1797014964 {
+		t.Errorf("2026-12-11T18:49:24Z = %d", got)
+	}
+}

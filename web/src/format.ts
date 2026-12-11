@@ -18,6 +18,22 @@ export function uptime(seconds: number): string {
   return `${hours}h ${minutes}m`
 }
 
+// duration is how long something has lasted: "3d 2h", "12h 40m", "5m".
+export function duration(seconds: number): string {
+  if (seconds < 60) return 'less than a minute'
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor((seconds % 86400) / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  if (days > 0) return `${days}d ${hours}h`
+  if (hours > 0) return `${hours}h ${minutes}m`
+  return `${minutes}m`
+}
+
+// moment is a unix time as a date and time: "11 Dec 2026, 19:49".
+export function moment(unix: number): string {
+  return new Date(unix * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+}
+
 export function clock(d: Date): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }

@@ -62,12 +62,16 @@ type Container struct {
 	Service string `json:"service"`
 	// Image is the image as the compose file names it; Version what the
 	// image says its version is, "" when it does not say.
-	Image   string   `json:"image"`
-	Version string   `json:"version,omitempty"`
-	State   string   `json:"state"`  // running, exited, restarting, paused, created, dead
-	Status  string   `json:"status"` // Docker's own words: "Up 3 hours (healthy)"
-	Health  string   `json:"health,omitempty"`
-	Ports   []string `json:"ports"` // published ports: "8080->80/tcp"
+	Image   string `json:"image"`
+	Version string `json:"version,omitempty"`
+	State   string `json:"state"`  // running, exited, restarting, paused, created, dead
+	Status  string `json:"status"` // Docker's own words: "Up 3 hours (healthy)"
+	// Started is when the container last started, Finished when it last
+	// stopped, in unix seconds; 0 when not known or when it never did.
+	Started  int64    `json:"started,omitempty"`
+	Finished int64    `json:"finished,omitempty"`
+	Health   string   `json:"health,omitempty"`
+	Ports    []string `json:"ports"` // published ports: "8080->80/tcp"
 	// Endpoints are the addresses a reverse proxy (Traefik, Caddy) serves
 	// the container on, read from the container's labels.
 	Endpoints []string `json:"endpoints"`
