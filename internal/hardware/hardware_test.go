@@ -243,3 +243,35 @@ func TestHistory(t *testing.T) {
 		t.Errorf("day: %+v", d)
 	}
 }
+
+// TestBoard: the NAS's Gigabyte board, its firmware and two of its two
+// slots filled; placeholders left out.
+func TestBoard(t *testing.T) {
+	root := t.TempDir()
+	write := func(p, s string) {
+		os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755)
+		os.WriteFile(filepath.Join(root, p), []byte(s+"\n"), 0o644)
+	}
+	for k, v := range map[string]string{"board_vendor": "Gigabyte Technology Co., Ltd.", "board_name": "B760M GAMING DDR4", "product_name": "B760M GAMING DDR4",
+		"sys_vendor": "Gigabyte Technology Co., Ltd.", "bios_version": "F1", "bios_date": "10/25/2022", "chassis_asset_tag": "Default string"} {
+		write("sys/class/dmi/id/"+k, v)
+	}
+	write("etc/machine-id", "0123456789abcdef0123456789abcdef")
+	mod := func(i, slot string) string {
+		p := "E:MEMORY_DEVICE_" + i + "_"
+		return p + "SIZE=17179869184\n" + p + "FORM_FACTOR=DIMM\n" + p + "LOCATOR=" + slot + "\n" + p + "TYPE=DDR4\n" + p + "SPEED_MTS=2133\n" +
+			p + "MANUFACTURER=Corsair\n" + p + "SERIAL_NUMBER=00000000\n" + p + "PART_NUMBER=CMK32GX4M2E3200C16\n" + p + "RANK=1\n" + p + "CONFIGURED_SPEED_MTS=2133\n"
+	}
+	write("run/udev/data/+dmi:id", "I:6126393\nE:MEMORY_ARRAY_MAX_CAPACITY=68719476736\nE:MEMORY_ARRAY_NUM_DEVICES=2\n"+
+		mod("0", "Controller0-ChannelA-DIMM0")+mod("1", "Controller1-ChannelA-DIMM0"))
+	b := (&Reader{Root: root}).board()
+	want := Module{Slot: "Controller1-ChannelA-DIMM0", Size: 16 << 30, Type: "DDR4", Form: "DIMM", Speed: 2133, MaxSpeed: 2133, Manufacturer: "Corsair", Part: "CMK32GX4M2E3200C16", Rank: 1}
+	if b.Vendor != "Gigabyte Technology Co., Ltd." || b.Name != "B760M GAMING DDR4" || b.Product != "" || b.BIOS != "F1 (2022-10-25)" || b.AssetTag != "" ||
+		b.MachineID != "0123456789abcdef0123456789abcdef" || b.Slots != 2 || b.MaxMemory != 64<<30 || len(b.Modules) != 2 || b.Modules[1] != want {
+		t.Errorf("board %+v", b)
+	}
+	// No DMI at all (a VM without it, an ARM board): nothing, no error.
+	if b := (&Reader{Root: t.TempDir()}).board(); b.Name != "" || len(b.Modules) != 0 || b.Slots != 0 {
+		t.Errorf("empty board %+v", b)
+	}
+}

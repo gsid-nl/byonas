@@ -63,6 +63,7 @@ type Info struct {
 	CPU    CPU    `json:"cpu"`
 	Memory Memory `json:"memory"`
 	GPUs   []GPU  `json:"gpus"`
+	Board  *Board `json:"board,omitempty"`
 }
 
 // Reader reads Info, and samples it every few seconds for the processor's
@@ -81,6 +82,9 @@ type Reader struct {
 
 	pciOnce sync.Once
 	pci     pciNames
+
+	boardOnce sync.Once
+	boardInfo *Board
 
 	// nvidia-smi starts a process: its answer serves for a while.
 	nvMu    sync.Mutex
@@ -179,7 +183,7 @@ func (r *Reader) Sample() {
 
 // Read returns what the processor and graphics chips are, and how they do.
 func (r *Reader) Read(ctx context.Context) Info {
-	info := Info{CPU: r.cpu(), Memory: r.memory(), GPUs: r.gpus(ctx)}
+	info := Info{CPU: r.cpu(), Memory: r.memory(), GPUs: r.gpus(ctx), Board: r.board()}
 	r.mu.Lock()
 	info.CPU.Usage = r.usage
 	r.mu.Unlock()

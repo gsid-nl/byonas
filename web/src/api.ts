@@ -99,6 +99,32 @@ export interface Hardware {
   }
   memory: Memory
   gpus: Gpu[]
+  board?: Board
+}
+
+// The machine itself, from the firmware's DMI table.
+export interface Board {
+  vendor?: string
+  name?: string
+  product?: string // the system's name, when it is not the board's
+  bios?: string
+  asset_tag?: string
+  machine_id?: string
+  slots?: number
+  max_memory?: number // bytes
+  modules: MemoryModule[]
+}
+
+export interface MemoryModule {
+  slot: string
+  size: number
+  type?: string
+  form?: string
+  speed?: number // MT/s it runs at
+  max_speed?: number
+  manufacturer?: string
+  part?: string
+  rank?: number
 }
 
 // Memory split into parts that add up to total: apps (programs and the

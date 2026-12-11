@@ -104,6 +104,32 @@ const memParts = computed(() => {
   parts.push({ key: 'free', name: 'Free', note: '', value: m.free, color: 'var(--border-strong)' })
   return parts
 })
+const board = computed(() => overview.value?.hardware?.board)
+
+// "Gigabyte Technology Co., Ltd." is Gigabyte.
+const shortVendor = (v = '') => v.replace(/,?\s+(technology|computer|co\.|ltd\.?|inc\.?|corporation|corp\.?|international|gmbh|llc\.?)\b.*$/i, '')
+const boardName = computed(() => {
+  const b = board.value
+  if (!b?.name) return ''
+  const vendor = shortVendor(b.vendor)
+  const model = b.product || b.name
+  return model.toLowerCase().startsWith(vendor.toLowerCase()) ? model : `${vendor} ${model}`.trim()
+})
+
+// 2 × 16 GiB DDR4 at 2133 MT/s, 2 of 2 slots used, up to 64 GiB.
+const moduleSummary = computed(() => {
+  const b = board.value
+  const ms = b?.modules ?? []
+  if (!ms.length) return ''
+  const same = (f: (m: (typeof ms)[number]) => unknown) => ms.every((m) => f(m) === f(ms[0]))
+  let what = same((m) => m.size) ? `${ms.length} × ${bytes(ms[0].size)}` : ms.map((m) => bytes(m.size)).join(' + ')
+  if (same((m) => m.type) && ms[0].type) what += ` ${ms[0].type}`
+  if (same((m) => m.speed) && ms[0].speed) what += ` at ${ms[0].speed} MT/s`
+  const slots = b?.slots ? `, ${ms.length} of ${b.slots} slots used` : ''
+  const most = b?.max_memory ? `, the board takes up to ${bytes(b.max_memory)}` : ''
+  return `${what}${slots}${most}.`
+})
+
 const share = (v: number) => (mem.value?.total ? `${Math.round((v / mem.value.total) * 100)}%` : '')
 
 const ghz = (mhz: number) => `${(mhz / 1000).toFixed(1)} GHz`
@@ -176,6 +202,21 @@ onBeforeUnmount(() => {
       <div v-if="overview.system.kernel" class="fact">
         <dt>Kernel</dt>
         <dd>{{ overview.system.kernel }}</dd>
+      </div>
+      <div v-if="boardName" class="fact">
+        <dt>Board</dt>
+        <dd>
+          {{ boardName }}<span v-if="board?.product" class="muted small"> (board {{ board.name }})</span>
+          <span v-if="board?.bios" class="muted small"> · BIOS {{ board.bios }}</span>
+        </dd>
+      </div>
+      <div v-if="board?.asset_tag" class="fact">
+        <dt>Asset tag</dt>
+        <dd>{{ board.asset_tag }}</dd>
+      </div>
+      <div v-if="board?.machine_id" class="fact">
+        <dt>Machine ID</dt>
+        <dd class="mono small">{{ board.machine_id }}</dd>
       </div>
       <div v-if="overview.apps" class="fact">
         <dt>Apps</dt>
@@ -388,6 +429,35 @@ onBeforeUnmount(() => {
               <span class="share">{{ share(p.value) }}</span>
             </li>
           </ul>
+          <template v-if="board?.modules.length">
+            <p class="small">{{ moduleSummary }}</p>
+            <div class="table-wrap">
+              <table class="modules">
+                <thead>
+                  <tr>
+                    <th scope="col">Slot</th>
+                    <th scope="col" class="num">Size</th>
+                    <th scope="col">Type</th>
+                    <th scope="col" class="num">Speed</th>
+                    <th scope="col">Module</th>
+                    <th scope="col" class="num">Rank</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="m in board.modules" :key="m.slot">
+                    <th scope="row" class="mono small">{{ m.slot }}</th>
+                    <td class="num">{{ bytes(m.size) }}</td>
+                    <td>{{ [m.type, m.form].filter(Boolean).join(' ') || '–' }}</td>
+                    <td class="num" :title="m.max_speed && m.max_speed !== m.speed ? `The module reports ${m.max_speed} MT/s` : undefined">
+                      {{ m.speed ? `${m.speed} MT/s` : '–' }}
+                    </td>
+                    <td>{{ [m.manufacturer, m.part].filter(Boolean).join(' ') || '–' }}</td>
+                    <td class="num">{{ m.rank || '–' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
           <p v-if="mem.swap_total" class="small">
             Swap {{ bytes(mem.swap_used) }} of {{ bytes(mem.swap_total) }} in use
             <span class="muted">: memory moved to disk when it runs short; a lot in use slows everything down.</span>
