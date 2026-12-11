@@ -443,3 +443,113 @@ export function tagKind(image: string): string {
   const tag = last.includes(':') ? last.slice(last.indexOf(':') + 1) : ''
   return !tag || tag === 'latest' || tag === 'stable' || tag === 'release' ? 'latest' : 'pinned'
 }
+
+export const NFS_WHO: Topic = {
+  title: 'Who',
+  intro: 'Which machines may mount the share.',
+  choices: [
+    {
+      value: 'network',
+      name: 'A network',
+      summary: 'Every machine in a network, such as 192.168.1.0/24.',
+      pros: ['Simple: every computer at home can mount it'],
+      cons: [
+        'Also guests and smart devices on that network',
+        'NFS believes what a machine says about its users: anyone with root on a machine there can act as any user',
+      ],
+      best: 'A home network with only your own machines on it.',
+    },
+    {
+      value: 'host',
+      name: 'One machine',
+      summary: 'Only the machine with this address or name.',
+      pros: ['Nothing else can mount the share'],
+      cons: ['An address that changes (DHCP) locks the machine out: give it a fixed one', 'A name must resolve to it on the NAS'],
+      best: 'A media player, a backup server.',
+    },
+    {
+      value: 'everyone',
+      name: 'Everyone (*)',
+      summary: 'Any machine that can reach the NAS.',
+      pros: ['Nothing to fill in'],
+      cons: ['Any network the NAS is on can mount it', 'If the NAS can be reached from the internet, so can the share'],
+      best: 'Only behind a firewall that already limits who reaches the NAS.',
+    },
+  ],
+}
+
+// whoKind says what kind of client a host entry is.
+export const whoKind = (host: string) => (host === '*' ? 'everyone' : host.includes('/') || host.includes('*') ? 'network' : 'host')
+
+export const NFS_ACCESS: Topic = {
+  title: 'Access',
+  intro: '',
+  choices: [
+    {
+      value: 'rw',
+      name: 'Read and write',
+      summary: 'Clients can add, change and delete files.',
+      pros: ['The share works like a disk of their own'],
+      cons: ['A mistake or ransomware on a client reaches the share too: snapshots are the way back'],
+    },
+    {
+      value: 'ro',
+      name: 'Read only',
+      summary: 'Clients can read, not change.',
+      pros: ['Nothing on a client can damage the files: right for media and archives'],
+      cons: ['Adding files goes another way: another share, or on the NAS itself'],
+    },
+  ],
+}
+
+export const NFS_SQUASH: Topic = {
+  title: 'Users',
+  intro: '',
+  choices: [
+    {
+      value: 'root_squash',
+      name: 'Root becomes nobody',
+      summary: 'Users keep their own id; only root on a client loses its power (the default).',
+      pros: ['Root on a client cannot change everyone\'s files'],
+      cons: ['User ids must match between the NAS and the clients for owners to make sense'],
+      best: 'Almost every share.',
+    },
+    {
+      value: 'all_squash',
+      name: 'Everyone is one user',
+      summary: 'Every client user works as one user of the NAS.',
+      pros: ['No user ids to keep alike between machines', 'Good for a shared folder everyone drops files in'],
+      cons: ['All files get one owner: the NAS cannot tell clients apart'],
+    },
+    {
+      value: 'no_root_squash',
+      name: 'Root stays root',
+      summary: 'Root on a client is root on the share.',
+      pros: ['Needed by some backup tools and virtual machine hosts'],
+      cons: ['Anyone with root on an allowed machine owns the share, and can plant programs that run as root'],
+      best: 'One trusted machine, never a whole network.',
+    },
+  ],
+}
+
+export const NFS_WRITES: Topic = {
+  title: 'Writes',
+  intro: '',
+  choices: [
+    {
+      value: 'sync',
+      name: 'sync',
+      summary: 'The NAS confirms a write once it is on disk (the default).',
+      pros: ['A crash or power cut of the NAS loses nothing a client was told is saved'],
+      cons: ['Slower writes, much so on spinning disks without a log device'],
+    },
+    {
+      value: 'async',
+      name: 'async',
+      summary: 'The NAS confirms a write before it is on disk.',
+      pros: ['Much faster writes'],
+      cons: ['A crash or power cut of the NAS loses recent writes the clients think are saved, without telling them'],
+      best: 'Data that is easy to make again.',
+    },
+  ],
+}

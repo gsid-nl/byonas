@@ -21,6 +21,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
+	"github.com/gsid-nl/byonas/internal/shares"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
@@ -102,6 +103,16 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 		}
 		if a.Stack != "hello" || len(a.Content) < 200<<10 {
 			return nil, rpc.BadRequest("got stack %s, %d bytes", a.Stack, len(a.Content))
+		}
+		return struct{}{}, nil
+	})
+	srv.Handle("shares.set", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a shares.SetArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		if a.Path != "/tank/media files" || len(a.Clients) != 1 {
+			return nil, rpc.BadRequest("got %s", raw)
 		}
 		return struct{}{}, nil
 	})

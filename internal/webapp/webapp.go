@@ -18,6 +18,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
+	"github.com/gsid-nl/byonas/internal/shares"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
@@ -95,6 +96,11 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/disks", a.requireSession(a.disks))
 	mux.HandleFunc("POST /api/disks/{disk}/test", a.requireSession(act(a, "disks.test",
 		func(v *disks.TestArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
+	mux.HandleFunc("GET /api/shares", a.requireSession(a.shares))
+	mux.HandleFunc("PUT /api/shares/{path...}", a.requireSession(act(a, "shares.set",
+		func(v *shares.SetArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))
+	mux.HandleFunc("DELETE /api/shares/{path...}", a.requireSession(act(a, "shares.delete",
+		func(v *shares.PathArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))
 	mux.HandleFunc("GET /api/stacks", a.requireSession(a.stacks))
 	mux.HandleFunc("POST /api/stacks", a.requireSession(act[stacks.ComposeArgs](a, "stacks.create", nil)))
 	mux.HandleFunc("POST /api/stacks/check", a.requireSession(act[struct{}](a, "stacks.check", nil)))

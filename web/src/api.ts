@@ -308,3 +308,34 @@ export const getCompose = (stack: string) =>
 export const saveCompose = (stack: string, content: string) =>
   request<void>('PUT', `/api/stacks/${encodeURIComponent(stack)}/compose`, { content })
 export const createStack = (stack: string, content: string) => request<void>('POST', '/api/stacks', { stack, content })
+
+export interface NfsClient {
+  host: string
+  access: 'rw' | 'ro'
+  writes: 'sync' | 'async'
+  squash: 'root_squash' | 'no_root_squash' | 'all_squash'
+  other: string[]
+}
+
+export interface NfsExport {
+  path: string
+  clients: NfsClient[]
+  file: string
+  line: number
+  editable: boolean
+  why?: string
+  active: boolean
+  missing?: boolean
+}
+
+export interface SharesStatus {
+  installed: boolean
+  running: boolean
+  exports: NfsExport[]
+}
+
+const sharePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+export const getShares = () => request<SharesStatus>('GET', '/api/shares')
+export const setShare = (path: string, clients: NfsClient[]) =>
+  request<void>('PUT', `/api/shares${sharePath(path)}`, { clients })
+export const deleteShare = (path: string) => request<void>('DELETE', `/api/shares${sharePath(path)}`, {})

@@ -58,6 +58,13 @@ on the [GSID blog](https://gsid.nl/en/blog).
   digest the image name points to, every 6 hours while someone looks at the apps or on
   "Check for updates", and compares it with the image the container runs. Nothing is pulled
   until Update is pressed.
+- **NFS shares** live in `/etc/exports`, as without byonas. byonas changes only the line of the
+  share you change; comments, and lines it would not write back as they are (continued over
+  several lines, a comment after them, options it does not know), stay untouched and are shown
+  as such. Shares in `/etc/exports.d` (where `zfs share` writes those of datasets with
+  `sharenfs`) are shown, never changed. After a change `exportfs -ra` loads the file; when it
+  refuses, the old file goes back. System folders (`/etc`, `/root`, `/usr`, ...) cannot be
+  shared. The NFS server itself is `nfs-kernel-server`, a suggested package: install it to share.
 - **Automatic snapshots** follow the ZFS user property `byonas:snapshots`, for example
   `hourly=24,daily=14,weekly=8,monthly=12` (how many of each to keep). ZFS inherits it, so
   setting it on a pool covers every dataset in it; `off` stops it for a subtree. The timer

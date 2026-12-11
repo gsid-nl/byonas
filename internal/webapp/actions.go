@@ -9,6 +9,7 @@ import (
 
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/shares"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
@@ -59,6 +60,13 @@ func (a *app) pools(w http.ResponseWriter, r *http.Request) {
 	var pools []zfs.Pool
 	if a.call(w, r, "pools.list", nil, &pools) {
 		writeJSON(w, http.StatusOK, pools)
+	}
+}
+
+func (a *app) shares(w http.ResponseWriter, r *http.Request) {
+	var st shares.Status
+	if a.call(w, r, "shares.list", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
 	}
 }
 
