@@ -23,6 +23,7 @@ on the site; the language can still be changed in the CeeMS editor.
    everything up to NFS shares; the posts below go deeper on each part
 3. Build Your Own NAS: byonas runs my NAS (draft: 03-byonas-runs-my-nas.md), from read-only on the
    real NAS to the only panel on it: alerts, network with rollback, VPN clients, SMB accounts, HTTPS
+
 Topic posts, still to write:
 
 - The skeleton: a root daemon, a socket and a first screen
