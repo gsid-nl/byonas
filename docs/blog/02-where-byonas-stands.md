@@ -1,14 +1,13 @@
 Notes (not published): interim post, asked for by Guido on 2026-12-11 after the NFS shares step
 (commit 8972b07). Covers everything up to there: skeleton, login, storage, disks, apps, shares. The
 topic posts in the series outline can still go deeper on each part. First person singular,
-English. About 1500 words. The link to the first post points at the blog index; set it to post 1
-once that is published.
+English. About 1500 words.
 
 ---
 
 # Build Your Own NAS: where byonas stands
 
-In the [first post](https://gsid.nl/en/blog) I described what byonas should become: a control panel for a NAS on plain Debian 13 that answers one question first, "is my data safe?", and leaves the machine a normal Debian system. Since then most of it has been built. This post is the interim report: what works, the one rule that shaped almost every screen, and the things that went wrong on the way.
+In the [first post](https://gsid.nl/en/blog/byonas-a-control-panel-for-plain-debian) I described what byonas should become: a control panel for a NAS on plain Debian 13 that answers one question first, "is my data safe?", and leaves the machine a normal Debian system. Since then most of it has been built. This post is the interim report: what works, the one rule that shaped almost every screen, and the things that went wrong on the way.
 
 ## What works now
 
