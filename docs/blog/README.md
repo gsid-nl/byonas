@@ -11,17 +11,18 @@ on the site; the language can still be changed in the CeeMS editor.
 ## How I write them
 
 - First person singular ("I"), never "we": it is my NAS and my build.
+- About the development: what is built and why. The history (what was there, what was tried) gets a sentence, not a section.
 - Every step worth reading about gets a post, including what went wrong.
 - No internal IP addresses, customer hostnames or passwords in a post.
 - Every post has a card on the byonas board: draft in Review, Done once published.
 
 ## Series
 
-1. From TrueNAS to plain Debian, without a screen (draft: 01-truenas-to-debian.md)
-2. Why byonas: what Cockpit and Dockge don't do
-3. The design: a small root daemon and an unprivileged web side
-4. Developing against ZFS without risking your data
-5. Pools, datasets and snapshots in the browser
-6. Managing Docker Compose apps without Dockge
-7. Alerts that actually arrive
-8. Logging in to your own NAS with passkeys
+1. Build Your Own NAS: a control panel for plain Debian (draft: 01-a-control-panel-for-plain-debian.md)
+2. The skeleton: a root daemon, a socket and a first screen
+3. Developing against ZFS without risking your data
+4. Pools, datasets and snapshots in the browser
+5. Docker Compose apps without Dockge
+6. Alerts that actually arrive
+7. Logging in to your own NAS with passkeys
+8. Shipping it as one .deb
