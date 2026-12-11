@@ -4,8 +4,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 // A small chart of values over time: one series as a line with a light
 // wash under it, or several stacked as bands. A crosshair with a tooltip
 // follows the pointer (and the arrow keys once focused); the current value
-// sits at the line's end; Table shows the same values as rows. Colors come
-// from --series-N, validated for both themes.
+// sits at the line's end. Colors come from --series-N, validated for both
+// themes.
 
 export interface Series {
   name: string
@@ -160,24 +160,6 @@ const tip = computed(() => {
   }
 })
 
-// The same values as at most 24 rows, each the mean of its stretch.
-const table = ref(false)
-const rows = computed(() => {
-  const per = Math.max(1, Math.ceil(n.value / 24))
-  const out: { time: string; values: string[] }[] = []
-  for (let a = 0; a < n.value; a += per) {
-    const b = Math.min(n.value, a + per)
-    out.push({
-      time: clock(props.times[a]),
-      values: props.series.map((s) => {
-        const vs = s.values.slice(a, b).filter((v): v is number => v != null)
-        return vs.length ? props.format(vs.reduce((p, q) => p + q, 0) / vs.length) : '–'
-      }),
-    })
-  }
-  return out
-})
-
 const summary = computed(() => {
   const last = props.series.map((s) => {
     const v = [...s.values].reverse().find((q) => q != null)
@@ -191,14 +173,13 @@ const summary = computed(() => {
   <figure ref="box" class="tchart">
     <figcaption class="tchart__head">
       <span class="tchart__title">{{ label }}</span>
-      <button type="button" class="ghost compact small" :aria-pressed="table" @click="table = !table">{{ table ? 'Chart' : 'Table' }}</button>
     </figcaption>
     <ul v-if="legend && series.length > 1" class="tchart__legend">
       <li v-for="s in series" :key="s.name"><span class="tchart__key" :style="{ background: s.color }" />{{ s.name }}</li>
     </ul>
     <p v-if="n < 2" class="muted small">Collecting: the history starts when byonasd starts, and fills as it runs.</p>
     <div
-      v-else-if="!table"
+      v-else
       class="tchart__plot"
       tabindex="0"
       :aria-label="`${summary}. Arrow keys move through time.`"
@@ -233,22 +214,6 @@ const summary = computed(() => {
           <span class="muted">{{ r.name }}</span>
         </div>
       </div>
-    </div>
-    <div v-else class="table-wrap">
-      <table class="tchart__table">
-        <thead>
-          <tr>
-            <th scope="col">From</th>
-            <th v-for="s in series" :key="s.name" scope="col" class="num">{{ s.name }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(r, k) in rows" :key="k">
-            <th scope="row">{{ r.time }}</th>
-            <td v-for="(v, j) in r.values" :key="j" class="num">{{ v }}</td>
-          </tr>
-        </tbody>
-      </table>
     </div>
   </figure>
 </template>

@@ -947,8 +947,8 @@ input[type='checkbox'] {
 
 /* Chart series, in the order the palette check passed for both themes
    (adjacent pairs apart for colour-blind readers; light-mode orange and
-   aqua are under 3:1 on white, so every chart has its figures beside it
-   and a table view). */
+   aqua are under 3:1 on white, so every chart has its figures beside
+   it). */
 :root {
   --series-1: light-dark(#257de0, #338ced);
   --series-2: light-dark(#f47230, #e76624);
@@ -1065,10 +1065,6 @@ input[type='checkbox'] {
 .is-loading {
   opacity: 0.6;
   transition: opacity 0.2s;
-}
-
-.tchart__table {
-  font-size: 0.85rem;
 }
 
 /* One whole split into parts: a thin bar, its parts 2px apart. */
