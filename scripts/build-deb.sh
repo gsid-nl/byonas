@@ -4,7 +4,7 @@
 #
 # VERSION defaults to the tag on HEAD, or 0.0.0~git<date>.<commit> between
 # tags. ARCH is a Debian architecture that Go knows by the same name (amd64,
-# arm64).
+# arm64); byonasd uses cgo for PAM, so ARCH must be this machine's.
 set -eu
 umask 022
 cd "$(dirname "$0")/.."
@@ -25,16 +25,25 @@ fi
 
 root=build/deb
 rm -rf "$root"
-mkdir -p "$root/DEBIAN" "$root/usr/sbin" "$root/usr/bin" \
+mkdir -p "$root/DEBIAN" "$root/usr/sbin" "$root/usr/bin" "$root/etc/pam.d" \
 	"$root/usr/lib/systemd/system" "$root/usr/share/doc/byonas"
 
-export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"
-go build -trimpath -ldflags "-s -w" -o "$root/usr/sbin/byonasd" ./cmd/byonasd
-go build -trimpath -ldflags "-s -w" -o "$root/usr/bin/byonas-web" ./cmd/byonas-web
+if [ "$arch" != "$(go env GOARCH)" ]; then
+	echo "byonasd needs cgo (PAM): build $arch on an $arch machine" >&2
+	exit 1
+fi
+# byonasd: cgo, for PAM (libpam is loaded at run time, no headers needed).
+# byonas-web: pure Go, static.
+GOOS=linux GOARCH="$arch" CGO_ENABLED=1 \
+	go build -trimpath -ldflags "-s -w" -o "$root/usr/sbin/byonasd" ./cmd/byonasd
+GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
+	go build -trimpath -ldflags "-s -w" -o "$root/usr/bin/byonas-web" ./cmd/byonas-web
 
 install -m 0644 packaging/systemd/byonasd.service packaging/systemd/byonas-web.service \
 	"$root/usr/lib/systemd/system/"
 install -m 0644 LICENSE "$root/usr/share/doc/byonas/copyright"
+install -m 0644 packaging/pam/byonas "$root/etc/pam.d/byonas"
+echo /etc/pam.d/byonas >"$root/DEBIAN/conffiles"
 install -m 0755 packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm \
 	"$root/DEBIAN/"
 

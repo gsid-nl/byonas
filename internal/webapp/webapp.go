@@ -1,5 +1,6 @@
 // Package webapp is the HTTP side of byonas-web: a small JSON API that asks
-// byonasd for everything, and the embedded Vue app.
+// byonasd for everything, and the embedded Vue app. Every API call except
+// login needs a session; the app itself (static files) does not.
 package webapp
 
 import (
@@ -23,9 +24,12 @@ import (
 const callTimeout = 30 * time.Second
 
 type app struct {
-	log    *slog.Logger
-	daemon *rpc.Client
-	static fs.FS
+	log        *slog.Logger
+	daemon     *rpc.Client
+	static     fs.FS
+	sessions   *sessions
+	throttle   *throttle
+	loginSlots chan struct{}
 }
 
 // NewHandler returns the complete handler: /api/* and the app around it.
@@ -34,9 +38,19 @@ func NewHandler(log *slog.Logger, socket string) http.Handler {
 }
 
 func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS) http.Handler {
-	a := &app{log: log, daemon: daemon, static: static}
+	a := &app{
+		log:        log,
+		daemon:     daemon,
+		static:     static,
+		sessions:   newSessions(),
+		throttle:   newThrottle(),
+		loginSlots: make(chan struct{}, maxConcurrentLogins),
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/overview", a.overview)
+	mux.HandleFunc("POST /api/login", a.login)
+	mux.HandleFunc("POST /api/logout", a.logout)
+	mux.HandleFunc("GET /api/session", a.session)
+	mux.HandleFunc("GET /api/overview", a.requireSession(a.overview))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, apiError{Error: "no such endpoint"})
 	})

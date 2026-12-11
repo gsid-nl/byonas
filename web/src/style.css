@@ -12,6 +12,7 @@
   --bad-bg: #fbe9e7;
   --bar: #3b6fd8;
   --bar-full: #c77700;
+  --on-bar: #ffffff;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
   line-height: 1.5;
@@ -34,6 +35,7 @@
     --bad-bg: #3a1a18;
     --bar: #6f9cf0;
     --bar-full: #f0a040;
+    --on-bar: #14171c;
   }
 }
 
@@ -65,6 +67,83 @@ body {
 
 .host {
   color: var(--muted);
+}
+
+.who {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+button.link {
+  border: 0;
+  background: none;
+  padding: 0 0 0 0.5rem;
+  color: var(--bar);
+  text-decoration: underline;
+}
+
+.login {
+  max-width: 22rem;
+  margin: 12vh auto 0;
+}
+
+.login h1 {
+  font-size: 1.6rem;
+  margin: 0 0 1.25rem;
+}
+
+.login form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+
+.login label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.login input {
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.65rem;
+}
+
+.login input:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--bar);
+  outline-offset: 1px;
+}
+
+.login__error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 0.9rem;
+}
+
+.login__hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+button.primary {
+  background: var(--bar);
+  border-color: var(--bar);
+  color: var(--on-bar);
+  font-weight: 600;
+  padding: 0.55rem 0.9rem;
 }
 
 .status {

@@ -1,0 +1,5 @@
+# PAM configuration for byonas web logins: the same password checks and
+# account rules as any other login. byonas only authenticates; it opens no
+# session on the machine.
+@include common-auth
+@include common-account

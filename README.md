@@ -21,12 +21,15 @@ on the [GSID blog](https://gsid.nl/en/blog).
   0660, group `byonas`). It knows a fixed list of named actions, each with typed, validated
   arguments; anything else is refused. Every call is logged with the uid that made it.
 - **byonas-web** runs as the unprivileged user `byonas`, serves the Vue app and a small JSON
-  API, and asks byonasd for everything that needs root. Until login exists it listens on
+  API, and asks byonasd for everything that needs root. Until it serves HTTPS it listens on
   `127.0.0.1:8090` only: reach it over an SSH tunnel.
+- **Login** uses the Linux account of a member of the `sudo` group (`byonasd -admin-group` to
+  change it). byonasd checks the password through PAM (`/etc/pam.d/byonas`), so account locks
+  and expiry apply as for any login; byonas-web keeps sessions in memory only.
 
 ## Building
 
-Needs Go 1.27, Node 24 and dpkg-deb.
+Needs Go 1.27, a C compiler (byonasd loads libpam through cgo), Node 24 and dpkg-deb.
 
     make test     # go vet and go test
     make deb      # build/byonas_<version>_amd64.deb, web app included

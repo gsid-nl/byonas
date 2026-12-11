@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/overview"
@@ -44,24 +46,64 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 	srv.Handle("filesystems.list", func(context.Context, json.RawMessage) (any, error) {
 		return []mounts.Filesystem{{Mount: "/", Type: "ext4", Size: 100, Used: 10, Free: 90}}, nil
 	})
+	srv.Handle("auth.login", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a login.Args
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		switch {
+		case a.User == "guido" && a.Password == "right":
+			return login.Result{OK: true, User: "guido"}, nil
+		case a.User == "visitor" && a.Password == "right":
+			return login.Result{Reason: login.ReasonNotAdmin}, nil
+		}
+		return login.Result{Reason: login.ReasonDenied}, nil
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go srv.Serve(ctx, ln)
 	return socket
 }
 
-func get(t *testing.T, h http.Handler, target string) *httptest.ResponseRecorder {
+func get(t *testing.T, h http.Handler, target string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	h.ServeHTTP(rec, req)
 	return rec
+}
+
+// logIn posts a login and returns the response and the session cookie, if any.
+func logIn(t *testing.T, h http.Handler, user, password string, mod ...func(*http.Request)) (*httptest.ResponseRecorder, *http.Cookie) {
+	t.Helper()
+	body := `{"user":"` + user + `","password":"` + password + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	for _, m := range mod {
+		m(req)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == sessionCookie && c.Value != "" {
+			return rec, c
+		}
+	}
+	return rec, nil
 }
 
 func TestOverview(t *testing.T) {
 	socket := fakeDaemon(t, []zfs.Pool{{Name: "storage", Size: 10, Alloc: 9, Health: "ONLINE"}})
 	h := newHandler(quiet, &rpc.Client{Socket: socket}, fstest.MapFS{})
+	_, cookie := logIn(t, h, "guido", "right")
+	if cookie == nil {
+		t.Fatal("no session cookie")
+	}
 
-	rec := get(t, h, "/api/overview")
+	rec := get(t, h, "/api/overview", cookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -76,9 +118,9 @@ func TestOverview(t *testing.T) {
 }
 
 func TestOverviewDaemonDown(t *testing.T) {
-	h := newHandler(quiet, &rpc.Client{Socket: filepath.Join(t.TempDir(), "none.sock")}, fstest.MapFS{})
-	if rec := get(t, h, "/api/overview"); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status %d, want 503", rec.Code)
+	a := newHandler(quiet, &rpc.Client{Socket: filepath.Join(t.TempDir(), "none.sock")}, fstest.MapFS{})
+	if rec, _ := logIn(t, a, "guido", "right"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("login: status %d, want 503", rec.Code)
 	}
 }
 

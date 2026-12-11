@@ -3,7 +3,7 @@ Version: @VERSION@
 Architecture: @ARCH@
 Maintainer: Guido Smit <guido@gsid.nl>
 Installed-Size: @SIZE@
-Depends: adduser, systemd
+Depends: adduser, systemd, libc6, libpam0g, libpam-runtime
 Recommends: zfsutils-linux, smartmontools
 Section: admin
 Priority: optional

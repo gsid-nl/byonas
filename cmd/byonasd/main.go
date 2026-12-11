@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -28,16 +29,19 @@ import (
 func main() {
 	socket := flag.String("socket", "/run/byonas/byonasd.sock", "unix socket to listen on")
 	group := flag.String("group", "byonas", "group that may use the socket (byonas-web runs in it)")
+	adminGroup := flag.String("admin-group", "sudo", "group whose members may log in to byonas")
+	pamService := flag.String("pam-service", "byonas", "PAM service for logins (/etc/pam.d/<name>)")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(log, *socket, *group); err != nil {
+	logins := login.NewChecker(log, *pamService, *adminGroup)
+	if err := run(log, *socket, *group, logins); err != nil {
 		log.Error("byonasd stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, socket, group string) error {
+func run(log *slog.Logger, socket, group string, logins *login.Checker) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -47,7 +51,7 @@ func run(log *slog.Logger, socket, group string) error {
 	}
 
 	srv := rpc.NewServer(log, 2*time.Minute)
-	register(srv)
+	register(srv, logins)
 
 	log.Info("listening", "socket", socket)
 	return srv.Serve(ctx, ln)
@@ -55,7 +59,8 @@ func run(log *slog.Logger, socket, group string) error {
 
 // register is the complete list of what byonasd will do. Adding an action is
 // a deliberate change to this function, never something a request can cause.
-func register(srv *rpc.Server) {
+func register(srv *rpc.Server, logins *login.Checker) {
+	srv.Handle("auth.login", logins.Handle)
 	srv.Handle("system.info", func(ctx context.Context, args json.RawMessage) (any, error) {
 		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
 			return nil, err

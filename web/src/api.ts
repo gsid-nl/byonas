@@ -52,11 +52,31 @@ export interface Overview {
 
 export class ApiError extends Error {}
 
-export async function getOverview(signal?: AbortSignal): Promise<Overview> {
-  const res = await fetch('/api/overview', { signal, headers: { Accept: 'application/json' } })
-  const body = await res.json().catch(() => null)
-  if (!res.ok) {
-    throw new ApiError(body?.error ?? `byonas-web answered ${res.status}.`)
-  }
-  return body as Overview
+// Unauthorized means the session is gone: the app shows the login form.
+export class Unauthorized extends ApiError {}
+
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const res = await fetch(path, {
+    method,
+    signal,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+  })
+  if (res.status === 204) return undefined as T
+  const data = await res.json().catch(() => null)
+  if (res.status === 401 && path !== '/api/login') throw new Unauthorized(data?.error ?? 'Not logged in.')
+  if (!res.ok) throw new ApiError(data?.error ?? `byonas-web answered ${res.status}.`)
+  return data as T
 }
+
+export interface Session {
+  user: string
+}
+
+export const getSession = () => request<Session>('GET', '/api/session')
+export const login = (user: string, password: string) => request<Session>('POST', '/api/login', { user, password })
+export const logout = () => request<void>('POST', '/api/logout')
+export const getOverview = (signal?: AbortSignal) => request<Overview>('GET', '/api/overview', undefined, signal)
