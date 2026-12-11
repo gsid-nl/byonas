@@ -37,7 +37,14 @@ on the [GSID blog](https://gsid.nl/en/blog).
   (pull, then up) and remove go through `docker compose` in the background, and the app shows
   how the last one went. An edited compose file is saved only after `docker compose config`
   accepts it. Editing a compose file is root on the NAS, as it is for anyone in the docker
-  group: that is why only the admin group can log in.
+  group: that is why only the admin group can log in. Per container byonas shows the image's
+  version (its OCI label, else `<NAME>_VERSION` in its environment, else the tag), the
+  addresses Traefik or caddy-docker-proxy serve it on (from its labels), memory and CPU (from
+  its cgroup, as `docker stats` counts them) and whether the registry has a newer image: byonasd
+  asks Docker (`GET /distribution/<image>/json`, with Docker's own registry logins) for the
+  digest the image name points to, every 6 hours while someone looks at the apps or on
+  "Check for updates", and compares it with the image the container runs. Nothing is pulled
+  until Update is pressed.
 - **Automatic snapshots** follow the ZFS user property `byonas:snapshots`, for example
   `hourly=24,daily=14,weekly=8,monthly=12` (how many of each to keep). ZFS inherits it, so
   setting it on a pool covers every dataset in it; `off` stops it for a subtree. The timer

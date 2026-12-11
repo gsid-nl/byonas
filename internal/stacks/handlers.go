@@ -55,6 +55,15 @@ func (m *Manager) HandleList(ctx context.Context, raw json.RawMessage) (any, err
 	return m.List(ctx)
 }
 
+// HandleCheck is stacks.check: it asks the registries about every image in
+// use and returns when they answered.
+func (m *Manager) HandleCheck(ctx context.Context, raw json.RawMessage) (any, error) {
+	if _, err := decode[struct{}](raw); err != nil {
+		return nil, err
+	}
+	return struct{}{}, m.CheckUpdates(ctx)
+}
+
 // HandleAction is stacks.action: it starts the job and returns at once.
 func (m *Manager) HandleAction(ctx context.Context, raw json.RawMessage) (any, error) {
 	a, err := decode[ActionArgs](raw)

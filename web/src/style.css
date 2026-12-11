@@ -1022,3 +1022,175 @@ textarea.code:focus-visible {
 .card__head a:hover {
   text-decoration: underline;
 }
+
+/* A filterable table: search, filters and actions above it. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 0.9rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar__end {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+
+.search .icon {
+  position: absolute;
+  left: 0.65rem;
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.search input {
+  width: 100%;
+  padding-left: 2.1rem;
+}
+
+.toolbar .segmented button {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.88rem;
+}
+
+.segmented .count {
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* Something underway, or something to do that is not a problem. */
+.badge.info {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.accent-text {
+  color: var(--accent);
+}
+
+/* Sortable column heads. */
+.sort {
+  gap: 0.3rem;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.sort:where(:hover) {
+  color: var(--text);
+  background: none;
+}
+
+.sort::after {
+  content: '↕';
+  opacity: 0.35;
+}
+
+th[aria-sort='ascending'] .sort,
+th[aria-sort='descending'] .sort {
+  color: var(--text);
+}
+
+th[aria-sort='ascending'] .sort::after {
+  content: '↑';
+  opacity: 1;
+}
+
+th[aria-sort='descending'] .sort::after {
+  content: '↓';
+  opacity: 1;
+}
+
+.apps td,
+.apps th {
+  white-space: nowrap;
+}
+
+.more {
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: default;
+}
+
+.links a {
+  margin-right: 0.6rem;
+  font-size: 0.9rem;
+  font-weight: 550;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.links a:hover {
+  text-decoration: underline;
+}
+
+/* The containers of an open app, under its row. */
+.row--child > * {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+  font-size: 0.88rem;
+  background: var(--surface-2);
+}
+
+.row--child > th {
+  padding-left: 2.6rem;
+  font-weight: 500;
+}
+
+.row-actions {
+  width: 1%;
+  text-align: right;
+}
+
+.icon-btn {
+  padding: 0.32rem;
+  color: var(--muted);
+  background: none;
+  border-color: transparent;
+}
+
+.icon-btn:where(:hover:not(:disabled)) {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.icon-btn .icon {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.icon-btn--accent {
+  color: var(--accent);
+}
+
+td.empty {
+  text-align: center;
+}

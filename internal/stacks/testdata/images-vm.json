@@ -1,0 +1,34 @@
+[
+ {
+  "Containers": -1,
+  "Created": 1796851113,
+  "Id": "sha256:1ee6c31b82039c826580f846927c8a7150b5a7f828225f033abbef92b2e9c10a",
+  "Labels": {
+   "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+  },
+  "ParentId": "",
+  "RepoDigests": [
+   "nginx@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb"
+  ],
+  "RepoTags": [
+   "nginx:alpine"
+  ],
+  "SharedSize": -1,
+  "Size": 69060012
+ },
+ {
+  "Containers": -1,
+  "Created": 1778638909,
+  "Id": "sha256:aaef90e065235eb0b2d9938be85d1b81add2902cf89affe2cdfa19be33476ac0",
+  "Labels": null,
+  "ParentId": "",
+  "RepoDigests": [
+   "busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"
+  ],
+  "RepoTags": [
+   "busybox:latest"
+  ],
+  "SharedSize": -1,
+  "Size": 4445830
+ }
+]

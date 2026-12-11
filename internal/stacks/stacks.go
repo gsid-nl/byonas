@@ -11,22 +11,13 @@
 package stacks
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
-
-	"github.com/gsid-nl/byonas/internal/rpc"
 )
 
 // Dir is where the stacks live.
@@ -67,27 +58,33 @@ type Stack struct {
 
 // Container is one container of a stack.
 type Container struct {
-	Name    string   `json:"name"`
-	Service string   `json:"service"`
+	Name    string `json:"name"`
+	Service string `json:"service"`
+	// Image is the image as the compose file names it; Version what the
+	// image says its version is, "" when it does not say.
 	Image   string   `json:"image"`
+	Version string   `json:"version,omitempty"`
 	State   string   `json:"state"`  // running, exited, restarting, paused, created, dead
 	Status  string   `json:"status"` // Docker's own words: "Up 3 hours (healthy)"
 	Health  string   `json:"health,omitempty"`
 	Ports   []string `json:"ports"` // published ports: "8080->80/tcp"
-}
+	// Endpoints are the addresses a reverse proxy (Traefik, Caddy) serves
+	// the container on, read from the container's labels.
+	Endpoints []string `json:"endpoints"`
+	// Memory in bytes and CPU in percent of one core, while it runs;
+	// MemoryLimit is 0 without a limit. CPU is left out until there are two
+	// readings to compare.
+	Memory      int64    `json:"memory,omitempty"`
+	MemoryLimit int64    `json:"memory_limit,omitempty"`
+	CPU         *float64 `json:"cpu,omitempty"`
+	// Update says whether the registry has a newer image: see the Update*
+	// constants. UpdateError says why a check failed; Checked is when the
+	// registry was last asked.
+	Update      string `json:"update"`
+	UpdateError string `json:"update_error,omitempty"`
+	Checked     int64  `json:"checked,omitempty"`
 
-type rawContainer struct {
-	Names  []string          `json:"Names"`
-	Image  string            `json:"Image"`
-	State  string            `json:"State"`
-	Status string            `json:"Status"`
-	Labels map[string]string `json:"Labels"`
-	Ports  []struct {
-		IP          string `json:"IP"`
-		PrivatePort int    `json:"PrivatePort"`
-		PublicPort  int    `json:"PublicPort"`
-		Type        string `json:"Type"`
-	} `json:"Ports"`
+	id, imageID string
 }
 
 const (
@@ -142,6 +139,7 @@ func build(root string, dirs map[string]string, containers []rawContainer) []Sta
 func container(c rawContainer) Container {
 	out := Container{
 		Service: c.Labels[labelService], Image: c.Image, State: c.State, Status: c.Status, Ports: []string{},
+		Endpoints: endpoints(c.Labels), Update: UpdateUnchecked, id: c.ID, imageID: c.ImageID,
 	}
 	if len(c.Names) > 0 {
 		out.Name = strings.TrimPrefix(c.Names[0], "/")
@@ -234,37 +232,4 @@ func composeFile(dir string) string {
 		}
 	}
 	return ""
-}
-
-// containers asks Docker for every container of a compose project.
-func containers(ctx context.Context, socket string) ([]rawContainer, error) {
-	client := &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, "unix", socket)
-		},
-	}}
-	filters, _ := json.Marshal(map[string][]string{"label": {labelProject}})
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"http://docker/containers/json?all=1&filters="+url.QueryEscape(string(filters)), nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := client.Do(req)
-	if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
-		return nil, rpc.Unavailable("Docker is not installed or not running")
-	}
-	if err != nil {
-		return nil, fmt.Errorf("docker: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, fmt.Errorf("docker: %s: %s", resp.Status, strings.TrimSpace(string(b)))
-	}
-	var list []rawContainer
-	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
-		return nil, fmt.Errorf("docker: %w", err)
-	}
-	return list, nil
 }

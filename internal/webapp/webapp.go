@@ -94,6 +94,7 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		func(v *disks.TestArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
 	mux.HandleFunc("GET /api/stacks", a.requireSession(a.stacks))
 	mux.HandleFunc("POST /api/stacks", a.requireSession(act[stacks.ComposeArgs](a, "stacks.create", nil)))
+	mux.HandleFunc("POST /api/stacks/check", a.requireSession(act[struct{}](a, "stacks.check", nil)))
 	mux.HandleFunc("POST /api/stacks/{stack}/action", a.requireSession(act(a, "stacks.action",
 		func(v *stacks.ActionArgs, r *http.Request) { v.Stack = r.PathValue("stack") })))
 	mux.HandleFunc("GET /api/stacks/{stack}/logs", a.requireSession(a.stackLogs))

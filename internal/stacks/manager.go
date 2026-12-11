@@ -54,9 +54,20 @@ type Manager struct {
 	// compose runs docker compose with args in dir, writing its output to
 	// w; replaceable for tests.
 	compose func(ctx context.Context, dir string, w io.Writer, args ...string) error
-	// containers reads what Docker runs; replaceable for tests.
-	containers func(ctx context.Context) ([]rawContainer, error)
-	now        func() time.Time
+	// containers reads what Docker runs, and the functions below the rest
+	// it knows; replaceable for tests.
+	containers     func(ctx context.Context) ([]rawContainer, error)
+	images         func(ctx context.Context) ([]rawImage, error)
+	imageEnv       func(ctx context.Context, id string) ([]string, error)
+	containerImage func(ctx context.Context, id string) (string, error)
+	remoteDigest   func(ctx context.Context, ref string) (string, error)
+	now            func() time.Time
+
+	// Cgroups is the cgroup file system, for memory and CPU; settle is the
+	// wait between two CPU readings of a container seen for the first time.
+	Cgroups string
+	settle  time.Duration
+	d       details
 }
 
 type job struct {
@@ -66,8 +77,14 @@ type job struct {
 
 // NewManager returns the Manager of /opt/stacks on this machine.
 func NewManager(log *slog.Logger) *Manager {
-	m := &Manager{Root: Dir, Socket: DockerSocket, Log: log, jobs: map[string]*job{}, compose: runCompose, now: time.Now}
+	m := &Manager{Root: Dir, Socket: DockerSocket, Log: log, jobs: map[string]*job{}, compose: runCompose, now: time.Now,
+		Cgroups: "/sys/fs/cgroup", settle: 300 * time.Millisecond}
 	m.containers = func(ctx context.Context) ([]rawContainer, error) { return containers(ctx, m.Socket) }
+	m.images = func(ctx context.Context) ([]rawImage, error) { return images(ctx, m.Socket) }
+	m.imageEnv = func(ctx context.Context, id string) ([]string, error) { return imageEnv(ctx, m.Socket, id) }
+	m.containerImage = func(ctx context.Context, id string) (string, error) { return containerImage(ctx, m.Socket, id) }
+	m.remoteDigest = func(ctx context.Context, ref string) (string, error) { return remoteDigest(ctx, m.Socket, ref) }
+	m.d.init()
 	return m
 }
 
@@ -83,6 +100,9 @@ func (m *Manager) List(ctx context.Context) ([]Stack, error) {
 		return nil, err
 	}
 	list := build(m.Root, dirs, cs)
+	if m.images != nil {
+		m.enrich(ctx, list)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range list {

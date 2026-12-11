@@ -242,14 +242,24 @@ export const startSelfTest = (disk: string, test: 'short' | 'long') =>
   request<void>('POST', `/api/disks/${encodeURIComponent(disk)}/test`, { test })
 
 // Apps: Docker Compose stacks in /opt/stacks.
+export type UpdateState = 'available' | 'current' | 'restart' | 'unchecked' | 'local' | 'pinned' | 'error'
+
 export interface Container {
   name: string
   service: string
   image: string
+  version?: string
   state: string
   status: string
   health?: string
   ports: string[]
+  endpoints: string[]
+  memory?: number
+  memory_limit?: number
+  cpu?: number
+  update: UpdateState
+  update_error?: string
+  checked?: number
 }
 
 export interface Job {
@@ -274,6 +284,7 @@ export interface Stack {
 export type StackAction = 'up' | 'stop' | 'restart' | 'down' | 'update'
 
 export const getStacks = () => request<Stack[]>('GET', '/api/stacks')
+export const checkUpdates = () => request<void>('POST', '/api/stacks/check', {})
 export const stackAction = (stack: string, action: StackAction) =>
   request<void>('POST', `/api/stacks/${encodeURIComponent(stack)}/action`, { action })
 export const getStackLogs = (stack: string, lines: number) =>

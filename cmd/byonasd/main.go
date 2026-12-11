@@ -99,6 +99,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 	apps := stacks.NewManager(log)
 	srv.Handle("stacks.list", apps.HandleList)
 	srv.Handle("stacks.action", apps.HandleAction)
+	srv.Handle("stacks.check", apps.HandleCheck)
 	srv.Handle("stacks.logs", apps.HandleLogs)
 	srv.Handle("stacks.compose", apps.HandleCompose)
 	srv.Handle("stacks.save", apps.HandleSave)

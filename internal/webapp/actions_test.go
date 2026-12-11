@@ -37,6 +37,7 @@ func TestScrubEndpoint(t *testing.T) {
 	}{
 		{"large compose file", "PUT /api/stacks/hello/compose", map[string]any{"content": strings.Repeat("x", 250<<10)}, true, http.StatusNoContent, ""},
 		{"stack name from the path", "PUT /api/stacks/hello/compose", map[string]any{"stack": "other", "content": strings.Repeat("x", 250<<10)}, true, http.StatusNoContent, ""},
+		{"update check", "/api/stacks/check", map[string]any{}, true, http.StatusNoContent, ""},
 		{"stack action", "/api/stacks/hello/action", map[string]any{"action": "update"}, true, http.StatusNoContent, ""},
 		{"dataset name from the path", "PATCH /api/datasets/tank/media", map[string]any{"compression": "zstd"}, true, http.StatusNoContent, ""},
 		{"no name smuggled in the body", "PATCH /api/datasets/tank/media", map[string]any{"name": "tank/other", "compression": "zstd"}, true, http.StatusNoContent, ""},

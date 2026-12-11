@@ -105,6 +105,9 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 		}
 		return struct{}{}, nil
 	})
+	srv.Handle("stacks.check", func(_ context.Context, raw json.RawMessage) (any, error) {
+		return struct{}{}, rpc.DecodeArgs(raw, &struct{}{})
+	})
 	srv.Handle("stacks.action", func(_ context.Context, raw json.RawMessage) (any, error) {
 		var a stacks.ActionArgs
 		if err := rpc.DecodeArgs(raw, &a); err != nil {

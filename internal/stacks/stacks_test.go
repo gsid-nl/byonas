@@ -137,6 +137,7 @@ func manager(t *testing.T) (*Manager, *fakeCompose) {
 	f := &fakeCompose{}
 	m := &Manager{Root: root, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), jobs: map[string]*job{}, compose: f.run, now: time.Now,
 		containers: func(context.Context) ([]rawContainer, error) { return nil, nil }}
+	m.d.init()
 	return m, f
 }
 

@@ -1,0 +1,23 @@
+{
+ "Id": "sha256:1ee6c31b82039c826580f846927c8a7150b5a7f828225f033abbef92b2e9c10a",
+ "RepoTags": [
+  "nginx:alpine"
+ ],
+ "RepoDigests": [
+  "nginx@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb"
+ ],
+ "Config": {
+  "Env": [
+   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+   "NGINX_VERSION=1.31.11",
+   "PKG_RELEASE=1",
+   "DYNPKG_RELEASE=1",
+   "NJS_VERSION=1.0.2",
+   "NJS_RELEASE=1",
+   "ACME_VERSION=0.4.2"
+  ],
+  "Labels": {
+   "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+  }
+ }
+}
