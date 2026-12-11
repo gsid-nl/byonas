@@ -135,8 +135,8 @@ func (m *Manager) List(ctx context.Context) (Status, error) {
 // forbidden are directories no NAS share should expose.
 var forbidden = []string{"/etc", "/root", "/boot", "/proc", "/sys", "/dev", "/run", "/usr", "/bin", "/sbin", "/lib", "/var/lib/byonas"}
 
-// checkPath refuses a path byonas will not export.
-func checkPath(path string) error {
+// CheckPath refuses a folder byonas will not share, over NFS or SMB.
+func CheckPath(path string) error {
 	if !strings.HasPrefix(path, "/") || filepath.Clean(path) != path || strings.ContainsAny(path, "\"#\\\n\r\t") {
 		return rpc.BadRequest("the folder must be an absolute path, without \" # or \\")
 	}
@@ -289,7 +289,7 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := checkPath(a.Path); err != nil {
+	if err := CheckPath(a.Path); err != nil {
 		return nil, err
 	}
 	for i := range a.Clients {

@@ -944,6 +944,16 @@ input[type='checkbox'] {
   color: var(--bad);
 }
 
+.warn-text {
+  color: var(--warn);
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+}
+
 /* Apps. */
 .console {
   margin: 0;

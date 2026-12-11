@@ -1,7 +1,7 @@
 # byonas
 
 **Build Your Own NAS.** A web control panel for a NAS that runs plain Debian: ZFS pools and
-snapshots, disks and SMART, Docker Compose apps, NFS shares and alerts, in one place.
+snapshots, disks and SMART, Docker Compose apps, NFS and SMB shares and alerts, in one place.
 
 byonas does not ship an operating system. You install Debian yourself, on hardware you choose,
 and add byonas as a package. Take it away and you still have a normal Debian machine with
@@ -71,6 +71,13 @@ on the [GSID blog](https://gsid.nl/en/blog).
   `sharenfs`) are shown, never changed. After a change `exportfs -ra` loads the file; when it
   refuses, the old file goes back. System folders (`/etc`, `/root`, `/usr`, ...) cannot be
   shared. The NFS server itself is `nfs-kernel-server`, a suggested package: install it to share.
+- **SMB shares** live in `/etc/samba/smb.conf`, as without byonas. byonas changes only the
+  section of the share you change, and only sections it understands completely (path, comment,
+  valid users, read only, browseable, no comments inside); `[global]`, `[homes]`, printers and
+  sections with other settings are shown and left alone. Before a change goes in, `testparm`
+  checks the new file; then smbd reads it again. Samba keeps its own passwords: byonas sets or
+  removes them (`smbpasswd`) for regular accounts (uid 1000 and up), and does not create Linux
+  accounts. Samba itself is `samba`, a suggested package.
 - **Alerts** go by mail, the way Debian already sends them: zed (ZFS events, and scrub
   results), smartd and mdadm mail root. byonas sets up msmtp (`msmtp-mta` and `bsd-mailx`,
   suggested packages) to deliver that: the mail server and login go into the default account

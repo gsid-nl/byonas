@@ -6,6 +6,7 @@ import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
+import SmbShares from './SmbShares.vue'
 
 // NFS shares: the exports in /etc/exports. byonas changes only the lines of
 // the shares changed here; comments and lines it does not know stay as they
@@ -155,12 +156,10 @@ onMounted(load)
     <div>
       <h1>Shares</h1>
       <p>
-        Folders other machines mount over the network, with NFS: Linux, macOS and most media players speak it. byonas
-        keeps them in /etc/exports and changes only the lines of the shares you change here.
+        Folders other machines open over the network. NFS is what Linux and most media players speak; SMB is how Windows
+        shares files, and macOS, phones and TVs speak it too. byonas keeps both in their usual files and changes only the
+        shares you change here.
       </p>
-    </div>
-    <div class="actions">
-      <button type="button" :disabled="!status?.installed || !!editing?.isNew" @click="startNew"><Icon name="plus" />New share</button>
     </div>
   </header>
 
@@ -175,7 +174,7 @@ onMounted(load)
 
   <section v-if="editing" class="card">
     <header class="card__head">
-      <h2>{{ editing.isNew ? 'New share' : `Share ${editing.path}` }}</h2>
+      <h2>{{ editing.isNew ? 'New NFS share' : `NFS share ${editing.path}` }}</h2>
       <div class="actions">
         <button type="button" class="ghost compact" @click="editing = null">Cancel</button>
       </div>
@@ -246,6 +245,15 @@ onMounted(load)
   </section>
 
   <section v-if="status" class="card">
+    <header class="card__head">
+      <div>
+        <h2>NFS</h2>
+        <p class="muted small">For Linux, macOS and media players. Kept in /etc/exports.</p>
+      </div>
+      <div class="actions">
+        <button type="button" :disabled="!status.installed || !!editing?.isNew" @click="startNew"><Icon name="plus" />New share</button>
+      </div>
+    </header>
     <div v-if="status.exports.length" class="table-wrap">
       <table class="shares">
         <thead>
@@ -285,6 +293,8 @@ onMounted(load)
         </tbody>
       </table>
     </div>
-    <p v-else class="empty">Nothing is shared yet{{ status.installed ? ': New share picks a folder and who may mount it.' : '.' }}</p>
+    <p v-else class="empty">Nothing is shared over NFS yet{{ status.installed ? ': New share picks a folder and who may mount it.' : '.' }}</p>
   </section>
+
+  <SmbShares @unauthorized="emit('unauthorized')" />
 </template>

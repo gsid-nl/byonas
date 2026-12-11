@@ -1,0 +1,423 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import {
+  deleteSmbShare,
+  deleteSmbUser,
+  getDatasets,
+  getSmb,
+  setSmbPassword,
+  setSmbShare,
+  Unauthorized,
+  type SmbShare,
+  type SmbStatus,
+  type SmbUser,
+} from './api'
+import { NFS_ACCESS, SMB_VISIBLE, SMB_WHO } from './choices'
+import ChoicePicker from './ChoicePicker.vue'
+import HelpForm from './HelpForm.vue'
+import HelpSection from './HelpSection.vue'
+import Icon from './Icon.vue'
+
+// SMB shares: the sections of /etc/samba/smb.conf, and the Samba passwords
+// of the accounts that use them. byonas changes only sections it fully
+// understands; [global] and the rest stay as they are.
+
+const emit = defineEmits<{ unauthorized: [] }>()
+
+const status = ref<SmbStatus | null>(null)
+const error = ref('')
+const busy = ref('')
+const folders = ref<string[]>([])
+
+interface Form {
+  isNew: boolean
+  name: string
+  path: string
+  comment: string
+  who: string // all, some
+  picked: string[] // accounts from the list
+  extra: string // other accounts and @groups, space separated
+  access: string // rw, ro
+  listed: string // shown, hidden
+}
+const editing = ref<Form | null>(null)
+const formError = ref('')
+
+// The password form of one account.
+const pwFor = ref('')
+const pw = ref({ a: '', b: '' })
+const pwError = ref('')
+
+function fail(e: unknown) {
+  if (e instanceof Unauthorized) emit('unauthorized')
+  else error.value = (e as Error).message
+}
+
+async function load() {
+  try {
+    status.value = await getSmb()
+    error.value = ''
+  } catch (e) {
+    fail(e)
+  }
+}
+
+async function loadFolders() {
+  try {
+    folders.value = (await getDatasets())
+      .filter((d) => d.type === 'filesystem' && d.mounted && d.mountpoint?.startsWith('/'))
+      .map((d) => d.mountpoint!)
+  } catch (e) {
+    fail(e)
+  }
+}
+
+const accounts = computed(() => status.value?.users ?? [])
+const accountNames = computed(() => new Set(accounts.value.map((u) => u.name)))
+const withPassword = computed(() => new Set(accounts.value.filter((u) => u.samba && !u.disabled).map((u) => u.name)))
+
+function startNew() {
+  editing.value = { isNew: true, name: '', path: '', comment: '', who: 'all', picked: [], extra: '', access: 'rw', listed: 'shown' }
+  formError.value = ''
+  loadFolders()
+}
+
+function startEdit(s: SmbShare) {
+  editing.value = {
+    isNew: false,
+    name: s.name,
+    path: s.path,
+    comment: s.comment,
+    who: s.users.length ? 'some' : 'all',
+    picked: s.users.filter((u) => accountNames.value.has(u)),
+    extra: s.users.filter((u) => !accountNames.value.has(u)).join(' '),
+    access: s.read_only ? 'ro' : 'rw',
+    listed: s.browseable ? 'shown' : 'hidden',
+  }
+  formError.value = ''
+  loadFolders()
+}
+
+const usersOf = (f: Form) => (f.who === 'all' ? [] : [...f.picked, ...f.extra.split(/[\s,]+/).filter(Boolean)])
+
+// Accounts a share names that cannot log in to Samba yet.
+const noPassword = (users: string[]) => users.filter((u) => !u.startsWith('@') && !withPassword.value.has(u))
+
+const shared = computed(() => new Set(status.value?.shares.map((s) => s.path)))
+const suggestions = computed(() => folders.value.filter((f) => !shared.value.has(f)))
+
+const host = window.location.hostname
+const connect = computed(() => {
+  const n = editing.value?.name || 'Name'
+  return { windows: `\\\\${host}\\${n}`, mac: `smb://${host}/${n.replace(/ /g, '%20')}`, linux: `sudo mount -t cifs '//${host}/${n}' /mnt/share -o username=you` }
+})
+
+async function save() {
+  const f = editing.value!
+  formError.value = ''
+  const users = usersOf(f)
+  if (f.who === 'some' && !users.length) {
+    formError.value = 'Pick at least one account, or let every Samba account in.'
+    return
+  }
+  busy.value = 'save'
+  try {
+    await setSmbShare(f.name.trim(), {
+      new: f.isNew,
+      path: f.path,
+      comment: f.comment,
+      users,
+      read_only: f.access === 'ro',
+      browseable: f.listed === 'shown',
+    })
+    editing.value = null
+    await load()
+  } catch (e) {
+    if (e instanceof Unauthorized) emit('unauthorized')
+    else formError.value = (e as Error).message
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function remove(s: SmbShare) {
+  if (!window.confirm(`Stop sharing ${s.name}? Computers that have it open lose it; the files stay.`)) return
+  busy.value = 'share:' + s.name
+  error.value = ''
+  try {
+    await deleteSmbShare(s.name)
+    if (editing.value?.name === s.name) editing.value = null
+    await load()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
+function startPassword(u: SmbUser) {
+  pwFor.value = u.name
+  pw.value = { a: '', b: '' }
+  pwError.value = ''
+}
+
+async function savePassword() {
+  pwError.value = ''
+  if (pw.value.a.length < 8) {
+    pwError.value = 'At least 8 characters.'
+    return
+  }
+  if (pw.value.a !== pw.value.b) {
+    pwError.value = 'The two passwords differ.'
+    return
+  }
+  busy.value = 'pw'
+  try {
+    await setSmbPassword(pwFor.value, pw.value.a)
+    pwFor.value = ''
+    pw.value = { a: '', b: '' }
+    await load()
+  } catch (e) {
+    if (e instanceof Unauthorized) emit('unauthorized')
+    else pwError.value = (e as Error).message
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function removeUser(u: SmbUser) {
+  if (!window.confirm(`Take the Samba password of ${u.name} away? It can no longer open SMB shares; the Linux account stays.`)) return
+  busy.value = 'user:' + u.name
+  error.value = ''
+  try {
+    await deleteSmbUser(u.name)
+    await load()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
+function state(s: SmbShare): { text: string; cls: string; title: string } {
+  if (s.missing) return { text: 'Folder missing', cls: 'bad', title: `${s.path} is not a folder on this machine` }
+  if (!status.value?.running) return { text: 'Not served', cls: 'warn', title: 'Samba (smbd) is not running' }
+  return { text: 'Shared', cls: 'ok', title: 'In smb.conf, which smbd reads' }
+}
+
+function who(s: SmbShare): string {
+  if (s.name.toLowerCase() === 'homes') return 'each account, its own folder'
+  return s.users.length ? s.users.join(', ') : 'every Samba account'
+}
+
+onMounted(load)
+defineExpose({ load })
+</script>
+
+<template>
+  <section class="card">
+    <header class="card__head">
+      <div>
+        <h2>SMB</h2>
+        <p class="muted small">For Windows, macOS, phones and TVs. Kept in /etc/samba/smb.conf.</p>
+      </div>
+      <div class="actions">
+        <button type="button" :disabled="!status?.installed || !!editing?.isNew" @click="startNew"><Icon name="plus" />New share</button>
+      </div>
+    </header>
+    <div v-if="error || (status && !(status.installed && status.running))" class="card__body">
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="status && !status.installed" class="callout callout--warn">
+        Samba is not installed. On the NAS, as root: <code>apt install samba</code>
+      </p>
+      <p v-else-if="status && !status.running" class="callout callout--warn">
+        Samba is installed but not running, so nothing is shared. On the NAS, as root: <code>systemctl enable --now smbd</code>
+      </p>
+    </div>
+    <div v-if="status?.shares.length" class="table-wrap">
+      <table class="shares">
+        <thead>
+          <tr>
+            <th scope="col">Share</th>
+            <th scope="col">Who</th>
+            <th scope="col">Status</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="s in status.shares" :key="s.line">
+            <th scope="row">
+              <strong>{{ s.name }}</strong> <span v-if="s.path" class="mono small">{{ s.path }}</span>
+              <span v-if="s.comment" class="sub">{{ s.comment }}</span>
+              <span v-if="!s.editable" class="sub">{{ s.why }}: line {{ s.line }}</span>
+            </th>
+            <td>
+              {{ who(s) }}
+              <span class="muted small">
+                <br />{{ s.read_only ? 'read only' : 'read and write' }}<template v-if="!s.browseable">, not listed</template>
+              </span>
+              <span v-if="noPassword(s.users).length" class="sub warn-text">No Samba password yet: {{ noPassword(s.users).join(', ') }}</span>
+            </td>
+            <td>
+              <span v-if="!s.special" :class="['badge', state(s).cls]" :title="state(s).title">{{ state(s).text }}</span>
+            </td>
+            <td class="row-actions">
+              <template v-if="s.editable">
+                <button type="button" class="ghost compact" :disabled="!!busy" @click="startEdit(s)">Edit</button>
+                <button type="button" class="ghost compact" :disabled="!!busy" @click="remove(s)">Remove</button>
+              </template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p v-else-if="status?.installed" class="empty">No SMB shares yet: New share picks a folder and who may open it.</p>
+  </section>
+
+  <section v-if="editing" class="card">
+    <header class="card__head">
+      <h2>{{ editing.isNew ? 'New SMB share' : `SMB share ${editing.name}` }}</h2>
+      <div class="actions">
+        <button type="button" class="ghost compact" @click="editing = null">Cancel</button>
+      </div>
+    </header>
+    <form class="card__body" @submit.prevent="save">
+      <HelpForm>
+        <template #intro>
+          <p>A share lets other machines open a folder of the NAS over the network, with SMB: the way Windows shares files, and what macOS, phones and TVs speak too.</p>
+          <p>
+            Windows: <code>{{ connect.windows }}</code> in Explorer. macOS: Go, Connect to Server, <code>{{ connect.mac }}</code>. Linux:
+            <code>{{ connect.linux }}</code>
+          </p>
+          <p class="muted">byonas writes one section in /etc/samba/smb.conf and has testparm check the file first; Samba reads it again right away.</p>
+        </template>
+        <HelpSection v-if="editing.isNew" title="Name">
+          <label class="field">
+            Name
+            <input v-model="editing.name" required maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9 ._\-]*" placeholder="for example: Media" spellcheck="false" />
+          </label>
+          <template #help>
+            <p>The name other machines see and type. Letters, digits, spaces, dots, dashes and underscores.</p>
+            <p class="muted">Short names without spaces are easiest to type in a path, such as {{ connect.windows }}.</p>
+          </template>
+        </HelpSection>
+        <HelpSection title="Folder">
+          <label class="field">
+            Folder
+            <input v-model.trim="editing.path" class="mono" list="smb-folders" required pattern="/.+" placeholder="for example: /tank/media" spellcheck="false" />
+          </label>
+          <template #help>
+            <p>The folder on the NAS to share; the suggestions are your datasets that no SMB share has yet.</p>
+            <p class="muted">A folder can be shared over NFS and SMB at the same time. Both then write in the same files, which works, but a file open on both sides at once has no lock that both respect.</p>
+          </template>
+        </HelpSection>
+        <datalist id="smb-folders">
+          <option v-for="f in suggestions" :key="f" :value="f" />
+        </datalist>
+        <HelpSection title="Description">
+          <label class="field">
+            Description <span class="muted">(optional)</span>
+            <input v-model="editing.comment" maxlength="200" placeholder="for example: Films and series" />
+          </label>
+          <template #help>
+            <p>Shown next to the name when someone browses the NAS. Leave it empty if the name says enough.</p>
+          </template>
+        </HelpSection>
+
+        <ChoicePicker v-model="editing.who" :topic="SMB_WHO" label="Who" name="smb-who" />
+        <HelpSection v-if="editing.who === 'some'" title="Accounts">
+          <fieldset class="picker">
+            <legend>Accounts</legend>
+            <div class="checks">
+              <label v-for="u in accounts" :key="u.name" class="check">
+                <input v-model="editing.picked" type="checkbox" :value="u.name" />
+                {{ u.name }}
+                <span v-if="!u.samba" class="muted small">no Samba password yet</span>
+                <span v-else-if="u.disabled" class="muted small">switched off</span>
+              </label>
+            </div>
+          </fieldset>
+          <label class="field">
+            Also <span class="muted">(groups as @group, separated by spaces)</span>
+            <input v-model="editing.extra" class="mono" placeholder="for example: @family" spellcheck="false" />
+          </label>
+          <template #help>
+            <p>Tick the accounts that may open the share. A group (@family) lets in every account in that Linux group, now and later.</p>
+            <p class="muted">An account without a Samba password cannot log in yet: give it one under Samba passwords below.</p>
+          </template>
+        </HelpSection>
+        <ChoicePicker v-model="editing.access" :topic="NFS_ACCESS" label="Access" name="smb-access" />
+        <ChoicePicker v-model="editing.listed" :topic="SMB_VISIBLE" label="Listed" name="smb-listed" />
+
+        <pre v-if="formError" class="error console">{{ formError }}</pre>
+        <div class="form-row">
+          <button type="submit" class="primary" :disabled="busy === 'save'">{{ busy === 'save' ? 'Saving…' : editing.isNew ? 'Share' : 'Save' }}</button>
+        </div>
+      </HelpForm>
+    </form>
+  </section>
+
+  <section v-if="status?.installed" class="card">
+    <header class="card__head">
+      <div>
+        <h2>Samba passwords</h2>
+        <p class="muted small">
+          SMB logs in with an account name and a password Samba keeps itself, apart from the Linux login. Only accounts with one can open an SMB share.
+        </p>
+      </div>
+    </header>
+    <div v-if="accounts.length" class="table-wrap">
+      <table class="shares">
+        <thead>
+          <tr>
+            <th scope="col">Account</th>
+            <th scope="col">Samba password</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <template v-for="u in accounts" :key="u.name">
+            <tr>
+              <th scope="row">
+                <strong>{{ u.name }}</strong>
+                <span v-if="u.full_name" class="sub">{{ u.full_name }}</span>
+              </th>
+              <td>
+                <span v-if="!u.samba" class="muted">none</span>
+                <span v-else-if="u.disabled" class="badge warn" title="pdbedit shows the account as disabled">Switched off</span>
+                <span v-else class="badge ok">Set</span>
+              </td>
+              <td class="row-actions">
+                <button type="button" class="ghost compact" :disabled="!!busy" @click="startPassword(u)">{{ u.samba ? 'Change password' : 'Set password' }}</button>
+                <button v-if="u.samba" type="button" class="ghost compact" :disabled="!!busy" @click="removeUser(u)">Remove</button>
+              </td>
+            </tr>
+            <tr v-if="pwFor === u.name">
+              <td colspan="3">
+                <form class="form-row" @submit.prevent="savePassword">
+                  <input :value="u.name" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" />
+                  <label class="field">
+                    New Samba password for {{ u.name }}
+                    <input v-model="pw.a" type="password" autocomplete="new-password" minlength="8" required />
+                  </label>
+                  <label class="field">
+                    Again
+                    <input v-model="pw.b" type="password" autocomplete="new-password" minlength="8" required />
+                  </label>
+                  <button type="submit" class="primary" :disabled="busy === 'pw'">{{ busy === 'pw' ? 'Saving…' : 'Save' }}</button>
+                  <button type="button" class="ghost" @click="pwFor = ''">Cancel</button>
+                </form>
+                <p v-if="pwError" class="error small">{{ pwError }}</p>
+                <p class="muted small">
+                  It may be the same as the Linux password, or not: SMB clients often keep it in their own keychain, so a separate one keeps the
+                  Linux login out of those.
+                </p>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <p v-else class="empty">There are no regular accounts (uid 1000 and up) on this machine to give a Samba password.</p>
+  </section>
+</template>

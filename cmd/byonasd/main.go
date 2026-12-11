@@ -28,6 +28,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
+	"github.com/gsid-nl/byonas/internal/smb"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
@@ -123,6 +124,12 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 	srv.Handle("shares.list", nfs.HandleList)
 	srv.Handle("shares.set", nfs.HandleSet)
 	srv.Handle("shares.delete", nfs.HandleDelete)
+	samba := smb.NewManager(log)
+	srv.Handle("smb.list", samba.HandleList)
+	srv.Handle("smb.set", samba.HandleSet)
+	srv.Handle("smb.delete", samba.HandleDelete)
+	srv.Handle("smb.password", samba.HandlePassword)
+	srv.Handle("smb.unuser", samba.HandleUnuser)
 	apps := stacks.NewManager(log)
 	srv.Handle("stacks.list", apps.HandleList)
 	srv.Handle("stacks.action", apps.HandleAction)

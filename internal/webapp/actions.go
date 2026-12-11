@@ -13,6 +13,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
+	"github.com/gsid-nl/byonas/internal/smb"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/updates"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -109,6 +110,13 @@ func (a *app) alerts(w http.ResponseWriter, r *http.Request) {
 func (a *app) shares(w http.ResponseWriter, r *http.Request) {
 	var st shares.Status
 	if a.call(w, r, "shares.list", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+func (a *app) smb(w http.ResponseWriter, r *http.Request) {
+	var st smb.Status
+	if a.call(w, r, "smb.list", nil, &st) {
 		writeJSON(w, http.StatusOK, st)
 	}
 }

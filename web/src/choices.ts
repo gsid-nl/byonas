@@ -652,3 +652,48 @@ export const AUTO_UPDATES: Topic = {
     },
   ],
 }
+
+export const SMB_WHO: Topic = {
+  title: 'Who',
+  intro: 'Who may open the share. SMB asks for an account name and its Samba password: Samba keeps its own passwords, apart from the Linux login.',
+  choices: [
+    {
+      value: 'all',
+      name: 'Every Samba account',
+      summary: 'Every account that has a Samba password.',
+      pros: ['Nothing to keep up: an account that gets a Samba password can use the share'],
+      cons: ['A Samba password given for another share opens this one too'],
+      best: 'A household where everyone may see everything.',
+    },
+    {
+      value: 'some',
+      name: 'Only these accounts',
+      summary: 'Only the accounts and groups picked here.',
+      pros: ['Other accounts do not even see the files'],
+      cons: ['A new member of the household has to be added here as well, unless you name a group'],
+      best: 'Private folders, backups of one machine.',
+    },
+  ],
+  note: 'Samba also checks the folder\'s own permissions: an account named here still needs Linux read (and write) rights on the files.',
+}
+
+export const SMB_VISIBLE: Topic = {
+  title: 'Listed',
+  intro: '',
+  choices: [
+    {
+      value: 'shown',
+      name: 'Listed',
+      summary: 'The share shows up when someone browses the NAS.',
+      pros: ['Easy to find from Windows Explorer, the macOS Finder or a phone'],
+      cons: ['Everyone on the network sees that it exists, even without access'],
+    },
+    {
+      value: 'hidden',
+      name: 'Not listed',
+      summary: 'Only reachable by typing its name.',
+      pros: ['Keeps the list short, for shares only a backup program uses'],
+      cons: ['Not a lock: anyone who knows or guesses the name gets as far as the password'],
+    },
+  ],
+}

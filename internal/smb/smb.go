@@ -1,0 +1,481 @@
+package smb
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/shares"
+)
+
+// User is an account that may get a Samba password: a regular Linux account
+// (uid 1000 and up), or any account that has one already.
+type User struct {
+	Name     string `json:"name"`
+	FullName string `json:"full_name,omitempty"`
+	// Samba: the account has a Samba password; Disabled: it is switched off.
+	Samba    bool `json:"samba"`
+	Disabled bool `json:"disabled,omitempty"`
+}
+
+// Status is what smb.list returns.
+type Status struct {
+	// Installed: Samba is (testparm exists); Running: smbd runs.
+	Installed bool    `json:"installed"`
+	Running   bool    `json:"running"`
+	Shares    []Share `json:"shares"`
+	Users     []User  `json:"users"`
+}
+
+// Manager reads and changes smb.conf and the Samba passwords.
+type Manager struct {
+	File     string // /etc/samba/smb.conf
+	Passwd   string // /etc/passwd
+	Testparm string // /usr/bin/testparm: Samba counts as installed when it exists
+	Log      *slog.Logger
+
+	mu sync.Mutex
+	// run runs a command with stdin and returns its output (stdout and
+	// stderr); replaceable for tests.
+	run func(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error)
+}
+
+// NewManager returns the Manager of this machine's Samba.
+func NewManager(log *slog.Logger) *Manager {
+	return &Manager{File: "/etc/samba/smb.conf", Passwd: "/etc/passwd", Testparm: "/usr/bin/testparm", Log: log, run: run}
+}
+
+var errNotInstalled = rpc.Unavailable("Samba is not installed: apt install samba")
+
+func run(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrNotFound) {
+		return nil, errNotInstalled
+	}
+	return out.Bytes(), err
+}
+
+func readLines(file string) ([]string, error) {
+	b, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	s := strings.TrimSuffix(string(b), "\n")
+	if s == "" {
+		return nil, nil
+	}
+	return strings.Split(s, "\n"), nil
+}
+
+// read returns the lines of smb.conf, its sections and their shares
+// (all sections but [global]).
+func (m *Manager) read() ([]string, []section, []Share, error) {
+	lines, err := readLines(m.File)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	secs := parse(lines)
+	count := map[string]int{}
+	for _, s := range secs {
+		count[strings.ToLower(s.name)]++
+	}
+	list := make([]Share, len(secs))
+	for i, s := range secs {
+		list[i] = s.share()
+		if count[strings.ToLower(s.name)] > 1 && list[i].Editable {
+			list[i].Editable, list[i].Why = false, "there is more than one section with this name"
+		}
+	}
+	return lines, secs, list, nil
+}
+
+// List returns the shares and the accounts.
+func (m *Manager) List(ctx context.Context) (Status, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := Status{Shares: []Share{}, Users: []User{}}
+	if _, err := os.Stat(m.Testparm); err != nil {
+		return st, nil
+	}
+	st.Installed = true
+	out, _ := m.run(ctx, nil, "systemctl", "is-active", "smbd")
+	st.Running = strings.TrimSpace(string(out)) == "active"
+	_, _, list, err := m.read()
+	if err != nil {
+		return Status{}, err
+	}
+	for _, sh := range list {
+		if strings.EqualFold(sh.Name, "global") {
+			continue
+		}
+		if !sh.Special {
+			if fi, err := os.Stat(sh.Path); err != nil || !fi.IsDir() {
+				sh.Missing = true
+			}
+		}
+		st.Shares = append(st.Shares, sh)
+	}
+	st.Users, err = m.users(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	return st, nil
+}
+
+// linuxUsers reads the regular accounts of passwd: uid 1000 up to 60000.
+func linuxUsers(passwd string) ([]User, error) {
+	b, err := os.ReadFile(passwd)
+	if err != nil {
+		return nil, err
+	}
+	var list []User
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		f := strings.Split(sc.Text(), ":")
+		if len(f) < 7 {
+			continue
+		}
+		uid, err := strconv.Atoi(f[2])
+		if err != nil || uid < 1000 || uid >= 60000 {
+			continue
+		}
+		full, _, _ := strings.Cut(f[4], ",")
+		list = append(list, User{Name: f[0], FullName: full})
+	}
+	return list, nil
+}
+
+// parsePdbedit reads pdbedit -L -v: blocks with "Unix username:" and
+// "Account Flags:" lines, D among the flags meaning disabled.
+func parsePdbedit(out []byte) map[string]bool {
+	accounts := map[string]bool{}
+	var name string
+	for l := range strings.SplitSeq(string(out), "\n") {
+		k, v, ok := strings.Cut(l, ":")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		switch strings.TrimSpace(k) {
+		case "Unix username":
+			name = v
+			accounts[name] = false
+		case "Account Flags":
+			if name != "" {
+				accounts[name] = strings.Contains(strings.Trim(v, "[]"), "D")
+			}
+		}
+	}
+	return accounts
+}
+
+func (m *Manager) users(ctx context.Context) ([]User, error) {
+	list, err := linuxUsers(m.Passwd)
+	if err != nil {
+		return nil, err
+	}
+	out, err := m.run(ctx, nil, "pdbedit", "-L", "-v")
+	if err != nil {
+		// An empty passdb is no error; anything else is.
+		if len(bytes.TrimSpace(out)) > 0 {
+			return nil, fmt.Errorf("pdbedit -L: %v: %s", err, strings.TrimSpace(string(out)))
+		}
+	}
+	accounts := parsePdbedit(out)
+	for i := range list {
+		if d, ok := accounts[list[i].Name]; ok {
+			list[i].Samba, list[i].Disabled = true, d
+			delete(accounts, list[i].Name)
+		}
+	}
+	// Accounts with a Samba password outside the regular range.
+	var rest []string
+	for n := range accounts {
+		rest = append(rest, n)
+	}
+	slices.Sort(rest)
+	for _, n := range rest {
+		list = append(list, User{Name: n, Samba: true, Disabled: accounts[n]})
+	}
+	if list == nil {
+		list = []User{}
+	}
+	return list, nil
+}
+
+var (
+	shareName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}$`)
+	userName  = regexp.MustCompile(`^@?[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
+)
+
+func checkShare(sh Share) error {
+	switch {
+	case !shareName.MatchString(sh.Name) || strings.HasSuffix(sh.Name, " "):
+		return rpc.BadRequest("a share name has letters, digits, space, . _ or -, up to 63, and starts with a letter or digit")
+	case slices.Contains(special, strings.ToLower(sh.Name)):
+		return rpc.BadRequest("%s is a name Samba keeps for itself", sh.Name)
+	case strings.ContainsAny(sh.Comment, "\n\r\\%"):
+		return rpc.BadRequest("the description cannot hold a line break, \\ or %%")
+	case len(sh.Comment) > 200:
+		return rpc.BadRequest("the description is at most 200 characters")
+	case strings.Contains(sh.Path, "%"):
+		return rpc.BadRequest("the folder cannot hold %%")
+	case len(sh.Users) > 64:
+		return rpc.BadRequest("name at most 64 users and groups")
+	}
+	if err := shares.CheckPath(sh.Path); err != nil {
+		return err
+	}
+	for i, u := range sh.Users {
+		if !userName.MatchString(u) {
+			return rpc.BadRequest("%q is not an account or @group", u)
+		}
+		if slices.Contains(sh.Users[:i], u) {
+			return rpc.BadRequest("%s is named twice", u)
+		}
+	}
+	return nil
+}
+
+// change replaces the section of share name by repl (nil removes it; a new
+// share is added at the end), has testparm check the result, and puts it in
+// place; smbd then reads it again.
+func (m *Manager) change(ctx context.Context, name string, isNew bool, repl []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, err := os.Stat(m.Testparm); err != nil {
+		return errNotInstalled
+	}
+	lines, secs, list, err := m.read()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(list, func(s Share) bool { return strings.EqualFold(s.Name, name) })
+	switch {
+	case i >= 0 && isNew:
+		return rpc.BadRequest("there is a share named %s already", list[i].Name)
+	case i >= 0 && !list[i].Editable:
+		return rpc.BadRequest("the section [%s] on line %d of %s is one byonas leaves alone (%s): change it there", list[i].Name, list[i].Line, m.File, list[i].Why)
+	case i < 0 && !isNew:
+		return rpc.BadRequest("there is no share named %s", name)
+	}
+	next := replace(lines, secs, i, repl)
+	data := []byte(strings.Join(next, "\n") + "\n")
+
+	mode := os.FileMode(0o644)
+	if fi, err := os.Stat(m.File); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(m.File), ".byonas-smb-*.conf")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err == nil {
+		err = tmp.Chmod(mode)
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if out, err := m.run(ctx, nil, "testparm", "-s", "--suppress-prompt", tmp.Name()); err != nil {
+		var rpcErr *rpc.Error
+		if errors.As(err, &rpcErr) {
+			return err
+		}
+		return &rpc.Error{Code: rpc.CodeFailed, Message: "testparm refused the new smb.conf: " + lastLines(out, 4)}
+	}
+	if err := os.Rename(tmp.Name(), m.File); err != nil {
+		return err
+	}
+	// smbd reads the file again within a minute anyway; this makes it now.
+	// It fails when smbd does not run, which is no reason to fail here.
+	m.run(ctx, nil, "smbcontrol", "smbd", "reload-config")
+	return nil
+}
+
+func lastLines(out []byte, n int) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "; ")
+}
+
+// SetArgs are the arguments of smb.set.
+type SetArgs struct {
+	New        bool     `json:"new"`
+	Name       string   `json:"name"`
+	Path       string   `json:"path"`
+	Comment    string   `json:"comment"`
+	Users      []string `json:"users"`
+	ReadOnly   bool     `json:"read_only"`
+	Browseable bool     `json:"browseable"`
+}
+
+// NameArgs are the arguments of smb.delete.
+type NameArgs struct {
+	Name string `json:"name"`
+}
+
+// PasswordArgs are the arguments of smb.password.
+type PasswordArgs struct {
+	User     string `json:"user"`
+	Password string `json:"password"`
+}
+
+// UserArgs are the arguments of smb.unuser.
+type UserArgs struct {
+	User string `json:"user"`
+}
+
+func decode[T any](raw json.RawMessage) (T, error) {
+	var v T
+	err := rpc.DecodeArgs(raw, &v)
+	return v, err
+}
+
+// HandleList is smb.list.
+func (m *Manager) HandleList(ctx context.Context, raw json.RawMessage) (any, error) {
+	if _, err := decode[struct{}](raw); err != nil {
+		return nil, err
+	}
+	return m.List(ctx)
+}
+
+// HandleSet is smb.set: it adds a share, or changes one byonas may edit.
+func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, error) {
+	a, err := decode[SetArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	sh := Share{Name: strings.TrimSpace(a.Name), Path: a.Path, Comment: strings.TrimSpace(a.Comment), Users: a.Users, ReadOnly: a.ReadOnly, Browseable: a.Browseable}
+	if sh.Users == nil {
+		sh.Users = []string{}
+	}
+	if err := checkShare(sh); err != nil {
+		return nil, err
+	}
+	if err := m.change(ctx, sh.Name, a.New, format(sh)); err != nil {
+		return nil, err
+	}
+	m.Log.Info("smb share set", "name", sh.Name, "path", sh.Path, "users", sh.Users, "read_only", sh.ReadOnly)
+	return struct{}{}, nil
+}
+
+// HandleDelete is smb.delete: the share goes, the folder stays.
+func (m *Manager) HandleDelete(ctx context.Context, raw json.RawMessage) (any, error) {
+	a, err := decode[NameArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	if a.Name == "" || strings.ContainsAny(a.Name, "[]\n") {
+		return nil, rpc.BadRequest("name a share")
+	}
+	if err := m.change(ctx, a.Name, false, nil); err != nil {
+		return nil, err
+	}
+	m.Log.Info("smb share removed", "name", a.Name)
+	return struct{}{}, nil
+}
+
+// account returns the account name may be given a Samba password: a
+// regular Linux account, or one that has a Samba password already.
+func (m *Manager) account(ctx context.Context, name string) (User, error) {
+	list, err := m.users(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	i := slices.IndexFunc(list, func(u User) bool { return u.Name == name })
+	if i < 0 {
+		return User{}, rpc.BadRequest("%s is not an account byonas gives a Samba password: only regular accounts (uid 1000 and up)", name)
+	}
+	return list[i], nil
+}
+
+// HandlePassword is smb.password: it sets the Samba password of an account,
+// adding the account to Samba when it has none, and switches it on.
+func (m *Manager) HandlePassword(ctx context.Context, raw json.RawMessage) (any, error) {
+	a, err := decode[PasswordArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case len(a.Password) < 8:
+		return nil, rpc.BadRequest("a password has at least 8 characters")
+	case len(a.Password) > 128:
+		return nil, rpc.BadRequest("a password has at most 128 characters")
+	case strings.ContainsAny(a.Password, "\n\r\x00"):
+		return nil, rpc.BadRequest("a password cannot hold a line break")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, err := m.account(ctx, a.User); err != nil {
+		return nil, err
+	}
+	pw := []byte(a.Password + "\n" + a.Password + "\n")
+	if out, err := m.run(ctx, pw, "smbpasswd", "-s", "-a", a.User); err != nil {
+		return nil, smbErr("smbpasswd -a", out, err)
+	}
+	if out, err := m.run(ctx, nil, "smbpasswd", "-e", a.User); err != nil {
+		return nil, smbErr("smbpasswd -e", out, err)
+	}
+	m.Log.Info("samba password set", "user", a.User)
+	return struct{}{}, nil
+}
+
+// HandleUnuser is smb.unuser: the account loses its Samba password; the
+// Linux account stays as it is.
+func (m *Manager) HandleUnuser(ctx context.Context, raw json.RawMessage) (any, error) {
+	a, err := decode[UserArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, err := m.account(ctx, a.User)
+	if err != nil {
+		return nil, err
+	}
+	if !u.Samba {
+		return nil, rpc.BadRequest("%s has no Samba password", a.User)
+	}
+	if out, err := m.run(ctx, nil, "smbpasswd", "-x", a.User); err != nil {
+		return nil, smbErr("smbpasswd -x", out, err)
+	}
+	m.Log.Info("samba password removed", "user", a.User)
+	return struct{}{}, nil
+}
+
+func smbErr(what string, out []byte, err error) error {
+	var rpcErr *rpc.Error
+	if errors.As(err, &rpcErr) {
+		return err
+	}
+	return &rpc.Error{Code: rpc.CodeFailed, Message: fmt.Sprintf("%s: %s", what, lastLines(out, 3))}
+}

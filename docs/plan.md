@@ -31,12 +31,13 @@ feature is weighed against that job first; the first screen answers "is my data 
 | Storage | ZFS: pools (status, capacity, scrub), datasets (create, quota, key properties), snapshots (list, create, delete, schedule). Without ZFS: mdadm arrays and filesystems, read-only |
 | Disks | SMART status and test results per disk, which pool and vdev a disk belongs to |
 | Apps | Compose stacks in `/opt/stacks`: list, start, stop, pull and update, logs, edit compose |
-| Shares | NFS exports |
+| Shares | NFS exports, SMB shares (Samba) with the Samba passwords of existing accounts |
 | System | systemd services, apt updates, network overview |
 | Alerts | Mail through msmtp for ZFS events (zed), SMART (smartd) and scrub results |
 | Login | Linux account password (PAM) and passkeys |
 
-Not in v1: an installer or own distribution, VMs, SMB, multiple NAS hosts, OS release upgrades.
+Not in v1: an installer or own distribution, VMs, multiple NAS hosts, OS release upgrades. SMB was on
+this list; it went into v1 on 2026-12-11, without creating Linux accounts.
 
 ## Storage without ZFS
 

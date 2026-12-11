@@ -341,6 +341,51 @@ export const setShare = (path: string, clients: NfsClient[]) =>
   request<void>('PUT', `/api/shares${sharePath(path)}`, { clients })
 export const deleteShare = (path: string) => request<void>('DELETE', `/api/shares${sharePath(path)}`, {})
 
+export interface SmbShare {
+  name: string
+  path: string
+  comment: string
+  users: string[] // accounts and @groups; empty: every account with a Samba password
+  read_only: boolean
+  browseable: boolean
+  editable: boolean
+  why?: string
+  line: number
+  missing?: boolean
+  special?: boolean
+}
+
+export interface SmbUser {
+  name: string
+  full_name?: string
+  samba: boolean
+  disabled?: boolean
+}
+
+export interface SmbStatus {
+  installed: boolean
+  running: boolean
+  shares: SmbShare[]
+  users: SmbUser[]
+}
+
+export interface SmbShareInput {
+  new: boolean
+  path: string
+  comment: string
+  users: string[]
+  read_only: boolean
+  browseable: boolean
+}
+
+export const getSmb = () => request<SmbStatus>('GET', '/api/smb')
+export const setSmbShare = (name: string, share: SmbShareInput) =>
+  request<void>('PUT', `/api/smb/shares/${encodeURIComponent(name)}`, share)
+export const deleteSmbShare = (name: string) => request<void>('DELETE', `/api/smb/shares/${encodeURIComponent(name)}`, {})
+export const setSmbPassword = (user: string, password: string) =>
+  request<void>('PUT', `/api/smb/users/${encodeURIComponent(user)}/password`, { password })
+export const deleteSmbUser = (user: string) => request<void>('DELETE', `/api/smb/users/${encodeURIComponent(user)}`, {})
+
 export interface MailSetup {
   installed: boolean
   sendmail: string // "msmtp", "" or the other program /usr/sbin/sendmail is

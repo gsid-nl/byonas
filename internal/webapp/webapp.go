@@ -21,6 +21,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
+	"github.com/gsid-nl/byonas/internal/smb"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
@@ -120,6 +121,15 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		func(v *shares.SetArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))
 	mux.HandleFunc("DELETE /api/shares/{path...}", a.requireSession(act(a, "shares.delete",
 		func(v *shares.PathArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))
+	mux.HandleFunc("GET /api/smb", a.requireSession(a.smb))
+	mux.HandleFunc("PUT /api/smb/shares/{name}", a.requireSession(act(a, "smb.set",
+		func(v *smb.SetArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("DELETE /api/smb/shares/{name}", a.requireSession(act(a, "smb.delete",
+		func(v *smb.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("PUT /api/smb/users/{user}/password", a.requireSession(act(a, "smb.password",
+		func(v *smb.PasswordArgs, r *http.Request) { v.User = r.PathValue("user") })))
+	mux.HandleFunc("DELETE /api/smb/users/{user}", a.requireSession(act(a, "smb.unuser",
+		func(v *smb.UserArgs, r *http.Request) { v.User = r.PathValue("user") })))
 	mux.HandleFunc("GET /api/stacks", a.requireSession(a.stacks))
 	mux.HandleFunc("POST /api/stacks", a.requireSession(act[stacks.ComposeArgs](a, "stacks.create", nil)))
 	mux.HandleFunc("POST /api/stacks/check", a.requireSession(act[struct{}](a, "stacks.check", nil)))
