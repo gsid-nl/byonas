@@ -7,7 +7,12 @@ Wants=byonasd.service
 [Service]
 User=byonas
 Group=byonas
-ExecStart=/usr/bin/byonas-web
+# Options, such as the certificate files, go in /etc/default/byonas-web.
+EnvironmentFile=-/etc/default/byonas-web
+ExecStart=/usr/bin/byonas-web $BYONAS_WEB_ARGS
+# /var/lib/byonas: the self-signed certificate, when no certificate is given.
+StateDirectory=byonas
+StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=2s
 # byonas-web needs nothing but the network and byonasd's socket. Everything
@@ -24,7 +29,8 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# AF_NETLINK: the self-signed certificate lists this machine's addresses.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes

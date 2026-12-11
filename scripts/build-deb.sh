@@ -42,8 +42,10 @@ GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
 install -m 0644 packaging/systemd/byonasd.service packaging/systemd/byonas-web.service \
 	"$root/usr/lib/systemd/system/"
 install -m 0644 LICENSE "$root/usr/share/doc/byonas/copyright"
+mkdir -p "$root/etc/default"
 install -m 0644 packaging/pam/byonas "$root/etc/pam.d/byonas"
-echo /etc/pam.d/byonas >"$root/DEBIAN/conffiles"
+install -m 0644 packaging/default/byonas-web "$root/etc/default/byonas-web"
+printf '%s\n' /etc/pam.d/byonas /etc/default/byonas-web >"$root/DEBIAN/conffiles"
 install -m 0755 packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm \
 	"$root/DEBIAN/"
 

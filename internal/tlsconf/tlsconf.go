@@ -1,0 +1,183 @@
+// Package tlsconf gives byonas-web its certificate: the files the owner
+// configured (reloaded when a renewal replaces them), or else a self-signed
+// one that byonas makes and keeps.
+//
+// A self-signed certificate is enough for a password login after accepting
+// the browser's warning once. Passkeys need a certificate the browser trusts,
+// for a name it can reach: that is what the configured files are for.
+package tlsconf
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/big"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// recheck is how often the configured files are looked at for a renewal.
+const recheck = 30 * time.Second
+
+func base() *tls.Config {
+	return &tls.Config{MinVersion: tls.VersionTLS12}
+}
+
+// Files serves the certificate in certFile and keyFile. They are read now, so
+// a broken configuration fails at start, and read again whenever they change.
+func Files(log *slog.Logger, certFile, keyFile string) (*tls.Config, error) {
+	r := &reloader{log: log, certFile: certFile, keyFile: keyFile, now: time.Now}
+	if err := r.load(); err != nil {
+		return nil, err
+	}
+	cfg := base()
+	cfg.GetCertificate = r.get
+	return cfg, nil
+}
+
+type reloader struct {
+	log               *slog.Logger
+	certFile, keyFile string
+	now               func() time.Time
+
+	mu      sync.Mutex
+	cert    *tls.Certificate
+	stamp   string // mtimes and sizes of both files when cert was read
+	checked time.Time
+}
+
+func (r *reloader) fileStamp() (string, error) {
+	var s string
+	for _, f := range []string{r.certFile, r.keyFile} {
+		fi, err := os.Stat(f)
+		if err != nil {
+			return "", err
+		}
+		s += fmt.Sprintf("%d/%d;", fi.ModTime().UnixNano(), fi.Size())
+	}
+	return s, nil
+}
+
+func (r *reloader) load() error {
+	stamp, err := r.fileStamp()
+	if err != nil {
+		return err
+	}
+	cert, err := tls.LoadX509KeyPair(r.certFile, r.keyFile)
+	if err != nil {
+		return err
+	}
+	r.cert, r.stamp, r.checked = &cert, stamp, r.now()
+	return nil
+}
+
+func (r *reloader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.now().Sub(r.checked) >= recheck {
+		r.checked = r.now()
+		if stamp, err := r.fileStamp(); err == nil && stamp != r.stamp {
+			// A renewal may write the two files one after the other: a
+			// pair that does not match yet is tried again next time.
+			if err := r.load(); err != nil {
+				r.log.Warn("certificate changed but cannot be loaded, keeping the old one", "err", err)
+			} else {
+				r.log.Info("certificate reloaded", "file", r.certFile)
+			}
+		}
+	}
+	return r.cert, nil
+}
+
+// SelfSigned serves a self-signed certificate kept in dir, made on first use
+// and made again when it is within 30 days of expiring.
+func SelfSigned(log *slog.Logger, dir string) (*tls.Config, error) {
+	cert, err := selfSigned(log, dir, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	cfg := base()
+	cfg.Certificates = []tls.Certificate{cert}
+	return cfg, nil
+}
+
+func selfSigned(log *slog.Logger, dir string, now time.Time) (tls.Certificate, error) {
+	certFile, keyFile := filepath.Join(dir, "selfsigned.crt"), filepath.Join(dir, "selfsigned.key")
+	if cert, err := tls.LoadX509KeyPair(certFile, keyFile); err == nil {
+		if cert.Leaf != nil && now.Add(30*24*time.Hour).Before(cert.Leaf.NotAfter) {
+			return cert, nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		log.Warn("self-signed certificate unreadable, making a new one", "err", err)
+	}
+
+	certPEM, keyPEM, err := generate(now)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return tls.Certificate{}, err
+	}
+	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
+		return tls.Certificate{}, err
+	}
+	if err := os.WriteFile(certFile, certPEM, 0o644); err != nil {
+		return tls.Certificate{}, err
+	}
+	log.Info("made a self-signed certificate", "file", certFile)
+	return tls.X509KeyPair(certPEM, keyPEM)
+}
+
+// generate makes a two-year ECDSA certificate for this machine's names and
+// addresses.
+func generate(now time.Time) (certPEM, keyPEM []byte, err error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	if err != nil {
+		return nil, nil, err
+	}
+	host, _ := os.Hostname()
+	if host == "" {
+		host = "byonas"
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: host, Organization: []string{"byonas self-signed"}},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(2 * 365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{host, host + ".local", "localhost"},
+	}
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if ipn, ok := a.(*net.IPNet); ok && !ipn.IP.IsLinkLocalUnicast() {
+				tmpl.IPAddresses = append(tmpl.IPAddresses, ipn.IP)
+			}
+		}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), nil
+}

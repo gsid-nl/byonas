@@ -1,0 +1,86 @@
+package tlsconf
+
+import (
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func TestSelfSignedReused(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	a, err := selfSigned(quiet, dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := selfSigned(quiet, dir, now.Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Leaf.SerialNumber.Cmp(b.Leaf.SerialNumber) != 0 {
+		t.Fatal("a valid certificate was replaced")
+	}
+	// Close to expiry: a new one.
+	c, err := selfSigned(quiet, dir, a.Leaf.NotAfter.Add(-10*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Leaf.SerialNumber.Cmp(c.Leaf.SerialNumber) == 0 {
+		t.Fatal("an expiring certificate was kept")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "selfsigned.key")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("key file: %v, mode %v", err, fi.Mode())
+	}
+}
+
+func writePair(t *testing.T, dir string, at time.Time) {
+	t.Helper()
+	certPEM, keyPEM, err := generate(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"c.pem": certPEM, "k.pem": keyPEM} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// Distinct mtimes even on a coarse filesystem clock.
+		os.Chtimes(p, at, at)
+	}
+}
+
+func TestFilesReload(t *testing.T) {
+	dir := t.TempDir()
+	start := time.Now()
+	writePair(t, dir, start.Add(-time.Hour))
+
+	now := start
+	r := &reloader{log: quiet, certFile: filepath.Join(dir, "c.pem"), keyFile: filepath.Join(dir, "k.pem"), now: func() time.Time { return now }}
+	if err := r.load(); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := r.get(nil)
+
+	writePair(t, dir, start)
+	if got, _ := r.get(nil); got != first {
+		t.Fatal("reloaded before the recheck interval")
+	}
+	now = now.Add(recheck)
+	if got, _ := r.get(nil); got == first {
+		t.Fatal("renewed files not picked up")
+	}
+}
+
+func TestFilesBroken(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "c.pem"), []byte("nope"), 0o600)
+	os.WriteFile(filepath.Join(dir, "k.pem"), []byte("nope"), 0o600)
+	if _, err := Files(quiet, filepath.Join(dir, "c.pem"), filepath.Join(dir, "k.pem")); err == nil {
+		t.Fatal("broken files accepted")
+	}
+}

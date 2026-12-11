@@ -6,7 +6,7 @@
 #   scripts/dev-vm.sh start     start it again (after stop or a host reboot)
 #   scripts/dev-vm.sh wait      wait until SSH answers and the pool is imported
 #   scripts/dev-vm.sh deploy    make deb, install it in the VM
-#   scripts/dev-vm.sh tunnel    forward byonas-web to http://127.0.0.1:8091
+#   scripts/dev-vm.sh tunnel    forward byonas-web to https://127.0.0.1:8091
 #   scripts/dev-vm.sh ssh [cmd] log in (user dev, passwordless sudo)
 #   scripts/dev-vm.sh status    running or not, and the pool
 #   scripts/dev-vm.sh stop      shut it down
@@ -187,8 +187,8 @@ cmd_deploy() {
 
 cmd_tunnel() {
 	running || die "not running"
-	echo "byonas-web on http://127.0.0.1:$WEB_PORT (Ctrl-C to close)"
-	vm_ssh -N -L "127.0.0.1:$WEB_PORT:127.0.0.1:8090"
+	echo "byonas-web on https://127.0.0.1:$WEB_PORT, self-signed (Ctrl-C to close)"
+	vm_ssh -N -L "127.0.0.1:$WEB_PORT:127.0.0.1:8443"
 }
 
 cmd_status() {

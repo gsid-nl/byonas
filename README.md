@@ -21,8 +21,9 @@ on the [GSID blog](https://gsid.nl/en/blog).
   0660, group `byonas`). It knows a fixed list of named actions, each with typed, validated
   arguments; anything else is refused. Every call is logged with the uid that made it.
 - **byonas-web** runs as the unprivileged user `byonas`, serves the Vue app and a small JSON
-  API, and asks byonasd for everything that needs root. Until it serves HTTPS it listens on
-  `127.0.0.1:8090` only: reach it over an SSH tunnel.
+  API, and asks byonasd for everything that needs root. It serves HTTPS on port 8443: with your
+  own certificate (set in `/etc/default/byonas-web`, renewals are picked up by themselves), or
+  else with a self-signed one it makes. Passkeys need a certificate the browser trusts.
 - **Login** uses the Linux account of a member of the `sudo` group (`byonasd -admin-group` to
   change it). byonasd checks the password through PAM (`/etc/pam.d/byonas`), so account locks
   and expiry apply as for any login; byonas-web keeps sessions in memory only.
@@ -40,7 +41,7 @@ http://127.0.0.1:8090. byonasd then runs as you: reading pools works, changing t
 Anything that changes storage is tried in a VM, never on a real NAS:
 `scripts/dev-vm.sh create` builds a Debian 13 VM with QEMU (no libvirt, no root) and a ZFS
 pool `devpool` on four files. `scripts/dev-vm.sh deploy` installs the current build there, and
-`scripts/dev-vm.sh tunnel` puts its byonas-web on http://127.0.0.1:8091.
+`scripts/dev-vm.sh tunnel` puts its byonas-web on https://127.0.0.1:8091.
 
 ## License
 

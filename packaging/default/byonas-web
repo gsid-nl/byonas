@@ -1,0 +1,15 @@
+# Options for byonas-web; run "byonas-web -h" for all of them. After a change:
+#   systemctl restart byonas-web
+#
+# By default byonas-web serves HTTPS on port 8443 with a self-signed
+# certificate: password logins work after accepting the browser's warning,
+# passkeys do not. For passkeys, give it a certificate the browser trusts for
+# the name you use (for example from your own ACME client). Both files must be
+# readable by user byonas; renewals are picked up without a restart:
+#
+#   BYONAS_WEB_ARGS="-tls-cert /etc/byonas/tls/fullchain.pem -tls-key /etc/byonas/tls/privkey.pem"
+#
+# Local only, plain HTTP (reach it over an SSH tunnel):
+#
+#   BYONAS_WEB_ARGS="-listen 127.0.0.1:8090"
+BYONAS_WEB_ARGS=""

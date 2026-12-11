@@ -34,4 +34,4 @@ dev-daemon:
 	go run ./cmd/byonasd -socket $(DEV_SOCKET)
 
 dev-web:
-	go run ./cmd/byonas-web -socket $(DEV_SOCKET)
+	go run ./cmd/byonas-web -listen 127.0.0.1:8090 -socket $(DEV_SOCKET)
