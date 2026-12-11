@@ -24,14 +24,20 @@ const newBond = isBond && !c.stack
 const fresh = !c.stack && !isBond
 const bond = ref({ name: c.interface, mode: c.bond?.mode ?? 'active-backup', ports: [...(c.bond?.ports ?? [])] })
 const portOf = (name: string) => props.candidates?.find((p) => p.interface === name)
-// A bond is written in the stack of its ports.
-const writer = computed(() => c.writer || (isBond && portOf(bond.value.ports[0] ?? '')?.writer) || 'networkd')
+// A bond is written in the stack of its ports; a port nothing sets up yet
+// can join networkd or ifupdown.
+const writer = computed(() => {
+  if (c.writer) return c.writer
+  const picked = bond.value.ports.map(portOf).filter((p): p is NetConfig => !!p)
+  return picked.find((p) => p.stack)?.writer || picked[0]?.writer || 'networkd'
+})
 const file = c.new_file ?? c.file ?? ''
 const portChoices = computed(() =>
   (props.candidates ?? []).map((p) => {
-    const first = portOf(bond.value.ports.find((x) => portOf(x)?.writer) ?? '')
-    const other = !bond.value.ports.includes(p.interface) && p.master !== c.interface && first && p.writer !== first.writer
-    return { name: p.interface, note: p.master === c.interface ? 'in this bond' : portNote(p), blocked: other ? `set up by ${p.writer}, the others by ${first!.writer}` : '' }
+    const w = writer.value
+    const fits = bond.value.ports.length === 0 || p.master === c.interface || p.writer === w || (!p.stack && w !== 'netplan')
+    const picked = bond.value.ports.includes(p.interface)
+    return { name: p.interface, note: p.master === c.interface ? 'in this bond' : portNote(p), blocked: !picked && !fits ? `set up by ${p.stack}, the bond by ${w}` : '' }
   }),
 )
 function portNote(p: NetConfig): string {

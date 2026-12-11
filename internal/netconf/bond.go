@@ -179,10 +179,6 @@ func (m *Manager) HandleBond(ctx context.Context, raw json.RawMessage) (any, err
 		return nil, rpc.BadRequest("byonas leaves %s alone: %s", a.Name, cur.Why)
 	}
 	var ports, leaving []Config
-	writer := ""
-	if cur != nil {
-		writer = cur.Writer
-	}
 	for _, name := range a.Ports {
 		p := find(name)
 		switch {
@@ -194,12 +190,28 @@ func (m *Manager) HandleBond(ctx context.Context, raw json.RawMessage) (any, err
 			return nil, rpc.BadRequest("%s is a port of %s already", name, p.Master)
 		case p.Master == "" && !p.Editable:
 			return nil, rpc.BadRequest("byonas leaves %s alone: %s", name, p.Why)
-		case p.Master == "" && writer == "":
-			writer = p.Writer
-		case p.Master == "" && p.Writer != writer:
-			return nil, rpc.BadRequest("%s is set up by %s and %s by %s: the ports of a bond are in one stack", ports[0].Interface, writer, name, p.Writer)
 		}
 		ports = append(ports, *p)
+	}
+	// The bond goes in the stack of its ports. A port nothing sets up yet
+	// can join networkd or ifupdown; netplan needs an entry for it.
+	writer := ""
+	if cur != nil {
+		writer = cur.Writer
+	}
+	for _, p := range ports {
+		if writer == "" && p.Master == "" && p.Stack != "" {
+			writer = p.Writer
+		}
+	}
+	if writer == "" {
+		writer = ports[0].Writer
+	}
+	for _, p := range ports {
+		fits := p.Master == a.Name || p.Writer == writer || (p.Stack == "" && (writer == "networkd" || (writer == "ifupdown" && m.ifupdownInstalled())))
+		if !fits {
+			return nil, rpc.BadRequest("%s is set up by %s, the bond would be in %s: the ports of a bond are in one stack", p.Interface, p.Stack, writer)
+		}
 	}
 	if cur != nil {
 		for _, name := range cur.Bond.Ports {
