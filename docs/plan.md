@@ -4,6 +4,13 @@ Agreed on 2026-12-11. byonas is a control panel for a NAS on plain Debian 13. It
 Cockpit plus Dockge on the GSID home NAS, which moved from TrueNAS to Debian on 2026-12-10, and
 it is built in the open with a blog series on gsid.nl.
 
+## Goal
+
+A NAS has one job: keep data safe and available. byonas exists to make a self-built NAS as good as
+it can be at that job and to make running it something you keep up with: health, failing disks,
+scrub results, snapshots and updates visible in one place, and warnings that reach you. Every
+feature is weighed against that job first; the first screen answers "is my data safe?".
+
 ## Principles
 
 - **Debian stays Debian.** byonas manages what is there and keeps state in the normal places:

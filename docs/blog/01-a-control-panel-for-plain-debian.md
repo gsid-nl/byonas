@@ -1,25 +1,31 @@
 Notes (not published): first post of the series. Short on the TrueNAS switch (Guido 2026-12-11: less
 about what was and what was tried, more about the development). Sources: docs/plan.md. First person
-singular, English. About 900 words.
+singular, English. Opens with what a NAS is for (Guido 2026-12-11). About 1100 words.
 
 ---
 
 # Build Your Own NAS: a control panel for plain Debian
 
-My NAS at home ran TrueNAS for years. It worked, but it felt more and more like an appliance you work around rather than a computer you run: the apps are Docker Compose underneath, yet TrueNAS writes those files itself and wraps its own layer around them. So I moved it to plain Debian 13, over the network, without ever plugging in a screen. The pools, the apps and their data came along unchanged.
+A NAS has one job: keep your data safe, and keep it available. Photos, documents, the backups of your other machines, your media library: they live in one place, on disks that are watched, checked and copied, and every device in the house can reach them. Everything else a NAS does, from streaming films to running a DNS server, builds on that one job. If the storage can't be trusted, nothing on top of it can.
 
-That left me with exactly what I wanted underneath: ZFS pools, ordinary compose files and systemd timers, all in the places Debian expects them. What it didn't leave me with is a decent way to look after it all. Cockpit runs, but it is very basic, and ZFS, apps and shares end up spread over separate plugins and tools. So I'm building my own: **byonas**, short for Build Your Own NAS.
+Doing that job well takes two things. The first is building it right: decent disks, ZFS with redundancy, snapshots and scrubs. The second is the part that usually goes wrong: running it. Noticing that a disk is starting to fail before it actually does. Seeing that last night's scrub found errors. Knowing that snapshots really are being taken, and that the updates are done. In my experience, a NAS loses data far more often because nobody saw the warning signs than because the hardware was bad.
+
+That is what **byonas**, short for Build Your Own NAS, is for: making a NAS you build yourself as good as it can be at its job, and making running it something you can actually keep up with.
+
+## Why I'm building it
+
+My NAS at home ran TrueNAS for years. It worked, but it felt more and more like an appliance you work around rather than a computer you run. So I moved it to plain Debian 13: ZFS pools, ordinary compose files and systemd timers, all in the places Debian expects them. What that didn't give me is a good way to look after it. Cockpit runs, but it is very basic, and pools, disks, apps and shares end up spread over separate plugins and tools. Nothing tells me in one place whether my data is safe. So I'm building that myself.
 
 ## What byonas is
 
-A web control panel you install as a package on a Debian machine you set up yourself, on hardware you chose. The first version covers what I actually use a NAS for:
+A web control panel you install as a package on a Debian machine you set up yourself, on hardware you chose. It starts from the job: the first screen answers "is my data safe?", with pool health, disk health, the last scrub, the last snapshot and anything that needs attention. Then it covers what I actually use a NAS for:
 
 - **Storage:** pools with their health, capacity and scrubs; datasets with quotas and the properties that matter; snapshots, by hand and on a schedule.
-- **Disks:** SMART status and test results, and which pool and vdev each disk belongs to.
+- **Disks:** SMART status and test results, and which pool and vdev each disk belongs to, so a failing disk is a name and a slot, not a guess.
+- **Alerts:** mail when ZFS, SMART or a scrub has something to say, so a warning reaches you instead of waiting in a log.
+- **Shares:** NFS exports, so the data is where your devices need it.
 - **Apps:** Docker Compose stacks: start, stop, update, logs, edit the compose file.
-- **Shares:** NFS exports.
 - **System:** services, apt updates, a network overview.
-- **Alerts:** mail when ZFS, SMART or a scrub has something to say.
 
 ## What it deliberately isn't
 
@@ -49,7 +55,7 @@ Both parts are written in Go, with the interface in Vue 3. Go gives me a single 
 
 ## How I'm building it
 
-The scariest bugs in a NAS panel are the ones that delete things. So I don't develop against real disks: I use a Debian 13 virtual machine with a small ZFS pool made of plain files. It behaves like the real thing, and a mistake in "delete snapshot" costs me a few gigabytes of sparse files.
+A panel that is meant to keep data safe must never be the thing that loses it, and the scariest bugs in a NAS panel are the ones that delete things. So I don't develop against real disks: I use a Debian 13 virtual machine with a small ZFS pool made of plain files. It behaves like the real thing, and a mistake in "delete snapshot" costs me a few gigabytes of sparse files.
 
 ```bash
 truncate -s 2G /var/tmp/disk1.img /var/tmp/disk2.img /var/tmp/disk3.img /var/tmp/disk4.img
