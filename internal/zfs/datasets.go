@@ -29,7 +29,14 @@ type Dataset struct {
 	Mounted     bool   `json:"mounted"`
 	Compression Prop   `json:"compression"`
 	Atime       Prop   `json:"atime"`
+	// Schedule is the automatic snapshot schedule (ScheduleProperty);
+	// Value "-" when not set anywhere.
+	Schedule Prop `json:"schedule"`
 }
+
+// ScheduleProperty is the ZFS user property for automatic snapshots; see
+// package schedule.
+const ScheduleProperty = "byonas:snapshots"
 
 // Snapshot is one snapshot of a dataset.
 type Snapshot struct {
@@ -104,7 +111,7 @@ func parseList(out []byte) ([]rawDataset, error) {
 // ListDatasets returns every filesystem and volume, parents before children.
 func ListDatasets(ctx context.Context) ([]Dataset, error) {
 	out, err := run(ctx, "zfs", "list", "-j", "--json-int", "-t", "filesystem,volume",
-		"-o", "name,used,available,referenced,quota,mountpoint,mounted,compression,atime")
+		"-o", "name,used,available,referenced,quota,mountpoint,mounted,compression,atime,"+ScheduleProperty)
 	if err != nil {
 		return nil, err
 	}
@@ -123,6 +130,7 @@ func parseDatasets(out []byte) ([]Dataset, error) {
 			Used: r.num("used"), Available: r.num("available"), Referenced: r.num("referenced"),
 			Quota: r.num("quota"), Mounted: r.str("mounted") == "yes",
 			Compression: r.prop("compression"), Atime: r.prop("atime"),
+			Schedule: r.prop(ScheduleProperty),
 		}
 		if mp := r.str("mountpoint"); mp != "-" && mp != "none" {
 			d.Mountpoint = mp
@@ -237,6 +245,13 @@ func Destroy(ctx context.Context, name string, recursive bool) error {
 		args = append(args, "-r")
 	}
 	_, err := run(ctx, "zfs", append(args, "--", name)...)
+	return err
+}
+
+// TakeSnapshots takes several snapshots (dataset@name each) in one zfs
+// command: those in one pool are taken at the same moment.
+func TakeSnapshots(ctx context.Context, names []string) error {
+	_, err := run(ctx, "zfs", append([]string{"snapshot", "--"}, names...)...)
 	return err
 }
 

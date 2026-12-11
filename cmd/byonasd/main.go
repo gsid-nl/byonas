@@ -22,6 +22,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -32,14 +33,29 @@ func main() {
 	group := flag.String("group", "byonas", "group that may use the socket (byonas-web runs in it)")
 	adminGroup := flag.String("admin-group", "sudo", "group whose members may log in to byonas")
 	pamService := flag.String("pam-service", "byonas", "PAM service for logins (/etc/pam.d/<name>)")
+	snapshotRun := flag.Bool("snapshot-run", false, "take and prune automatic snapshots once, then exit ("+schedule.Unit+".timer runs this every hour)")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if *snapshotRun {
+		os.Exit(runSchedule(log))
+	}
 	logins := login.NewChecker(log, *pamService, *adminGroup)
 	if err := run(log, *socket, *group, logins); err != nil {
 		log.Error("byonasd stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+// runSchedule is one run of the automatic snapshot schedule.
+func runSchedule(log *slog.Logger) int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := schedule.Run(ctx, log, schedule.System, time.Now()); err != nil {
+		log.Error("snapshot run", "err", err)
+		return 1
+	}
+	return 0
 }
 
 func run(log *slog.Logger, socket, group string, logins *login.Checker) error {
@@ -72,6 +88,12 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 	srv.Handle("snapshots.list", storageActions.HandleListSnapshots)
 	srv.Handle("snapshots.create", storageActions.HandleSnapshot)
 	srv.Handle("snapshots.destroy", storageActions.HandleDestroySnapshot)
+	srv.Handle("snapshots.status", func(ctx context.Context, args json.RawMessage) (any, error) {
+		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return schedule.ReadStatus(ctx)
+	})
 	srv.Handle("system.info", func(ctx context.Context, args json.RawMessage) (any, error) {
 		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
 			return nil, err

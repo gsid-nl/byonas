@@ -16,6 +16,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/web"
@@ -120,6 +121,16 @@ func (a *app) overview(w http.ResponseWriter, r *http.Request) {
 	in.PoolsErr = a.daemon.Call(ctx, "pools.list", nil, &in.Pools)
 	in.ArraysErr = a.daemon.Call(ctx, "arrays.list", nil, &in.Arrays)
 	in.FilesystemsErr = a.daemon.Call(ctx, "filesystems.list", nil, &in.Filesystems)
+	if in.PoolsErr == nil && len(in.Pools) > 0 {
+		in.SnapshotsErr = a.daemon.Call(ctx, "datasets.list", nil, &in.Datasets)
+		if in.SnapshotsErr == nil {
+			in.SnapshotsErr = a.daemon.Call(ctx, "snapshots.list", nil, &in.Snapshots)
+		}
+		var st schedule.Status
+		if a.daemon.Call(ctx, "snapshots.status", nil, &st) == nil {
+			in.SnapshotStatus = &st
+		}
+	}
 	writeJSON(w, http.StatusOK, overview.Build(in))
 }
 

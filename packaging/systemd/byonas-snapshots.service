@@ -1,0 +1,14 @@
+[Unit]
+Description=byonas automatic snapshots
+Documentation=https://github.com/gsid-nl/byonas
+After=zfs.target
+# No ZFS, nothing to do; the run is skipped, not failed.
+ConditionPathExists=/dev/zfs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/byonasd -snapshot-run
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes

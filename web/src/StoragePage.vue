@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getPools, scrub, Unauthorized, type Scan, type ZPool } from './api'
 import { ago, bytes } from './format'
+import Icon from './Icon.vue'
 import UsageBar from './UsageBar.vue'
 import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
@@ -66,36 +67,52 @@ onBeforeUnmount(() => window.clearInterval(timer))
 </script>
 
 <template>
-  <section class="block">
-    <h2>ZFS pools</h2>
-    <p v-if="error" class="login__error" role="alert">{{ error }}</p>
-    <p v-if="pools && !pools.length" class="muted">There are no ZFS pools on this machine.</p>
+  <header class="page__head">
+    <div>
+      <h1>Storage</h1>
+      <p>Pools hold the disks; datasets hold the data, each with its own settings and snapshots.</p>
+    </div>
+  </header>
 
-    <article v-for="p in pools ?? []" :key="p.name" class="pool">
-      <header class="pool__head">
-        <h3>{{ p.name }}</h3>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <p v-if="pools && !pools.length" class="card empty">There are no ZFS pools on this machine.</p>
+
+  <div v-if="pools?.length" class="grid grid--pools">
+    <article v-for="p in pools" :key="p.name" class="card">
+      <header class="card__head">
+        <h2>{{ p.name }}</h2>
         <span :class="['badge', p.health === 'ONLINE' ? 'ok' : 'bad']">{{ p.health }}</span>
-        <span class="muted">{{ bytes(p.free) }} free of {{ bytes(p.size) }}</span>
+        <span class="actions muted small">{{ bytes(p.free) }} free</span>
       </header>
-      <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
+      <div class="card__body">
+        <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
 
-      <p v-if="p.message" class="pool__msg">{{ p.message }} <span v-if="p.action">{{ p.action }}</span></p>
-      <p v-if="p.errors" class="pool__msg">Permanent data errors: <code>zpool status -v {{ p.name }}</code> lists the damaged files.</p>
+        <p v-if="p.message" class="callout callout--warn">{{ p.message }} <span v-if="p.action">{{ p.action }}</span></p>
+        <p v-if="p.errors" class="error">Permanent data errors: <code>zpool status -v {{ p.name }}</code> lists the damaged files.</p>
 
-      <div class="pool__scrub">
-        <span>{{ scanText(p.scan) }}</span>
-        <button v-if="running(p.scan) && p.scan?.function === 'SCRUB'" type="button" :disabled="busy === p.name" @click="toggleScrub(p, true)">
-          Stop scrub
-        </button>
-        <button v-else-if="!running(p.scan)" type="button" :disabled="busy === p.name" @click="toggleScrub(p, false)">
-          Scrub now
-        </button>
+        <div class="scrub">
+          <span>{{ scanText(p.scan) }}</span>
+          <button
+            v-if="running(p.scan) && p.scan?.function === 'SCRUB'"
+            type="button"
+            class="compact"
+            :disabled="busy === p.name"
+            @click="toggleScrub(p, true)"
+          >
+            Stop scrub
+          </button>
+          <button v-else-if="!running(p.scan)" type="button" class="compact" :disabled="busy === p.name" @click="toggleScrub(p, false)">
+            <Icon name="check" />Scrub now
+          </button>
+        </div>
+
+        <div>
+          <h3 class="eyebrow">Layout</h3>
+          <VdevTree :vdevs="p.vdevs" />
+        </div>
       </div>
-
-      <h4>Layout</h4>
-      <VdevTree :vdevs="p.vdevs" />
     </article>
-  </section>
+  </div>
 
   <DatasetsPanel v-if="pools?.length" @unauthorized="emit('unauthorized')" />
 </template>

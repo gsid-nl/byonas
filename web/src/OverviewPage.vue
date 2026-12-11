@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getOverview, Unauthorized, type Overview, type RaidArray } from './api'
 import { bytes, clock, uptime } from './format'
+import Icon from './Icon.vue'
 import UsageBar from './UsageBar.vue'
 
 // The first screen answers one question: is my data safe? Everything else on
@@ -58,121 +59,149 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <header class="page__head">
+    <h1>Overview</h1>
+    <div class="actions">
+      <span v-if="loadedAt" class="muted small">Updated {{ clock(loadedAt) }}</span>
+      <button type="button" :disabled="loading" @click="load"><Icon name="refresh" />Refresh</button>
+    </div>
+  </header>
 
-  <main>
-    <section v-if="error" class="status status--down" role="alert">
-      <h1>Cannot read the state of this NAS</h1>
+  <section v-if="error" class="status status--bad" role="alert">
+    <Icon name="cross" class="status__icon" />
+    <div>
+      <h2>Cannot read the state of this NAS</h2>
       <p>{{ error }}</p>
-    </section>
+    </div>
+  </section>
 
-    <template v-if="overview">
-      <template v-if="!error">
-        <section v-if="!overview.safe" class="status status--attention">
-          <h1>Your data needs attention.</h1>
+  <template v-if="overview">
+    <template v-if="!error">
+      <section v-if="!overview.safe" class="status status--warn">
+        <Icon name="alert" class="status__icon" />
+        <div>
+          <h2>Your data needs attention.</h2>
           <ul>
             <li v-for="item in overview.attention" :key="item">{{ item }}</li>
           </ul>
-        </section>
-        <section v-else-if="overview.notes.length" class="status status--safe">
-          <h1>Nothing needs attention.</h1>
-        </section>
-        <section v-else class="status status--safe">
-          <h1>Your data is safe.</h1>
-          <p>All storage is healthy and has room to spare.</p>
-        </section>
-
-        <section v-if="overview.notes.length" class="notes">
-          <h2>Good to know</h2>
-          <ul>
-            <li v-for="note in overview.notes" :key="note">{{ note }}</li>
-          </ul>
-        </section>
-      </template>
-
-      <p class="system">
-        <span>{{ overview.system.hostname }}</span>
-        <span v-if="overview.system.debian">Debian {{ overview.system.debian }}</span>
-        <span v-if="overview.system.kernel">kernel {{ overview.system.kernel }}</span>
-        <span>up {{ uptime(overview.system.uptime_seconds) }}</span>
-      </p>
-
-      <section v-if="overview.pools.length" class="block">
-        <h2>ZFS pools</h2>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Pool</th>
-              <th scope="col">Health</th>
-              <th scope="col" class="wide">Used</th>
-              <th scope="col" class="num">Free</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="pool in overview.pools" :key="pool.name">
-              <th scope="row">{{ pool.name }}</th>
-              <td>
-                <span :class="['badge', pool.health === 'ONLINE' ? 'ok' : 'bad']">{{ pool.health }}</span>
-              </td>
-              <td class="wide"><UsageBar :label="pool.name" :percent="pool.used_percent" :size="pool.size" /></td>
-              <td class="num">{{ bytes(pool.free) }}</td>
-            </tr>
-          </tbody>
-        </table>
+        </div>
       </section>
-
-      <section v-if="overview.arrays.length" class="block">
-        <h2>RAID arrays</h2>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Array</th>
-              <th scope="col">Level</th>
-              <th scope="col">State</th>
-              <th scope="col" class="wide">Disks</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="a in overview.arrays" :key="a.name">
-              <th scope="row">{{ a.name }}</th>
-              <td>{{ a.level || 'unknown' }}</td>
-              <td>
-                <span :class="['badge', a.state === 'ok' && !a.failed ? 'ok' : 'bad']">{{ a.state }}</span>
-              </td>
-              <td class="wide">{{ disks(a) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
-
-      <section v-if="overview.filesystems.length" class="block">
-        <h2>Filesystems</h2>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Mounted on</th>
-              <th scope="col" class="wide">Used</th>
-              <th scope="col" class="num">Free</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="fs in overview.filesystems" :key="fs.mount">
-              <th scope="row">
-                {{ fs.mount }}
-                <span class="sub">{{ fs.type }} on {{ fs.device }}</span>
-              </th>
-              <td class="wide"><UsageBar :label="fs.mount" :percent="fs.used_percent" :size="fs.size" /></td>
-              <td class="num">{{ bytes(fs.free) }}</td>
-            </tr>
-          </tbody>
-        </table>
+      <section v-else class="status status--ok">
+        <Icon name="check" class="status__icon" />
+        <div>
+          <h2>{{ overview.notes.length ? 'Nothing needs attention.' : 'Your data is safe.' }}</h2>
+          <p v-if="!overview.notes.length">All storage is healthy and has room to spare.</p>
+        </div>
       </section>
     </template>
 
-    <p v-else-if="!error" class="loading">Reading the state of this NAS…</p>
-  </main>
+    <dl class="facts">
+      <div class="fact">
+        <dt>Host</dt>
+        <dd>{{ overview.system.hostname }}</dd>
+      </div>
+      <div v-if="overview.system.debian" class="fact">
+        <dt>System</dt>
+        <dd>Debian {{ overview.system.debian }}</dd>
+      </div>
+      <div v-if="overview.system.kernel" class="fact">
+        <dt>Kernel</dt>
+        <dd>{{ overview.system.kernel }}</dd>
+      </div>
+      <div class="fact">
+        <dt>Up</dt>
+        <dd>{{ uptime(overview.system.uptime_seconds) }}</dd>
+      </div>
+    </dl>
 
-  <footer class="foot">
-    <span v-if="loadedAt">Updated {{ clock(loadedAt) }}</span>
-    <button type="button" :disabled="loading" @click="load">Refresh</button>
-  </footer>
+    <div class="grid">
+      <section v-if="overview.pools.length" class="card">
+        <header class="card__head"><h2>ZFS pools</h2></header>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Pool</th>
+                <th scope="col">Health</th>
+                <th scope="col" class="wide">Used</th>
+                <th scope="col" class="num">Free</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="pool in overview.pools" :key="pool.name">
+                <th scope="row">{{ pool.name }}</th>
+                <td>
+                  <span :class="['badge', pool.health === 'ONLINE' ? 'ok' : 'bad']">{{ pool.health }}</span>
+                </td>
+                <td class="wide"><UsageBar :label="pool.name" :percent="pool.used_percent" :size="pool.size" /></td>
+                <td class="num">{{ bytes(pool.free) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section v-if="overview.arrays.length" class="card">
+        <header class="card__head"><h2>RAID arrays</h2></header>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Array</th>
+                <th scope="col">Level</th>
+                <th scope="col">State</th>
+                <th scope="col" class="wide">Disks</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="a in overview.arrays" :key="a.name">
+                <th scope="row" class="mono">{{ a.name }}</th>
+                <td>{{ a.level || 'unknown' }}</td>
+                <td>
+                  <span :class="['badge', a.state === 'ok' && !a.failed ? 'ok' : 'bad']">{{ a.state }}</span>
+                </td>
+                <td class="wide">{{ disks(a) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section v-if="overview.filesystems.length" class="card">
+        <header class="card__head"><h2>Filesystems</h2></header>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Mounted on</th>
+                <th scope="col" class="wide">Used</th>
+                <th scope="col" class="num">Free</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="fs in overview.filesystems" :key="fs.mount">
+                <th scope="row">
+                  <span class="mono">{{ fs.mount }}</span>
+                  <span class="sub">{{ fs.type }} on {{ fs.device }}</span>
+                </th>
+                <td class="wide"><UsageBar :label="fs.mount" :percent="fs.used_percent" :size="fs.size" /></td>
+                <td class="num">{{ bytes(fs.free) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section v-if="!error && overview.notes.length" class="card">
+        <header class="card__head"><h2>Good to know</h2></header>
+        <div class="card__body">
+          <ul class="notes">
+            <li v-for="note in overview.notes" :key="note">{{ note }}</li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  </template>
+
+  <p v-else-if="!error" class="muted">Reading the state of this NAS…</p>
 </template>

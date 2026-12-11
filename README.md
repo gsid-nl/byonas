@@ -30,6 +30,13 @@ on the [GSID blog](https://gsid.nl/en/blog).
   login you can add passkeys (Passkeys tab), on an address the certificate covers or on
   localhost. Every passkey login asks byonasd again whether the account may log in, so locking
   or expiring the Linux account, or taking it out of the group, stops its passkeys too.
+- **Automatic snapshots** follow the ZFS user property `byonas:snapshots`, for example
+  `hourly=24,daily=14,weekly=8,monthly=12` (how many of each to keep). ZFS inherits it, so
+  setting it on a pool covers every dataset in it; `off` stops it for a subtree. The timer
+  `byonas-snapshots.timer` runs `byonasd -snapshot-run` every hour: it takes what is due, then
+  removes the oldest automatic snapshots past the number to keep. Only snapshots named
+  `byonas-<kind>-...` are ever removed. There is no database: `zfs get byonas:snapshots` shows
+  the whole schedule.
 
 ## Building
 

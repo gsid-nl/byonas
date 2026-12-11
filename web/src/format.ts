@@ -37,3 +37,24 @@ export function ago(unix: number, now = Date.now()): string {
   }
   return 'just now'
 }
+
+// Kinds of automatic snapshot, as byonasd names them.
+export const SNAPSHOT_KINDS = ['hourly', 'daily', 'weekly', 'monthly'] as const
+export type SnapshotKind = (typeof SNAPSHOT_KINDS)[number]
+
+// parseSchedule reads "hourly=24,daily=14" into how many of each kind to keep.
+export function parseSchedule(value: string): Partial<Record<SnapshotKind, number>> {
+  const out: Partial<Record<SnapshotKind, number>> = {}
+  for (const part of value.split(',')) {
+    const [kind, n] = part.trim().split('=')
+    if ((SNAPSHOT_KINDS as readonly string[]).includes(kind) && Number(n) > 0) out[kind as SnapshotKind] = Number(n)
+  }
+  return out
+}
+
+// schedule turns a schedule into words: "24 hourly, 14 daily", or "off".
+export function schedule(value: string): string {
+  const s = parseSchedule(value)
+  const parts = SNAPSHOT_KINDS.filter((k) => s[k]).map((k) => `${s[k]} ${k}`)
+  return parts.length ? parts.join(', ') : 'off'
+}

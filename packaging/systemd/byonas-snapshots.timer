@@ -1,0 +1,12 @@
+[Unit]
+Description=byonas automatic snapshots, every hour
+Documentation=https://github.com/gsid-nl/byonas
+
+[Timer]
+OnCalendar=hourly
+# A run missed while the machine was off happens at the next boot.
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,41 @@
+<script lang="ts">
+// The few icons byonas uses, drawn on a 24-unit grid with a 2-unit stroke so
+// they match each other and the text next to them.
+export type IconName = 'sun' | 'moon' | 'monitor' | 'check' | 'alert' | 'cross' | 'chevron' | 'refresh' | 'plus'
+</script>
+
+<script setup lang="ts">
+defineProps<{ name: IconName }>()
+</script>
+
+<template>
+  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <template v-if="name === 'sun'">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+    </template>
+    <path v-else-if="name === 'moon'" d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+    <template v-else-if="name === 'monitor'">
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8.5 20h7M12 16v4" />
+    </template>
+    <template v-else-if="name === 'check'">
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8 12.5 2.7 2.7L16.2 9.6" />
+    </template>
+    <template v-else-if="name === 'alert'">
+      <path d="M10.3 4.2 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z" />
+      <path d="M12 9.5v4M12 17h.01" />
+    </template>
+    <template v-else-if="name === 'cross'">
+      <circle cx="12" cy="12" r="9" />
+      <path d="m9 9 6 6M15 9l-6 6" />
+    </template>
+    <path v-else-if="name === 'chevron'" d="m9.5 6 6 6-6 6" />
+    <template v-else-if="name === 'refresh'">
+      <path d="M20 12a8 8 0 1 1-2.3-5.7" />
+      <path d="M20 4v4.5h-4.5" />
+    </template>
+    <path v-else-if="name === 'plus'" d="M12 5v14M5 12h14" />
+  </svg>
+</template>

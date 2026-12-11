@@ -5,11 +5,20 @@ import LoginForm from './LoginForm.vue'
 import OverviewPage from './OverviewPage.vue'
 import PasskeysPage from './PasskeysPage.vue'
 import StoragePage from './StoragePage.vue'
+import BrandName from './BrandName.vue'
+import Icon from './Icon.vue'
+import ThemeSwitch from './ThemeSwitch.vue'
 
 // undefined while the session is being checked, null when logged out.
 const user = ref<string | null | undefined>(undefined)
 const error = ref('')
-const page = ref<'overview' | 'storage' | 'passkeys'>('overview')
+type Page = 'overview' | 'storage' | 'passkeys'
+const page = ref<Page>('overview')
+const tabs: { id: Page; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'storage', label: 'Storage' },
+  { id: 'passkeys', label: 'Passkeys' },
+]
 
 async function check() {
   try {
@@ -37,23 +46,41 @@ onMounted(check)
 </script>
 
 <template>
-  <p v-if="error" class="status status--down" role="alert">{{ error }}</p>
+  <main v-if="error" class="page">
+    <section class="status status--bad" role="alert">
+      <Icon name="cross" class="status__icon" />
+      <div>
+        <h2>byonas cannot reach its server</h2>
+        <p>{{ error }}</p>
+      </div>
+    </section>
+  </main>
   <LoginForm v-else-if="user === null" @done="loggedIn" />
   <template v-else-if="user">
-    <header class="top">
-      <span class="brand">byonas</span>
-      <nav>
-        <button type="button" :class="['tab', { 'tab--on': page === 'overview' }]" @click="page = 'overview'">Overview</button>
-        <button type="button" :class="['tab', { 'tab--on': page === 'storage' }]" @click="page = 'storage'">Storage</button>
-        <button type="button" :class="['tab', { 'tab--on': page === 'passkeys' }]" @click="page = 'passkeys'">Passkeys</button>
+    <header class="topbar">
+      <BrandName />
+      <nav class="tabs" aria-label="Sections">
+        <button
+          v-for="t in tabs"
+          :key="t.id"
+          type="button"
+          class="tab"
+          :aria-current="page === t.id ? 'page' : undefined"
+          @click="page = t.id"
+        >
+          {{ t.label }}
+        </button>
       </nav>
-      <span class="who">
-        {{ user }}
-        <button type="button" class="link" @click="doLogout">Log out</button>
-      </span>
+      <div class="topbar__end">
+        <ThemeSwitch />
+        <span class="user">{{ user }}</span>
+        <button type="button" class="ghost compact" @click="doLogout">Log out</button>
+      </div>
     </header>
-    <OverviewPage v-if="page === 'overview'" @unauthorized="user = null" />
-    <StoragePage v-else-if="page === 'storage'" @unauthorized="user = null" />
-    <PasskeysPage v-else @unauthorized="user = null" />
+    <main class="page">
+      <OverviewPage v-if="page === 'overview'" @unauthorized="user = null" />
+      <StoragePage v-else-if="page === 'storage'" @unauthorized="user = null" />
+      <PasskeysPage v-else @unauthorized="user = null" />
+    </main>
   </template>
 </template>

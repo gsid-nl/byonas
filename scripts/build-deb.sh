@@ -40,6 +40,7 @@ GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
 	go build -trimpath -ldflags "-s -w" -o "$root/usr/bin/byonas-web" ./cmd/byonas-web
 
 install -m 0644 packaging/systemd/byonasd.service packaging/systemd/byonas-web.service \
+	packaging/systemd/byonas-snapshots.service packaging/systemd/byonas-snapshots.timer \
 	"$root/usr/lib/systemd/system/"
 install -m 0644 LICENSE "$root/usr/share/doc/byonas/copyright"
 mkdir -p "$root/etc/default"

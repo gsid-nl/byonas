@@ -15,6 +15,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
@@ -70,6 +71,13 @@ type Input struct {
 	ArraysErr      error
 	Filesystems    []mounts.Filesystem
 	FilesystemsErr error
+	// Datasets and Snapshots, for the automatic snapshot schedule; read
+	// only when there are pools.
+	Datasets     []zfs.Dataset
+	Snapshots    []zfs.Snapshot
+	SnapshotsErr error
+	// SnapshotStatus is the timer's state; nil when unknown.
+	SnapshotStatus *schedule.Status
 }
 
 // Build makes the overview.
@@ -87,6 +95,9 @@ func Build(in Input) Overview {
 		now = time.Now()
 	}
 	o.addPools(in.Pools, in.PoolsErr, now)
+	if in.PoolsErr == nil && len(in.Pools) > 0 {
+		o.addSnapshots(in, now)
+	}
 	o.addArrays(in.Arrays, in.ArraysErr)
 	o.addFilesystems(in.Filesystems, in.FilesystemsErr)
 	o.Safe = len(o.Attention) == 0
@@ -154,6 +165,16 @@ func (o *Overview) addScan(p zfs.Pool, now time.Time) {
 			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s was last scrubbed %d days ago. A monthly scrub finds damage while the other copies are still good.", p.Name, days))
 		}
 	}
+}
+
+func (o *Overview) addSnapshots(in Input, now time.Time) {
+	if in.SnapshotsErr != nil {
+		o.Attention = append(o.Attention, "The datasets and snapshots could not be read: "+in.SnapshotsErr.Error())
+		return
+	}
+	attention, notes := schedule.Check(now, in.Datasets, in.Snapshots, in.SnapshotStatus)
+	o.Attention = append(o.Attention, attention...)
+	o.Notes = append(o.Notes, notes...)
 }
 
 // walkLeaves calls fn for every disk in a pool layout.

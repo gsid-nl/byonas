@@ -154,6 +154,9 @@ export interface Dataset {
   mounted: boolean
   compression: Prop
   atime: Prop
+  // The automatic snapshot schedule, e.g. "hourly=24,daily=14"; "-" when
+  // not set anywhere, "off" when switched off.
+  schedule: Prop
 }
 
 export interface Snapshot {
@@ -170,6 +173,7 @@ export interface DatasetProps {
   quota?: string
   compression?: string
   atime?: string
+  snapshots?: string
 }
 
 const path = (name: string) => name.split('/').map(encodeURIComponent).join('/')

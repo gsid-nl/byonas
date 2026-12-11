@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -146,6 +147,9 @@ type Props struct {
 	Quota       *string `json:"quota,omitempty"` // bytes, or "none"
 	Compression *string `json:"compression,omitempty"`
 	Atime       *string `json:"atime,omitempty"`
+	// Snapshots is the automatic snapshot schedule, as package schedule
+	// reads it: "hourly=24,daily=14", or "off".
+	Snapshots *string `json:"snapshots,omitempty"`
 }
 
 var (
@@ -174,6 +178,16 @@ func (p Props) values() (map[string]string, error) {
 			return nil, rpc.BadRequest("atime must be on or off, or empty to inherit")
 		}
 		out["atime"] = *p.Atime
+	}
+	if p.Snapshots != nil {
+		out[schedule.Property] = ""
+		if *p.Snapshots != "" {
+			s, err := schedule.Parse(*p.Snapshots)
+			if err != nil {
+				return nil, rpc.BadRequest("snapshot schedule: %v", err)
+			}
+			out[schedule.Property] = s.String()
+		}
 	}
 	return out, nil
 }

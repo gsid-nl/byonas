@@ -19,6 +19,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -44,6 +45,15 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 	})
 	srv.Handle("pools.list", func(context.Context, json.RawMessage) (any, error) {
 		return pools, nil
+	})
+	srv.Handle("datasets.list", func(context.Context, json.RawMessage) (any, error) {
+		return []zfs.Dataset{{Name: "storage", Schedule: zfs.Prop{Value: "-"}}}, nil
+	})
+	srv.Handle("snapshots.list", func(context.Context, json.RawMessage) (any, error) {
+		return []zfs.Snapshot{}, nil
+	})
+	srv.Handle("snapshots.status", func(context.Context, json.RawMessage) (any, error) {
+		return schedule.Status{TimerActive: true}, nil
 	})
 	srv.Handle("arrays.list", func(context.Context, json.RawMessage) (any, error) {
 		return []mdraid.Array{{Name: "md0", Active: true, Disks: 2, Working: 1}}, nil
@@ -160,7 +170,7 @@ func TestOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	if o.System.Hostname != "nas" || o.Safe || len(o.Pools) != 1 || o.Pools[0].UsedPercent != 90 ||
-		len(o.Arrays) != 1 || o.Arrays[0].State != "degraded" || len(o.Filesystems) != 1 || len(o.Attention) != 2 {
+		len(o.Arrays) != 1 || o.Arrays[0].State != "degraded" || len(o.Filesystems) != 1 || len(o.Attention) != 2 || len(o.Notes) != 2 {
 		t.Fatalf("unexpected overview: %+v", o)
 	}
 }

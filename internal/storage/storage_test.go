@@ -84,6 +84,11 @@ func TestActions(t *testing.T) {
 		{"set", "set", `{"name":"tank/media","atime":"off","compression":""}`, "set tank/media map[atime:off compression:]"},
 		{"set unknown dataset", "set", `{"name":"tank/other","atime":"off"}`, ""},
 		{"set bad atime", "set", `{"name":"tank/media","atime":"maybe"}`, ""},
+		{"set schedule", "set", `{"name":"tank/media","snapshots":"daily=14, hourly=24"}`, "set tank/media map[byonas:snapshots:hourly=24,daily=14]"},
+		{"set schedule off", "set", `{"name":"tank/media","snapshots":"off"}`, "set tank/media map[byonas:snapshots:off]"},
+		{"inherit schedule", "set", `{"name":"tank/media","snapshots":""}`, "set tank/media map[byonas:snapshots:]"},
+		{"set bad schedule", "set", `{"name":"tank/media","snapshots":"hourly=24; rm -rf /"}`, ""},
+		{"create with schedule", "create", `{"name":"tank/x","snapshots":"weekly=4"}`, "create tank/x map[byonas:snapshots:weekly=4]"},
 
 		{"destroy", "destroy", `{"name":"tank/media","recursive":true}`, "destroy tank/media r=true"},
 		{"destroy pool root", "destroy", `{"name":"tank"}`, ""},

@@ -10,6 +10,6 @@ fi
 
 if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload
-	systemctl enable byonasd.service byonas-web.service >/dev/null
-	systemctl restart byonasd.service byonas-web.service
+	systemctl enable byonasd.service byonas-web.service byonas-snapshots.timer >/dev/null
+	systemctl restart byonasd.service byonas-web.service byonas-snapshots.timer
 fi
