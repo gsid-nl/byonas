@@ -395,3 +395,86 @@ button:disabled {
     padding: 0.5rem 0.6rem;
   }
 }
+
+.pool {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.pool__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+
+.pool__head h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.pool__head .muted {
+  margin-left: auto;
+  font-size: 0.9rem;
+}
+
+.pool__msg {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.pool__scrub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.9rem 0;
+}
+
+.pool h4 {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.vdevs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vdevs--nested {
+  padding-left: 1.25rem;
+  border-left: 1px solid var(--line);
+  margin-left: 0.4rem;
+}
+
+.vdev {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+  font-size: 0.92rem;
+}
+
+.vdev__name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88rem;
+}
+
+.vdev__errors {
+  color: var(--bad);
+  font-size: 0.85rem;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}

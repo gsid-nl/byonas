@@ -10,6 +10,7 @@ package overview
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
@@ -17,6 +18,11 @@ import (
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
+
+// ScrubDays is how old the last scrub of a pool may get. Debian's zfsutils
+// scrubs every pool on the second Sunday of each month, so a gap of more than
+// 40 days means scrubs are not happening.
+const ScrubDays = 40
 
 // FullPercent is where a pool or filesystem starts to need attention. ZFS
 // slows down and fragments as a pool fills up, a full pool cannot take
@@ -56,6 +62,7 @@ type Filesystem struct {
 // reading that part, if any: the overview still renders, with the error as
 // something to look at.
 type Input struct {
+	Now            time.Time
 	System         system.Info
 	Pools          []zfs.Pool
 	PoolsErr       error
@@ -75,14 +82,18 @@ func Build(in Input) Overview {
 		Arrays:      []Array{},
 		Filesystems: []Filesystem{},
 	}
-	o.addPools(in.Pools, in.PoolsErr)
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	o.addPools(in.Pools, in.PoolsErr, now)
 	o.addArrays(in.Arrays, in.ArraysErr)
 	o.addFilesystems(in.Filesystems, in.FilesystemsErr)
 	o.Safe = len(o.Attention) == 0
 	return o
 }
 
-func (o *Overview) addPools(pools []zfs.Pool, err error) {
+func (o *Overview) addPools(pools []zfs.Pool, err error, now time.Time) {
 	var rpcErr *rpc.Error
 	switch {
 	case errors.As(err, &rpcErr) && rpcErr.Code == rpc.CodeUnavailable:
@@ -98,12 +109,61 @@ func (o *Overview) addPools(pools []zfs.Pool, err error) {
 	for _, p := range pools {
 		v := Pool{Pool: p, UsedPercent: percent(p.Alloc, p.Size)}
 		if p.Health != "ONLINE" {
-			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s is %s.", p.Name, p.Health))
+			msg := fmt.Sprintf("Pool %s is %s.", p.Name, p.Health)
+			if p.Message != "" {
+				msg += " " + p.Message
+			}
+			o.Attention = append(o.Attention, msg)
 		}
+		if p.Errors > 0 {
+			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s has permanent data errors: zpool status -v %s lists the damaged files.", p.Name, p.Name))
+		}
+		walkLeaves(p.Vdevs, func(d zfs.Vdev) {
+			if d.Read+d.Write+d.Checksum > 0 {
+				o.Attention = append(o.Attention, fmt.Sprintf("Pool %s: %s has %d read, %d write and %d checksum errors.", p.Name, d.Name, d.Read, d.Write, d.Checksum))
+			}
+		})
+		o.addScan(p, now)
 		if v.UsedPercent >= FullPercent {
 			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s is %d%% full.", p.Name, v.UsedPercent))
 		}
 		o.Pools = append(o.Pools, v)
+	}
+}
+
+func (o *Overview) addScan(p zfs.Pool, now time.Time) {
+	s := p.Scan
+	switch {
+	case s == nil:
+		o.Notes = append(o.Notes, fmt.Sprintf("Pool %s has never been scrubbed.", p.Name))
+	case s.State == "SCANNING":
+		what := "scrubbed"
+		if s.Function == "RESILVER" {
+			what = "resilvered (rebuilt onto a new disk)"
+		}
+		o.Notes = append(o.Notes, fmt.Sprintf("Pool %s is being %s: %d%% done.", p.Name, what, percent(s.Examined, s.ToExamine)))
+	case s.Function != "SCRUB":
+		// The last scan was a resilver; zpool keeps no date for the scrub
+		// before it.
+	case s.Errors > 0:
+		o.Attention = append(o.Attention, fmt.Sprintf("The last scrub of pool %s found %d errors.", p.Name, s.Errors))
+	case s.State == "CANCELED":
+		o.Notes = append(o.Notes, fmt.Sprintf("The last scrub of pool %s was stopped before it finished.", p.Name))
+	default:
+		if days := int(now.Sub(time.Unix(s.End, 0)).Hours() / 24); days > ScrubDays {
+			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s was last scrubbed %d days ago. A monthly scrub finds damage while the other copies are still good.", p.Name, days))
+		}
+	}
+}
+
+// walkLeaves calls fn for every disk in a pool layout.
+func walkLeaves(vdevs []zfs.Vdev, fn func(zfs.Vdev)) {
+	for _, v := range vdevs {
+		if len(v.Children) == 0 {
+			fn(v)
+		} else {
+			walkLeaves(v.Children, fn)
+		}
 	}
 }
 

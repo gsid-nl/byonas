@@ -22,6 +22,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
@@ -51,7 +52,7 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker) error {
 	}
 
 	srv := rpc.NewServer(log, 2*time.Minute)
-	register(srv, logins)
+	register(log, srv, logins)
 
 	log.Info("listening", "socket", socket)
 	return srv.Serve(ctx, ln)
@@ -59,9 +60,11 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker) error {
 
 // register is the complete list of what byonasd will do. Adding an action is
 // a deliberate change to this function, never something a request can cause.
-func register(srv *rpc.Server, logins *login.Checker) {
+func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 	srv.Handle("auth.login", logins.Handle)
 	srv.Handle("auth.account", logins.HandleAccount)
+	storageActions := storage.New(log)
+	srv.Handle("pools.scrub", storageActions.HandleScrub)
 	srv.Handle("system.info", func(ctx context.Context, args json.RawMessage) (any, error) {
 		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
 			return nil, err

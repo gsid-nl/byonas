@@ -9,12 +9,41 @@ export interface SystemInfo {
   uptime_seconds: number
 }
 
-export interface Pool {
+export interface Scan {
+  function: 'SCRUB' | 'RESILVER' | string
+  state: 'SCANNING' | 'FINISHED' | 'CANCELED' | string
+  start: number
+  end: number
+  examined: number
+  to_examine: number
+  errors: number
+  paused: boolean
+}
+
+export interface Vdev {
+  name: string
+  type: string
+  state?: string
+  read_errors: number
+  write_errors: number
+  checksum_errors: number
+  children?: Vdev[]
+}
+
+export interface ZPool {
   name: string
   size: number
   alloc: number
   free: number
   health: string
+  errors: number
+  scan?: Scan
+  vdevs: Vdev[]
+  message?: string
+  action?: string
+}
+
+export interface Pool extends ZPool {
   used_percent: number
 }
 
@@ -102,3 +131,7 @@ export const passkeyRegisterBegin = () => request<Begin>('POST', '/api/passkeys/
 export const passkeyRegisterFinish = (ceremony: string, name: string, credential: unknown) =>
   request<PasskeyInfo>('POST', '/api/passkeys/register/finish', { ceremony, name, credential })
 export const deletePasskey = (id: string) => request<void>('DELETE', `/api/passkeys/${encodeURIComponent(id)}`)
+
+export const getPools = () => request<ZPool[]>('GET', '/api/pools')
+export const scrub = (pool: string, stop = false) =>
+  request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/scrub`, { stop })

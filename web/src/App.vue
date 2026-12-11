@@ -4,11 +4,12 @@ import { getSession, logout, Unauthorized } from './api'
 import LoginForm from './LoginForm.vue'
 import OverviewPage from './OverviewPage.vue'
 import PasskeysPage from './PasskeysPage.vue'
+import StoragePage from './StoragePage.vue'
 
 // undefined while the session is being checked, null when logged out.
 const user = ref<string | null | undefined>(undefined)
 const error = ref('')
-const page = ref<'overview' | 'passkeys'>('overview')
+const page = ref<'overview' | 'storage' | 'passkeys'>('overview')
 
 async function check() {
   try {
@@ -43,6 +44,7 @@ onMounted(check)
       <span class="brand">byonas</span>
       <nav>
         <button type="button" :class="['tab', { 'tab--on': page === 'overview' }]" @click="page = 'overview'">Overview</button>
+        <button type="button" :class="['tab', { 'tab--on': page === 'storage' }]" @click="page = 'storage'">Storage</button>
         <button type="button" :class="['tab', { 'tab--on': page === 'passkeys' }]" @click="page = 'passkeys'">Passkeys</button>
       </nav>
       <span class="who">
@@ -51,6 +53,7 @@ onMounted(check)
       </span>
     </header>
     <OverviewPage v-if="page === 'overview'" @unauthorized="user = null" />
+    <StoragePage v-else-if="page === 'storage'" @unauthorized="user = null" />
     <PasskeysPage v-else @unauthorized="user = null" />
   </template>
 </template>

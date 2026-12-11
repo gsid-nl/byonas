@@ -77,6 +77,8 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("POST /api/passkeys/register/finish", a.requireSession(a.registerFinish))
 	mux.HandleFunc("DELETE /api/passkeys/{id}", a.requireSession(a.deletePasskey))
 	mux.HandleFunc("GET /api/overview", a.requireSession(a.overview))
+	mux.HandleFunc("GET /api/pools", a.requireSession(a.pools))
+	mux.HandleFunc("POST /api/pools/{pool}/scrub", a.requireSession(a.scrub))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, apiError{Error: "no such endpoint"})
 	})

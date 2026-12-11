@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
@@ -15,8 +16,14 @@ var noZFS = rpc.Unavailable("zpool is not installed")
 
 const noZFSNote = "ZFS is not installed. Nothing checks your files for silent corruption, and there are no snapshots to go back to."
 
+// now is when the tests' overviews are built; scrubbed finished a day before.
+var (
+	now      = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	scrubbed = zfs.Status{Scan: &zfs.Scan{Function: "SCRUB", State: "FINISHED", End: now.Add(-24 * time.Hour).Unix()}}
+)
+
 func TestBuild(t *testing.T) {
-	healthy := zfs.Pool{Name: "storage", Size: 1000, Alloc: 500, Free: 500, Health: "ONLINE"}
+	healthy := zfs.Pool{Name: "storage", Size: 1000, Alloc: 500, Free: 500, Health: "ONLINE", Status: scrubbed}
 	root := mounts.Filesystem{Mount: "/", Used: 20, Free: 80}
 	cases := []struct {
 		name      string
@@ -26,10 +33,24 @@ func TestBuild(t *testing.T) {
 		notes     []string
 	}{
 		{"healthy pool", Input{Pools: []zfs.Pool{healthy}, Filesystems: []mounts.Filesystem{root}}, true, []string{}, []string{}},
-		{"degraded pool", Input{Pools: []zfs.Pool{{Name: "apps", Size: 100, Alloc: 10, Health: "DEGRADED"}}}, false,
+		{"degraded pool", Input{Pools: []zfs.Pool{{Name: "apps", Size: 100, Alloc: 10, Health: "DEGRADED", Status: scrubbed}}}, false,
 			[]string{"Pool apps is DEGRADED."}, []string{}},
-		{"nearly full pool", Input{Pools: []zfs.Pool{healthy, {Name: "apps", Size: 100, Alloc: 85, Health: "ONLINE"}}}, false,
+		{"degraded with zpool's message", Input{Pools: []zfs.Pool{{Name: "apps", Health: "DEGRADED", Status: zfs.Status{Scan: scrubbed.Scan, Message: "One or more devices has been taken offline."}}}}, false,
+			[]string{"Pool apps is DEGRADED. One or more devices has been taken offline."}, []string{}},
+		{"nearly full pool", Input{Pools: []zfs.Pool{healthy, {Name: "apps", Size: 100, Alloc: 85, Health: "ONLINE", Status: scrubbed}}}, false,
 			[]string{"Pool apps is 85% full."}, []string{}},
+		{"never scrubbed", Input{Pools: []zfs.Pool{{Name: "new", Health: "ONLINE"}}}, true,
+			[]string{}, []string{"Pool new has never been scrubbed."}},
+		{"scrub overdue", Input{Pools: []zfs.Pool{{Name: "old", Health: "ONLINE", Status: zfs.Status{Scan: &zfs.Scan{Function: "SCRUB", State: "FINISHED", End: now.Add(-50 * 24 * time.Hour).Unix()}}}}}, false,
+			[]string{"Pool old was last scrubbed 50 days ago. A monthly scrub finds damage while the other copies are still good."}, []string{}},
+		{"scrub found errors", Input{Pools: []zfs.Pool{{Name: "s", Health: "ONLINE", Status: zfs.Status{Scan: &zfs.Scan{Function: "SCRUB", State: "FINISHED", End: now.Unix(), Errors: 3}}}}}, false,
+			[]string{"The last scrub of pool s found 3 errors."}, []string{}},
+		{"scrub running", Input{Pools: []zfs.Pool{{Name: "s", Health: "ONLINE", Status: zfs.Status{Scan: &zfs.Scan{Function: "SCRUB", State: "SCANNING", Examined: 25, ToExamine: 100}}}}}, true,
+			[]string{}, []string{"Pool s is being scrubbed: 25% done."}},
+		{"disk errors", Input{Pools: []zfs.Pool{{Name: "s", Health: "ONLINE", Status: zfs.Status{Scan: scrubbed.Scan, Vdevs: []zfs.Vdev{{Name: "mirror-0", Children: []zfs.Vdev{{Name: "sda"}, {Name: "sdb", Checksum: 4}}}}}}}}, false,
+			[]string{"Pool s: sdb has 0 read, 0 write and 4 checksum errors."}, []string{}},
+		{"data errors", Input{Pools: []zfs.Pool{{Name: "s", Health: "ONLINE", Status: zfs.Status{Scan: scrubbed.Scan, Errors: 2}}}}, false,
+			[]string{"Pool s has permanent data errors: zpool status -v s lists the damaged files."}, []string{}},
 		{"zfs without pools", Input{}, true, []string{}, []string{"ZFS is installed, but there are no pools yet."}},
 		{"no zfs is a note", Input{PoolsErr: noZFS, Filesystems: []mounts.Filesystem{root}}, true, []string{}, []string{noZFSNote}},
 		{"pools read error", Input{PoolsErr: errors.New("boom")}, false, []string{"The ZFS pools could not be read: boom"}, []string{}},
@@ -48,6 +69,7 @@ func TestBuild(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			c.in.Now = now
 			o := Build(c.in)
 			if o.Safe != c.safe || !reflect.DeepEqual(o.Attention, c.attention) || !reflect.DeepEqual(o.Notes, c.notes) {
 				t.Fatalf("got safe=%v attention=%q notes=%q\nwant safe=%v attention=%q notes=%q",

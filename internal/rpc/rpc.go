@@ -52,7 +52,10 @@ const (
 	CodeBadRequest    = "bad_request"
 	CodeUnknownAction = "unknown_action"
 	CodeUnavailable   = "unavailable"
-	CodeInternal      = "internal"
+	// CodeFailed: the system refused the action (zpool or zfs said no);
+	// Message is its own explanation.
+	CodeFailed   = "failed"
+	CodeInternal = "internal"
 )
 
 // BadRequest is what a handler returns for arguments it will not accept.

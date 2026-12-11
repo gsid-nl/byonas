@@ -15,25 +15,40 @@ import (
 	"github.com/gsid-nl/byonas/internal/rpc"
 )
 
-// Pool is one line of `zpool list`.
+// Pool is one line of `zpool list`, with its `zpool status`.
 type Pool struct {
 	Name   string `json:"name"`
 	Size   uint64 `json:"size"`
 	Alloc  uint64 `json:"alloc"`
 	Free   uint64 `json:"free"`
 	Health string `json:"health"`
+	Status
 }
 
 // poolColumns is the -o list for ListPools, in the order parsePoolList reads.
 var poolColumns = []string{"name", "size", "alloc", "free", "health"}
 
-// ListPools returns every imported pool.
+// ListPools returns every imported pool with its layout, errors and last
+// scrub.
 func ListPools(ctx context.Context) ([]Pool, error) {
 	out, err := run(ctx, "zpool", "list", "-Hp", "-o", strings.Join(poolColumns, ","))
 	if err != nil {
 		return nil, err
 	}
-	return parsePoolList(out)
+	pools, err := parsePoolList(out)
+	if err != nil || len(pools) == 0 {
+		return pools, err
+	}
+	st, err := statuses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range pools {
+		if s, ok := st[pools[i].Name]; ok {
+			pools[i].Status = s
+		}
+	}
+	return pools, nil
 }
 
 func parsePoolList(out []byte) ([]Pool, error) {
@@ -70,6 +85,12 @@ func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, rpc.Unavailable("%s is not installed", name)
+		}
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && stderr.Len() > 0 {
+			// zpool and zfs explain a refusal well ("no active scrub",
+			// "dataset is busy"): pass that on as it is.
+			return nil, &rpc.Error{Code: rpc.CodeFailed, Message: strings.TrimSpace(stderr.String())}
 		}
 		return nil, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}

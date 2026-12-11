@@ -19,6 +19,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
@@ -62,6 +63,19 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 			return login.Result{Reason: login.ReasonNotAdmin}, nil
 		}
 		return login.Result{Reason: login.ReasonDenied}, nil
+	})
+	srv.Handle("pools.scrub", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a storage.ScrubArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		switch {
+		case a.Pool != "tank":
+			return nil, rpc.BadRequest("no pool named %s", a.Pool)
+		case a.Stop:
+			return nil, &rpc.Error{Code: rpc.CodeFailed, Message: "cannot cancel scrubbing tank: there is no active scrub"}
+		}
+		return struct{}{}, nil
 	})
 	srv.Handle("auth.account", func(_ context.Context, raw json.RawMessage) (any, error) {
 		var a login.AccountArgs
