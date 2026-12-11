@@ -193,15 +193,14 @@ onBeforeUnmount(() => {
     <dl class="facts">
       <div class="fact">
         <dt>Host</dt>
-        <dd>{{ overview.system.hostname }}</dd>
+        <dd>{{ overview.system.fqdn || overview.system.hostname }}</dd>
       </div>
-      <div v-if="overview.system.debian" class="fact">
+      <div v-if="overview.system.debian || overview.system.kernel" class="fact">
         <dt>System</dt>
-        <dd>Debian {{ overview.system.debian }}</dd>
-      </div>
-      <div v-if="overview.system.kernel" class="fact">
-        <dt>Kernel</dt>
-        <dd>{{ overview.system.kernel }}</dd>
+        <dd>
+          <template v-if="overview.system.debian">Debian {{ overview.system.debian }}</template>
+          <span v-if="overview.system.kernel" class="muted small"><template v-if="overview.system.debian"> · </template>kernel {{ overview.system.kernel }}</span>
+        </dd>
       </div>
       <div v-if="boardName" class="fact">
         <dt>Board</dt>
@@ -213,10 +212,6 @@ onBeforeUnmount(() => {
       <div v-if="board?.asset_tag" class="fact">
         <dt>Asset tag</dt>
         <dd>{{ board.asset_tag }}</dd>
-      </div>
-      <div v-if="board?.machine_id" class="fact">
-        <dt>Machine ID</dt>
-        <dd class="mono small">{{ board.machine_id }}</dd>
       </div>
       <div v-if="overview.apps" class="fact">
         <dt>Apps</dt>

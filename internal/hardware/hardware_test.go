@@ -256,7 +256,6 @@ func TestBoard(t *testing.T) {
 		"sys_vendor": "Gigabyte Technology Co., Ltd.", "bios_version": "F1", "bios_date": "10/25/2022", "chassis_asset_tag": "Default string"} {
 		write("sys/class/dmi/id/"+k, v)
 	}
-	write("etc/machine-id", "0123456789abcdef0123456789abcdef")
 	mod := func(i, slot string) string {
 		p := "E:MEMORY_DEVICE_" + i + "_"
 		return p + "SIZE=17179869184\n" + p + "FORM_FACTOR=DIMM\n" + p + "LOCATOR=" + slot + "\n" + p + "TYPE=DDR4\n" + p + "SPEED_MTS=2133\n" +
@@ -267,7 +266,7 @@ func TestBoard(t *testing.T) {
 	b := (&Reader{Root: root}).board()
 	want := Module{Slot: "Controller1-ChannelA-DIMM0", Size: 16 << 30, Type: "DDR4", Form: "DIMM", Speed: 2133, MaxSpeed: 2133, Manufacturer: "Corsair", Part: "CMK32GX4M2E3200C16", Rank: 1}
 	if b.Vendor != "Gigabyte Technology Co., Ltd." || b.Name != "B760M GAMING DDR4" || b.Product != "" || b.BIOS != "F1 (2022-10-25)" || b.AssetTag != "" ||
-		b.MachineID != "0123456789abcdef0123456789abcdef" || b.Slots != 2 || b.MaxMemory != 64<<30 || len(b.Modules) != 2 || b.Modules[1] != want {
+		b.Slots != 2 || b.MaxMemory != 64<<30 || len(b.Modules) != 2 || b.Modules[1] != want {
 		t.Errorf("board %+v", b)
 	}
 	// No DMI at all (a VM without it, an ARM board): nothing, no error.

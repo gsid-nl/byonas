@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
@@ -129,6 +130,11 @@ func Build(in Input) Overview {
 	o.addArrays(in.Arrays, in.ArraysErr)
 	o.addFilesystems(in.Filesystems, in.FilesystemsErr)
 	if in.Cert != nil {
+		// No domain in /etc/hosts: the name of the HTTPS certificate is
+		// the full name, when it is this host's.
+		if h := strings.ToLower(in.System.Hostname); o.System.FQDN == "" && h != "" && strings.HasPrefix(strings.ToLower(in.Cert.Host), h+".") {
+			o.System.FQDN = in.Cert.Host
+		}
 		attention, notes := certNotes(now, in.Cert)
 		o.Attention = append(o.Attention, attention...)
 		o.Notes = append(o.Notes, notes...)

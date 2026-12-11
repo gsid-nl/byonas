@@ -11,12 +11,11 @@ import (
 // Read without dmidecode: /sys/class/dmi/id, and the MEMORY_* properties
 // udev takes from the table. The serial numbers are left out.
 type Board struct {
-	Vendor    string `json:"vendor,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Product   string `json:"product,omitempty"` // the system's name, when it is not the board's (a brand PC)
-	BIOS      string `json:"bios,omitempty"`    // version, and date as YYYY-MM-DD
-	AssetTag  string `json:"asset_tag,omitempty"`
-	MachineID string `json:"machine_id,omitempty"`
+	Vendor   string `json:"vendor,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Product  string `json:"product,omitempty"` // the system's name, when it is not the board's (a brand PC)
+	BIOS     string `json:"bios,omitempty"`    // version, and date as YYYY-MM-DD
+	AssetTag string `json:"asset_tag,omitempty"`
 	// Slots is how many memory slots the board has, MaxMemory how much
 	// memory it takes, in bytes.
 	Slots     int      `json:"slots,omitempty"`
@@ -83,9 +82,6 @@ func (r *Reader) readBoard() *Board {
 	b.AssetTag = r.dmi("chassis_asset_tag")
 	if b.AssetTag == "" {
 		b.AssetTag = r.dmi("board_asset_tag")
-	}
-	if id := r.read("etc/machine-id"); len(id) == 32 {
-		b.MachineID = id
 	}
 
 	// udev's record of the DMI table: E:MEMORY_DEVICE_0_SIZE=17179869184.

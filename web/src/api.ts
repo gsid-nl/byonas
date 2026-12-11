@@ -4,6 +4,8 @@
 
 export interface SystemInfo {
   hostname: string
+  // fqdn: the full name, when the machine has one
+  fqdn?: string
   kernel: string
   debian: string
   uptime_seconds: number
@@ -109,7 +111,6 @@ export interface Board {
   product?: string // the system's name, when it is not the board's
   bios?: string
   asset_tag?: string
-  machine_id?: string
   slots?: number
   max_memory?: number // bytes
   modules: MemoryModule[]
