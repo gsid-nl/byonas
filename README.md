@@ -39,8 +39,9 @@ on the [GSID blog](https://gsid.nl/en/blog).
   unused partition table is erased) and `ashift=12`. A pool grows in
   the ways its layout allows: another mirror pair, a disk attached to a mirror or a single
   disk, RAID-Z expansion (OpenZFS 2.3) or another RAID-Z group, and cache, log or spare devices.
-  Every choice in these forms, and in the dataset forms, shows what the chosen option is good
-  and bad at.
+  Every part of these forms, and of the dataset, app, share and mail forms, explains itself in
+  one panel beside the form while you are in it (on a narrow screen: under it, after its ?); for
+  a choice, that is what the chosen option is good and bad at, and what the others are.
 - **Apps** are Docker Compose stacks, one folder per app in `/opt/stacks` with its compose
   file, the layout Dockge uses: a machine that ran Dockge needs no migration, and byonas adds
   no files of its own. What runs is read from the Docker socket; start, stop, restart, update

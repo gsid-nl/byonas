@@ -1493,3 +1493,137 @@ td.empty {
 .senders__body p {
   margin: 0;
 }
+
+/* A form with its explanation beside it: the fields left, one panel right
+   that shows the help of the part you are in. */
+.helpform {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 21rem);
+  gap: 1.75rem;
+  align-items: start;
+}
+
+.helpform--narrow {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.helpform--narrow > .helpform__aside {
+  display: none;
+}
+
+.helpform__aside {
+  position: sticky;
+  top: 1rem;
+  min-height: 7rem;
+  padding: 1rem 1.1rem;
+  font-size: 0.92rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.help {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.helpform__aside .help,
+.help--inline {
+  animation: help-in 160ms ease-out;
+}
+
+.help p {
+  margin: 0;
+}
+
+.help__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.help--inline {
+  padding: 0.75rem 0.9rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* Beside the form the panel is the box: what it shows needs none. */
+.helpform__aside .choice-detail,
+.help--inline .choice-detail {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.help__others {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+
+.helpsec {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.helpsec__q {
+  position: absolute;
+  top: -0.1rem;
+  right: 0;
+  z-index: 1;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.helpsec__q:where(:hover:not(:disabled)),
+.helpsec__q[aria-expanded='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* The part the panel explains. */
+.helpsec--active::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -0.85rem;
+  width: 3px;
+  content: '';
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+@keyframes help-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .helpform__aside .help,
+  .help--inline {
+    animation: none;
+  }
+}

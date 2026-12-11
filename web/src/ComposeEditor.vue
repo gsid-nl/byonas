@@ -4,6 +4,8 @@ import { newService, read, write, type Compose, type Service } from './compose'
 import { RESTART, TAG, tagKind } from './choices'
 import ChoiceDetail from './ChoiceDetail.vue'
 import ChoicePicker from './ChoicePicker.vue'
+import HelpForm from './HelpForm.vue'
+import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
 
 // A compose file, edited part by part in a form or as text: the user picks,
@@ -103,42 +105,51 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
       The form cannot read this file: {{ readError }}. Fix it in the text below; the form reads it again when you switch back.
     </p>
 
-    <div v-if="mode === 'form' && compose" class="form-stack">
+    <HelpForm v-if="mode === 'form' && compose">
+      <template #intro>
+        <p>An app is one or more services; each service is one container. The compose file follows what you fill in, and what the form does not show stays in it as it is.</p>
+        <p class="muted">Add a service for an app that needs more than one container, such as a database next to it.</p>
+      </template>
       <p v-if="compose.other.length" class="muted small">
         Also in the file: {{ compose.other.join(', ') }}. The form leaves those as they are; the text shows them.
       </p>
 
       <section v-for="(s, i) in compose.services" :key="i" class="svc">
-        <header class="svc__head">
-          <label class="field">
-            Service
-            <input v-model.trim="s.name" class="mono" spellcheck="false" aria-label="Service name" />
-          </label>
-          <span v-if="nameProblem(s)" class="small bad-text">{{ nameProblem(s) }}</span>
-          <button v-if="compose.services.length > 1" type="button" class="ghost compact" @click="compose.services.splice(i, 1)">
-            Remove service
-          </button>
-        </header>
+        <HelpSection title="Service">
+          <header class="svc__head">
+            <label class="field">
+              Service
+              <input v-model.trim="s.name" class="mono" spellcheck="false" aria-label="Service name" />
+            </label>
+            <span v-if="nameProblem(s)" class="small bad-text">{{ nameProblem(s) }}</span>
+            <button v-if="compose.services.length > 1" type="button" class="ghost compact" @click="compose.services.splice(i, 1)">
+              Remove service
+            </button>
+          </header>
+          <template #help>
+            <p>The service's name is how the other services of this app reach it: a database service named db is at db:3306 for the app next to it.</p>
+            <p class="muted">Letters, digits and _ . -.</p>
+          </template>
+        </HelpSection>
         <p v-if="s.other.length" class="muted small">Also set for {{ s.name }}: {{ s.other.join(', ') }} (in the text).</p>
 
-        <div class="picker">
+        <HelpSection title="Image">
           <label class="field">
             Image
             <input v-model.trim="s.image" class="mono" spellcheck="false" :disabled="!!s.build" placeholder="for example: lscr.io/linuxserver/jellyfin:latest" />
           </label>
           <p v-if="s.build" class="muted small">Built from {{ s.build }}: change that in the text.</p>
-          <p v-else-if="!s.image" class="small muted">The app to run, as its documentation names it: name:version from Docker Hub or another registry.</p>
-          <ChoiceDetail v-else :choice="tagChoice(s.image)" summary />
-        </div>
+          <template #help>
+            <p>The app to run, as its documentation names it: name:version from Docker Hub or another registry.</p>
+            <ChoiceDetail v-if="s.image && !s.build" :choice="tagChoice(s.image)" summary />
+          </template>
+        </HelpSection>
 
         <ChoicePicker v-model="s.restart" :topic="RESTART" label="Restart" :name="`restart-${uid}-${i}`" />
 
+        <HelpSection title="Ports">
         <fieldset class="picker">
           <legend>Ports</legend>
-          <p class="muted small">
-            A port on the NAS, and the port the app listens on inside (its documentation says which). The app is then at
-            http://this-nas:port.
-          </p>
           <div v-for="(p, j) in s.ports" :key="j" class="rowedit">
             <input v-model.trim="p.host" class="rowedit__port" inputmode="numeric" placeholder="on the NAS" aria-label="Port on the NAS" />
             <span class="muted" aria-hidden="true">→</span>
@@ -150,13 +161,15 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
           <p v-if="s.keptPorts.length" class="muted small">{{ s.keptPorts.length }} more in long form, kept as they are (see the text).</p>
           <button type="button" class="compact" @click="s.ports.push({ host: '', container: '', udp: false })"><Icon name="plus" />Add port</button>
         </fieldset>
+          <template #help>
+            <p>A port on the NAS, and the port the app listens on inside: its documentation says which. The app is then at http://this-nas:port.</p>
+            <p class="muted">Each port on the NAS can be used by one app only. 127.0.0.1:8080 publishes it on the NAS itself only, for a proxy in front.</p>
+          </template>
+        </HelpSection>
 
+        <HelpSection title="Folders">
         <fieldset class="picker">
           <legend>Folders</legend>
-          <p class="muted small">
-            A folder on the NAS, and where the app sees it. ./name is a folder next to the compose file. What an app writes
-            anywhere else is lost when its container is recreated, as Update does.
-          </p>
           <div v-for="(v, j) in s.volumes" :key="j" class="rowedit">
             <input v-model.trim="v.host" class="rowedit__path mono" :list="`folders-${uid}`" placeholder="on the NAS" aria-label="Folder on the NAS" />
             <span class="muted" aria-hidden="true">→</span>
@@ -168,10 +181,15 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
           <p v-if="s.keptVolumes.length" class="muted small">{{ s.keptVolumes.length }} more with special options, kept as they are (see the text).</p>
           <button type="button" class="compact" @click="s.volumes.push({ host: '', container: '', ro: false })"><Icon name="plus" />Add folder</button>
         </fieldset>
+          <template #help>
+            <p>A folder on the NAS, and where the app sees it. ./name is a folder next to the compose file; the suggestions are your datasets.</p>
+            <p class="muted">What an app writes anywhere else is lost when its container is recreated, as Update does. Read-only keeps the app from changing what it only needs to read, such as your media.</p>
+          </template>
+        </HelpSection>
 
+        <HelpSection title="Environment">
         <fieldset class="picker">
           <legend>Environment</legend>
-          <p class="muted small">Settings the app reads when it starts; its documentation lists them.</p>
           <div v-for="(e, j) in s.env" :key="j" class="rowedit">
             <input v-model.trim="e.key" class="rowedit__key mono" placeholder="NAME" aria-label="Variable" spellcheck="false" />
             <span class="muted" aria-hidden="true">=</span>
@@ -185,16 +203,20 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
             </button>
           </div>
         </fieldset>
+          <template #help>
+            <p>Settings the app reads when it starts; its documentation lists them.</p>
+            <p class="muted">Many images take TZ for the time zone, and PUID and PGID for the user that owns the files they write.</p>
+          </template>
+        </HelpSection>
       </section>
 
       <div>
         <button type="button" class="compact" @click="addService"><Icon name="plus" />Add service</button>
-        <span class="muted small"> for an app that needs more than one container, such as a database next to it.</span>
       </div>
       <datalist :id="`folders-${uid}`">
         <option v-for="f in suggestions" :key="f" :value="f" />
       </datalist>
-    </div>
+    </HelpForm>
 
     <textarea v-else v-model="text" class="code" spellcheck="false" aria-label="Compose file" />
   </div>

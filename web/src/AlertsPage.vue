@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { getAlerts, getOverview, setMail, setScrubMail, testMail, Unauthorized, type AlertsStatus, type MailSettings, type Overview } from './api'
 import { MAIL_SECURITY, SCRUB_MAIL } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
+import HelpForm from './HelpForm.vue'
+import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
 
 // Alerts: what is wrong now, where the mail about it goes, and who sends
@@ -161,63 +163,78 @@ onMounted(load)
         there.
       </p>
       <template v-else-if="form">
-        <form class="form-stack" @submit.prevent="save">
-          <div class="form-row">
-            <label class="field field--grow">
-              Mail server
-              <input v-model.trim="form.host" required spellcheck="false" placeholder="for example: smtp.gmail.com" />
-            </label>
-            <label class="field">
-              Port
-              <input v-model.number="form.port" type="number" min="1" max="65535" class="rowedit__port" />
-            </label>
-          </div>
-          <ChoicePicker :model-value="form.security" :topic="MAIL_SECURITY" label="Security" name="mail-security" @update:model-value="setSecurity" />
-          <div class="form-row">
-            <label class="field field--grow">
-              Login
-              <input v-model.trim="form.user" autocomplete="off" spellcheck="false" placeholder="often your mail address; empty for none" />
-            </label>
-            <label v-if="form.user" class="field field--grow">
-              Password
-              <input
-                v-model="form.password"
-                type="password"
-                autocomplete="new-password"
-                :placeholder="status.mail.password_set && status.mail.user ? 'unchanged' : ''"
-                :required="!status.mail.password_set || !status.mail.user"
-              />
-            </label>
-          </div>
-          <p class="muted small">
-            Gmail and Microsoft 365 want an app password here, not the one you log in with: make one in the security
-            settings of the account.
-          </p>
-          <div class="form-row">
-            <label class="field field--grow">
-              Sender
-              <input v-model.trim="form.from" type="email" required placeholder="for example: nas@example.com" />
-            </label>
-            <label class="field field--grow">
-              Send alerts to
-              <input v-model.trim="form.to" required placeholder="you@example.com, more separated by commas" />
-            </label>
-          </div>
-          <p class="muted small">
-            Many servers only accept a sender that belongs to the login. The settings go into {{ status.mail.file }}, which
-            only root can read as it holds the password; mail for root and any other user here goes to these addresses
-            ({{ status.mail.aliases }}).
-          </p>
-          <pre v-if="formError" class="error console">{{ formError }}</pre>
-          <p v-if="saved" class="callout callout--ok">{{ saved }}</p>
-          <p v-if="testResult" :class="['callout', testResult.ok ? 'callout--ok' : 'callout--warn']">
-            <template v-if="testResult.ok">{{ testResult.text }}</template>
-            <template v-else>The test mail failed. msmtp said: <span class="mono">{{ testResult.text }}</span></template>
-          </p>
-          <div class="form-row">
-            <button type="submit" class="primary" :disabled="!!busy">{{ busy === 'save' ? 'Saving…' : 'Save' }}</button>
-            <button type="button" :disabled="!!busy || !configured" @click="test">{{ busy === 'test' ? 'Sending…' : 'Send test mail' }}</button>
-          </div>
+        <form @submit.prevent="save">
+          <HelpForm>
+            <template #intro>
+              <p>ZFS, smartd and mdadm mail root. These settings send that mail through your mail server to your addresses.</p>
+              <p class="muted">They go into {{ status.mail.file }}, which only root can read as it holds the password; {{ status.mail.aliases }} sends mail for root, and any other user here, to your addresses.</p>
+            </template>
+            <HelpSection title="Mail server">
+              <div class="form-row">
+                <label class="field field--grow">
+                  Mail server
+                  <input v-model.trim="form.host" required spellcheck="false" placeholder="for example: smtp.gmail.com" />
+                </label>
+                <label class="field">
+                  Port
+                  <input v-model.number="form.port" type="number" min="1" max="65535" class="rowedit__port" />
+                </label>
+              </div>
+              <template #help>
+                <p>The server your mail program sends with (SMTP), as your provider names it: smtp.gmail.com for Gmail, smtp.office365.com for Microsoft 365.</p>
+                <p class="muted">The port follows the security you pick; change it only when your provider names another.</p>
+              </template>
+            </HelpSection>
+            <ChoicePicker :model-value="form.security" :topic="MAIL_SECURITY" label="Security" name="mail-security" @update:model-value="setSecurity" />
+            <HelpSection title="Login">
+              <div class="form-row">
+                <label class="field field--grow">
+                  Login
+                  <input v-model.trim="form.user" autocomplete="off" spellcheck="false" placeholder="empty for none" />
+                </label>
+                <label v-if="form.user" class="field field--grow">
+                  Password
+                  <input
+                    v-model="form.password"
+                    type="password"
+                    autocomplete="new-password"
+                    :placeholder="status.mail.password_set && status.mail.user ? 'unchanged' : ''"
+                    :required="!status.mail.password_set || !status.mail.user"
+                  />
+                </label>
+              </div>
+              <template #help>
+                <p>Usually your mail address and its password. Gmail and Microsoft 365 want an app password, not the one you log in with: make one in the security settings of the account.</p>
+                <p class="muted">The password is never shown again; leave it empty to keep it. No login is only for a relay in your own network.</p>
+              </template>
+            </HelpSection>
+            <HelpSection title="Addresses">
+              <div class="form-row">
+                <label class="field field--grow">
+                  Sender
+                  <input v-model.trim="form.from" type="email" required placeholder="for example: nas@example.com" />
+                </label>
+                <label class="field field--grow">
+                  Send alerts to
+                  <input v-model.trim="form.to" required placeholder="you@example.com, more separated by commas" />
+                </label>
+              </div>
+              <template #help>
+                <p>The sender the mails come from, and who gets them. Several addresses are separated by commas.</p>
+                <p class="muted">Many servers only accept a sender that belongs to the login.</p>
+              </template>
+            </HelpSection>
+            <pre v-if="formError" class="error console">{{ formError }}</pre>
+            <p v-if="saved" class="callout callout--ok">{{ saved }}</p>
+            <p v-if="testResult" :class="['callout', testResult.ok ? 'callout--ok' : 'callout--warn']">
+              <template v-if="testResult.ok">{{ testResult.text }}</template>
+              <template v-else>The test mail failed. msmtp said: <span class="mono">{{ testResult.text }}</span></template>
+            </p>
+            <div class="form-row">
+              <button type="submit" class="primary" :disabled="!!busy">{{ busy === 'save' ? 'Saving…' : 'Save' }}</button>
+              <button type="button" :disabled="!!busy || !configured" @click="test">{{ busy === 'test' ? 'Sending…' : 'Send test mail' }}</button>
+            </div>
+          </HelpForm>
         </form>
       </template>
       <p v-if="canMail && !status.mail.mail_command" class="callout callout--warn">

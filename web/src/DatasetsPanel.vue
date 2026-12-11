@@ -17,6 +17,8 @@ import { ago, bytes, parseSchedule, schedule, SNAPSHOT_KINDS, type SnapshotKind 
 import Icon from './Icon.vue'
 import ChoicePicker from './ChoicePicker.vue'
 import ChoiceDetail from './ChoiceDetail.vue'
+import HelpForm from './HelpForm.vue'
+import HelpSection from './HelpSection.vue'
 import { ATIME, COMPRESSION, QUOTA, SNAPSHOTS } from './choices'
 
 // Datasets are where data lives: one per kind of data (media, photos,
@@ -224,39 +226,54 @@ defineExpose({ load })
       </div>
     </header>
 
-    <form v-if="creating" class="card__body card__inset form-stack" @submit.prevent="create">
-      <div class="form-row">
-        <label class="field">
-          In
-          <select v-model="newParent">
-            <option v-for="f in filesystems" :key="f.name" :value="f.name">{{ f.name }}</option>
-          </select>
-        </label>
-        <label class="field field--grow">
-          Name
-          <input v-model="newName" required pattern="[A-Za-z0-9_.:\-]+" placeholder="for example: photos" />
-        </label>
-      </div>
-      <ChoicePicker v-model="newCompression" :topic="COMPRESSION" label="Compression" name="new-compression" :inherit="inherit(newParentDs, 'compression')" />
-      <ChoicePicker v-model="newAtime" :topic="ATIME" label="Access times" name="new-atime" :inherit="inherit(newParentDs, 'atime')" />
-      <div class="picker">
-        <label class="field">
-          Quota (GiB)
-          <input v-model="newQuota" type="number" min="0" step="any" placeholder="none" />
-        </label>
-        <ChoiceDetail :choice="quotaChoice(newQuota)" summary />
-      </div>
-      <ChoicePicker
-        v-model="newSchedule"
-        :topic="SNAPSHOTS"
-        label="Automatic snapshots"
-        name="new-snapshots"
-        :only="['standard', 'off']"
-        :inherit="inherit(newParentDs, 'schedule')"
-      />
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy">Create dataset</button>
-      </div>
+    <form v-if="creating" class="card__body card__inset" @submit.prevent="create">
+      <HelpForm>
+        <template #intro>
+          <p>A dataset is a folder in the pool with settings, a quota and snapshots of its own, sharing the pool's free space.</p>
+          <p class="muted">What you leave on "As the parent" follows the dataset it is in, also when that one changes later.</p>
+        </template>
+        <HelpSection title="Name">
+          <div class="form-row">
+            <label class="field">
+              In
+              <select v-model="newParent">
+                <option v-for="f in filesystems" :key="f.name" :value="f.name">{{ f.name }}</option>
+              </select>
+            </label>
+            <label class="field field--grow">
+              Name
+              <input v-model="newName" required pattern="[A-Za-z0-9_.:\-]+" placeholder="for example: photos" />
+            </label>
+          </div>
+          <template #help>
+            <p>The new dataset goes inside the one under In, and is mounted in a folder of that name inside its folder.</p>
+            <p class="muted">One dataset per kind of data (photos, backups, media) lets each have the compression, quota and snapshots that suit it.</p>
+          </template>
+        </HelpSection>
+        <ChoicePicker v-model="newCompression" :topic="COMPRESSION" label="Compression" name="new-compression" :inherit="inherit(newParentDs, 'compression')" />
+        <ChoicePicker v-model="newAtime" :topic="ATIME" label="Access times" name="new-atime" :inherit="inherit(newParentDs, 'atime')" />
+        <HelpSection title="Quota">
+          <label class="field">
+            Quota (GiB)
+            <input v-model="newQuota" type="number" min="0" step="any" placeholder="none" />
+          </label>
+          <template #help>
+            <p class="small">{{ QUOTA.intro }}</p>
+            <ChoiceDetail :choice="quotaChoice(newQuota)" summary />
+          </template>
+        </HelpSection>
+        <ChoicePicker
+          v-model="newSchedule"
+          :topic="SNAPSHOTS"
+          label="Automatic snapshots"
+          name="new-snapshots"
+          :only="['standard', 'off']"
+          :inherit="inherit(newParentDs, 'schedule')"
+        />
+        <div class="form-row">
+          <button type="submit" class="primary" :disabled="busy">Create dataset</button>
+        </div>
+      </HelpForm>
     </form>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -303,19 +320,27 @@ defineExpose({ load })
             </tr>
             <tr v-if="open === d.name && current" class="detail">
               <td colspan="7">
+                <HelpForm>
+                <template #intro>
+                  <p>Settings of {{ current.name }}. Datasets inside it follow them unless they set their own.</p>
+                  <p class="muted">A new compression applies to what is written from now on; data already there keeps the one it was written with.</p>
+                </template>
                 <div class="detail__grid">
                   <section>
                     <h3 class="eyebrow">Settings</h3>
                     <form class="form-stack" @submit.prevent="save(current)">
                       <ChoicePicker v-model="editCompression" :topic="COMPRESSION" label="Compression" name="compression" :inherit="inherit(parentOf(current), 'compression')" />
                       <ChoicePicker v-model="editAtime" :topic="ATIME" label="Access times" name="atime" :inherit="inherit(parentOf(current), 'atime')" />
-                      <div class="picker">
+                      <HelpSection title="Quota">
                         <label class="field">
                           Quota (GiB)
                           <input v-model="editQuota" type="number" min="0" step="any" placeholder="none" />
                         </label>
-                        <ChoiceDetail :choice="quotaChoice(editQuota)" summary />
-                      </div>
+                        <template #help>
+                          <p class="small">{{ QUOTA.intro }}</p>
+                          <ChoiceDetail :choice="quotaChoice(editQuota)" summary />
+                        </template>
+                      </HelpSection>
                       <div class="form-row">
                         <button type="submit" :disabled="busy">Save settings</button>
                       </div>
@@ -325,17 +350,20 @@ defineExpose({ load })
                   <section>
                     <h3 class="eyebrow">Automatic snapshots</h3>
                     <form class="form-stack" @submit.prevent="saveSchedule(current)">
-                      <ChoicePicker v-model="editSchedule" :topic="SNAPSHOTS" label="Schedule" name="schedule" :inherit="inherit(parentOf(current), 'schedule')" />
+                      <ChoicePicker v-model="editSchedule" :topic="SNAPSHOTS" label="Schedule" name="schedule" :inherit="inherit(parentOf(current), 'schedule')">
+                        <template #help>
+                          <p class="small muted">
+                            Taken every hour, for this dataset and the ones inside it<template v-if="inheritedSchedule(current) !== 'off'"> (now: {{ inheritedSchedule(current) }})</template>. Past the number to keep, the oldest automatic snapshot goes; snapshots
+                            taken by hand are never removed.
+                          </p>
+                        </template>
+                      </ChoicePicker>
                       <div v-if="editSchedule === 'custom'" class="form-row">
                         <label v-for="k in SNAPSHOT_KINDS" :key="k" class="field keep">
                           Keep {{ k }}
                           <input v-model.number="keep[k]" type="number" min="0" max="1000" step="1" />
                         </label>
                       </div>
-                      <p class="muted small">
-                        Taken every hour, for this dataset and the ones inside it<template v-if="inheritedSchedule(current) !== 'off'"> (now: {{ inheritedSchedule(current) }})</template>. Past the number to keep, the oldest automatic snapshot goes; snapshots
-                        taken by hand are never removed.
-                      </p>
                       <div class="form-row">
                         <button type="submit" :disabled="busy">Save schedule</button>
                       </div>
@@ -359,6 +387,7 @@ defineExpose({ load })
                       </table>
                     </div>
                     <p v-else class="muted">No snapshots yet.</p>
+                    <HelpSection title="Snapshots">
                     <form class="form-row" @submit.prevent="snap(current)">
                       <label class="field field--grow">
                         New snapshot
@@ -369,6 +398,11 @@ defineExpose({ load })
                       </label>
                       <button type="submit" :disabled="busy">Take snapshot</button>
                     </form>
+                      <template #help>
+                        <p>A snapshot keeps the dataset as it is at that moment. It takes no space at first; it grows as files it holds are changed or deleted ("own" is what destroying it frees).</p>
+                        <p class="muted">Snapshots taken by hand stay until you destroy them; only automatic ones (byonas-...) are removed by the schedule.</p>
+                      </template>
+                    </HelpSection>
                   </section>
 
                   <section v-if="current.name.includes('/')" class="danger-zone">
@@ -386,6 +420,7 @@ defineExpose({ load })
                     </form>
                   </section>
                 </div>
+                </HelpForm>
               </td>
             </tr>
           </template>

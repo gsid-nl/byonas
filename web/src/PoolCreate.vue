@@ -4,6 +4,8 @@ import { createPool, Unauthorized, type Disk } from './api'
 import { ATIME, COMPRESSION, LAYOUTS, SNAPSHOTS } from './choices'
 import { bytes } from './format'
 import ChoicePicker from './ChoicePicker.vue'
+import HelpForm from './HelpForm.vue'
+import HelpSection from './HelpSection.vue'
 import DiskPicker from './DiskPicker.vue'
 
 // A new pool on free disks: which disks, how they are joined, and the
@@ -90,29 +92,41 @@ async function create() {
         <button type="button" class="ghost compact" @click="emit('cancel')">Cancel</button>
       </div>
     </header>
-    <form class="card__body form-stack" @submit.prevent="create">
-      <label class="field">
-        Name
-        <input v-model="name" required pattern="[A-Za-z][A-Za-z0-9_.:\-]*" maxlength="64" placeholder="for example: tank" spellcheck="false" />
-        <span v-if="name.trim()" class="muted small">Mounted on /{{ name.trim() }}</span>
-      </label>
+    <form class="card__body" @submit.prevent="create">
+      <HelpForm>
+        <template #intro>
+          <p>A pool joins disks into one storage space; how they are joined decides how many may fail, and how much space you get.</p>
+          <p class="muted">Compression, access times and snapshots are what every dataset in the pool starts with; each can be changed later, per dataset.</p>
+        </template>
 
-      <DiskPicker v-model="chosen" :disks="free" />
+        <HelpSection title="Name">
+          <label class="field">
+            Name
+            <input v-model="name" required pattern="[A-Za-z][A-Za-z0-9_.:\-]*" maxlength="64" placeholder="for example: tank" spellcheck="false" />
+            <span v-if="name.trim()" class="muted small">Mounted on /{{ name.trim() }}</span>
+          </label>
+          <template #help>
+            <p>The pool is mounted on /name, and its datasets in folders under it.</p>
+            <p class="muted">Letters, digits and _ . : -, starting with a letter. Renaming later means exporting the pool and importing it under the new name, with everything that uses its folders stopped.</p>
+          </template>
+        </HelpSection>
 
-      <ChoicePicker v-model="layout" :topic="LAYOUTS" label="Layout" name="layout" cards :facts="facts" :disabled="disabled" />
+        <DiskPicker v-model="chosen" :disks="free" />
 
-      <ChoicePicker v-model="compression" :topic="COMPRESSION" label="Compression" name="compression" :only="['lz4', 'zstd', 'off']" />
-      <ChoicePicker v-model="atime" :topic="ATIME" label="Access times" name="atime" />
-      <ChoicePicker v-model="snapshots" :topic="SNAPSHOTS" label="Automatic snapshots" name="snapshots" :only="['standard', 'off']" />
-      <p class="muted small">These are what every dataset in the pool starts with; each can be changed later, per dataset.</p>
+        <ChoicePicker v-model="layout" :topic="LAYOUTS" label="Layout" name="layout" cards :facts="facts" :disabled="disabled" />
 
-      <pre v-if="error" class="error console">{{ error }}</pre>
-      <div class="form-row">
-        <label v-if="n" class="check">
-          <input v-model="sure" type="checkbox" /> Erase everything on {{ chosen.join(', ') }}
-        </label>
-        <button type="submit" class="primary" :disabled="!ready || busy">{{ busy ? 'Creating…' : 'Create pool' }}</button>
-      </div>
+        <ChoicePicker v-model="compression" :topic="COMPRESSION" label="Compression" name="compression" :only="['lz4', 'zstd', 'off']" />
+        <ChoicePicker v-model="atime" :topic="ATIME" label="Access times" name="atime" />
+        <ChoicePicker v-model="snapshots" :topic="SNAPSHOTS" label="Automatic snapshots" name="snapshots" :only="['standard', 'off']" />
+
+        <pre v-if="error" class="error console">{{ error }}</pre>
+        <div class="form-row">
+          <label v-if="n" class="check">
+            <input v-model="sure" type="checkbox" /> Erase everything on {{ chosen.join(', ') }}
+          </label>
+          <button type="submit" class="primary" :disabled="!ready || busy">{{ busy ? 'Creating…' : 'Create pool' }}</button>
+        </div>
+      </HelpForm>
     </form>
   </section>
 </template>

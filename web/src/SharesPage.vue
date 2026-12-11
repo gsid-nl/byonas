@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { deleteShare, getDatasets, getShares, setShare, Unauthorized, type NfsClient, type NfsExport, type SharesStatus } from './api'
 import { NFS_ACCESS, NFS_SQUASH, NFS_WHO, NFS_WRITES, whoKind } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
+import HelpForm from './HelpForm.vue'
+import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
 
 // NFS shares: the exports in /etc/exports. byonas changes only the lines of
@@ -178,58 +180,68 @@ onMounted(load)
         <button type="button" class="ghost compact" @click="editing = null">Cancel</button>
       </div>
     </header>
-    <form class="card__body form-stack" @submit.prevent="save">
-      <label v-if="editing.isNew" class="field">
-        Folder
-        <input v-model.trim="editing.path" class="mono" list="share-folders" required pattern="/.+" placeholder="for example: /tank/media" spellcheck="false" />
-      </label>
-      <p v-if="editing.isNew" class="muted small">
-        A folder on the NAS. A dataset of its own is best: it gets its own snapshots, quota and compression, and a share
-        cannot reach past it into other datasets.
-      </p>
-      <datalist id="share-folders">
-        <option v-for="f in suggestions" :key="f" :value="f" />
-      </datalist>
+    <form class="card__body" @submit.prevent="save">
+      <HelpForm>
+        <template #intro>
+          <p>A share lets other machines mount a folder of the NAS over the network, with NFS. Each client is a machine or network with its own rights.</p>
+          <p>On a Linux client: <code>{{ mountCommand }}</code> (the folder in /mnt must exist).</p>
+          <p class="muted">byonas writes one line in /etc/exports and runs exportfs, which checks it; when it refuses, the old file is put back.</p>
+        </template>
+        <HelpSection v-if="editing.isNew" title="Folder">
+          <label class="field">
+            Folder
+            <input v-model.trim="editing.path" class="mono" list="share-folders" required pattern="/.+" placeholder="for example: /tank/media" spellcheck="false" />
+          </label>
+          <template #help>
+            <p>The folder on the NAS to share; the suggestions are your datasets.</p>
+            <p class="muted">A dataset of its own is best: it gets its own snapshots, quota and compression, and a share cannot reach past it into other datasets.</p>
+          </template>
+        </HelpSection>
+        <datalist id="share-folders">
+          <option v-for="f in suggestions" :key="f" :value="f" />
+        </datalist>
 
-      <section v-for="(r, i) in editing.rows" :key="i" class="svc">
-        <header class="svc__head">
-          <strong>Client {{ i + 1 }}</strong>
-          <button v-if="editing.rows.length > 1" type="button" class="ghost compact" @click="editing.rows.splice(i, 1)">Remove client</button>
-        </header>
-        <ChoicePicker :model-value="r.kind" :topic="NFS_WHO" label="Who" :name="`who-${i}`" @update:model-value="(k: string) => setKind(r, k)" />
-        <div v-if="r.kind !== 'everyone'" class="rowedit">
-          <input
-            v-model.trim="r.client.host"
-            class="rowedit__path mono"
-            spellcheck="false"
-            :aria-label="r.kind === 'network' ? 'Network' : 'Address or host name'"
-            :placeholder="r.kind === 'network' ? '192.168.1.0/24' : '192.168.1.20 or tv.lan'"
-          />
-          <span v-if="hostProblem(r, i)" class="small bad-text">{{ hostProblem(r, i) }}</span>
+        <section v-for="(r, i) in editing.rows" :key="i" class="svc">
+          <header class="svc__head">
+            <strong>Client {{ i + 1 }}</strong>
+            <button v-if="editing.rows.length > 1" type="button" class="ghost compact" @click="editing.rows.splice(i, 1)">Remove client</button>
+          </header>
+          <ChoicePicker :model-value="r.kind" :topic="NFS_WHO" label="Who" :name="`who-${i}`" @update:model-value="(k: string) => setKind(r, k)" />
+          <HelpSection v-if="r.kind !== 'everyone'" :title="r.kind === 'network' ? 'Network' : 'Address'">
+            <div class="rowedit">
+              <input
+                v-model.trim="r.client.host"
+                class="rowedit__path mono"
+                spellcheck="false"
+                :aria-label="r.kind === 'network' ? 'Network' : 'Address or host name'"
+                :placeholder="r.kind === 'network' ? '192.168.1.0/24' : '192.168.1.20 or tv.lan'"
+              />
+              <span v-if="hostProblem(r, i)" class="small bad-text">{{ hostProblem(r, i) }}</span>
+            </div>
+            <template #help>
+              <p v-if="r.kind === 'network'">A network as address/prefix: 192.168.1.0/24 is every address from 192.168.1.0 to 192.168.1.255. A wildcard such as *.lan also works, for names the NAS can look up.</p>
+              <p v-else>One address, or a host name the NAS can look up. Give the machine a fixed address in your router, or a changed address locks it out.</p>
+            </template>
+          </HelpSection>
+          <ChoicePicker v-model="r.client.access" :topic="NFS_ACCESS" label="Access" :name="`access-${i}`" />
+          <ChoicePicker v-model="r.client.squash" :topic="NFS_SQUASH" label="Users" :name="`squash-${i}`" />
+          <p v-if="r.client.squash === 'no_root_squash' && r.kind !== 'host'" class="callout callout--warn">
+            Root stays root for {{ r.kind === 'everyone' ? 'every machine' : 'every machine in this network' }}: anyone with
+            root on one of them owns this share.
+          </p>
+          <ChoicePicker v-model="r.client.writes" :topic="NFS_WRITES" label="Writes" :name="`writes-${i}`" />
+          <p v-if="r.client.other.length" class="muted small">Also kept for this client: {{ r.client.other.join(', ') }}.</p>
+        </section>
+
+        <div>
+          <button type="button" class="compact" @click="addClient"><Icon name="plus" />Add client</button>
         </div>
-        <ChoicePicker v-model="r.client.access" :topic="NFS_ACCESS" label="Access" :name="`access-${i}`" />
-        <ChoicePicker v-model="r.client.squash" :topic="NFS_SQUASH" label="Users" :name="`squash-${i}`" />
-        <p v-if="r.client.squash === 'no_root_squash' && r.kind !== 'host'" class="callout callout--warn">
-          Root stays root for {{ r.kind === 'everyone' ? 'every machine' : 'every machine in this network' }}: anyone with
-          root on one of them owns this share.
-        </p>
-        <ChoicePicker v-model="r.client.writes" :topic="NFS_WRITES" label="Writes" :name="`writes-${i}`" />
-        <p v-if="r.client.other.length" class="muted small">Also kept for this client: {{ r.client.other.join(', ') }}.</p>
-      </section>
 
-      <div>
-        <button type="button" class="compact" @click="addClient"><Icon name="plus" />Add client</button>
-        <span class="muted small"> for a machine or network with other rights, such as one that may write where others only read.</span>
-      </div>
-
-      <p class="muted small">
-        On a Linux client, mount it with <code>{{ mountCommand }}</code> (the folder in /mnt must exist).
-      </p>
-      <pre v-if="formError" class="error console">{{ formError }}</pre>
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy === 'save'">{{ busy === 'save' ? 'Saving…' : editing.isNew ? 'Share' : 'Save' }}</button>
-        <span class="muted small">exportfs checks the new file; when it refuses, the old one is put back.</span>
-      </div>
+        <pre v-if="formError" class="error console">{{ formError }}</pre>
+        <div class="form-row">
+          <button type="submit" class="primary" :disabled="busy === 'save'">{{ busy === 'save' ? 'Saving…' : editing.isNew ? 'Share' : 'Save' }}</button>
+        </div>
+      </HelpForm>
     </form>
   </section>
 
