@@ -208,16 +208,16 @@ onMounted(load)
           </header>
           <ChoicePicker :model-value="r.kind" :topic="NFS_WHO" label="Who" :name="`who-${i}`" @update:model-value="(k: string) => setKind(r, k)" />
           <HelpSection v-if="r.kind !== 'everyone'" :title="r.kind === 'network' ? 'Network' : 'Address'">
-            <div class="rowedit">
+            <label class="field">
+              {{ r.kind === 'network' ? 'Network' : 'Address or host name' }}
               <input
                 v-model.trim="r.client.host"
-                class="rowedit__path mono"
+                class="mono"
                 spellcheck="false"
-                :aria-label="r.kind === 'network' ? 'Network' : 'Address or host name'"
                 :placeholder="r.kind === 'network' ? '192.168.1.0/24' : '192.168.1.20 or tv.lan'"
               />
               <span v-if="hostProblem(r, i)" class="small bad-text">{{ hostProblem(r, i) }}</span>
-            </div>
+            </label>
             <template #help>
               <p v-if="r.kind === 'network'">A network as address/prefix: 192.168.1.0/24 is every address from 192.168.1.0 to 192.168.1.255. A wildcard such as *.lan also works, for names the NAS can look up.</p>
               <p v-else>One address, or a host name the NAS can look up. Give the machine a fixed address in your router, or a changed address locks it out.</p>
