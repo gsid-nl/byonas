@@ -135,3 +135,53 @@ export const deletePasskey = (id: string) => request<void>('DELETE', `/api/passk
 export const getPools = () => request<ZPool[]>('GET', '/api/pools')
 export const scrub = (pool: string, stop = false) =>
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/scrub`, { stop })
+
+export interface Prop {
+  value: string
+  source: string
+  from?: string
+}
+
+export interface Dataset {
+  name: string
+  type: 'filesystem' | 'volume'
+  pool: string
+  used: number
+  available: number
+  referenced: number
+  quota: number
+  mountpoint?: string
+  mounted: boolean
+  compression: Prop
+  atime: Prop
+}
+
+export interface Snapshot {
+  name: string
+  dataset: string
+  snapshot: string
+  used: number
+  referenced: number
+  created: number
+}
+
+// DatasetProps: a property left out stays as it is; '' inherits it again.
+export interface DatasetProps {
+  quota?: string
+  compression?: string
+  atime?: string
+}
+
+const path = (name: string) => name.split('/').map(encodeURIComponent).join('/')
+
+export const getDatasets = () => request<Dataset[]>('GET', '/api/datasets')
+export const createDataset = (name: string, props: DatasetProps) =>
+  request<void>('POST', '/api/datasets', { name, ...props })
+export const setDataset = (name: string, props: DatasetProps) =>
+  request<void>('PATCH', `/api/datasets/${path(name)}`, props)
+export const destroyDataset = (name: string, recursive: boolean) =>
+  request<void>('DELETE', `/api/datasets/${path(name)}`, { recursive })
+export const getSnapshots = () => request<Snapshot[]>('GET', '/api/snapshots')
+export const takeSnapshot = (dataset: string, name: string, recursive: boolean) =>
+  request<void>('POST', '/api/snapshots', { dataset, name, recursive })
+export const destroySnapshot = (name: string) => request<void>('DELETE', `/api/snapshots/${path(name)}`, {})

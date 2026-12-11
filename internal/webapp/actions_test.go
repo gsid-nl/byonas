@@ -27,13 +27,29 @@ func TestScrubEndpoint(t *testing.T) {
 		{"zpool refuses", "/api/pools/tank/scrub", map[string]any{"stop": true}, true, http.StatusConflict, "no active scrub"},
 		{"unknown field", "/api/pools/tank/scrub", map[string]any{"now": true}, true, http.StatusBadRequest, ""},
 	}
+	cases = append(cases, []struct {
+		name   string
+		url    string
+		body   any
+		cookie bool
+		status int
+		msg    string
+	}{
+		{"dataset name from the path", "PATCH /api/datasets/tank/media", map[string]any{"compression": "zstd"}, true, http.StatusNoContent, ""},
+		{"no name smuggled in the body", "PATCH /api/datasets/tank/media", map[string]any{"name": "tank/other", "compression": "zstd"}, true, http.StatusNoContent, ""},
+		{"snapshot name from the path", "DELETE /api/snapshots/tank/media@one", map[string]any{}, true, http.StatusNoContent, ""},
+	}...)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var ck *http.Cookie
 			if c.cookie {
 				ck = cookie
 			}
-			rec := do(t, h, "POST", origin+c.url, c.body, ck)
+			method, url := "POST", c.url
+			if m, u, ok := strings.Cut(c.url, " "); ok {
+				method, url = m, u
+			}
+			rec := do(t, h, method, origin+url, c.body, ck)
 			if rec.Code != c.status || !strings.Contains(rec.Body.String(), c.msg) {
 				t.Fatalf("status %d %s, want %d containing %q", rec.Code, rec.Body, c.status, c.msg)
 			}

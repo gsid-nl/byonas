@@ -1,6 +1,7 @@
 // Package storage holds byonasd's storage actions. Every name an action gets
 // is checked twice: against ZFS's naming rules, and against what exists, so
-// an action can only ever touch a pool or dataset that is really there.
+// an action can only ever touch a pool, dataset or snapshot that is really
+// there. Property values come from short fixed lists.
 package storage
 
 import (
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -17,18 +19,56 @@ import (
 // poolName is what zpool create accepts, without the reserved prefixes.
 var poolName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.:-]{0,254}$`)
 
+// ZFS is what the actions need from the system; replaceable for tests.
+type ZFS interface {
+	ListPools(ctx context.Context) ([]zfs.Pool, error)
+	ListDatasets(ctx context.Context) ([]zfs.Dataset, error)
+	ListSnapshots(ctx context.Context) ([]zfs.Snapshot, error)
+	Scrub(ctx context.Context, pool string, stop bool) error
+	CreateDataset(ctx context.Context, name string, props map[string]string) error
+	SetProps(ctx context.Context, name string, props map[string]string) error
+	Destroy(ctx context.Context, name string, recursive bool) error
+	TakeSnapshot(ctx context.Context, dataset, name string, recursive bool) error
+}
+
+type system struct{}
+
+func (system) ListPools(ctx context.Context) ([]zfs.Pool, error)       { return zfs.ListPools(ctx) }
+func (system) ListDatasets(ctx context.Context) ([]zfs.Dataset, error) { return zfs.ListDatasets(ctx) }
+func (system) ListSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
+	return zfs.ListSnapshots(ctx)
+}
+func (system) Scrub(ctx context.Context, pool string, stop bool) error {
+	return zfs.Scrub(ctx, pool, stop)
+}
+func (system) CreateDataset(ctx context.Context, name string, props map[string]string) error {
+	return zfs.CreateDataset(ctx, name, props)
+}
+func (system) SetProps(ctx context.Context, name string, props map[string]string) error {
+	return zfs.SetProps(ctx, name, props)
+}
+func (system) Destroy(ctx context.Context, name string, recursive bool) error {
+	return zfs.Destroy(ctx, name, recursive)
+}
+func (system) TakeSnapshot(ctx context.Context, dataset, name string, recursive bool) error {
+	return zfs.TakeSnapshot(ctx, dataset, name, recursive)
+}
+
 // Actions are the storage actions, for rpc.Server.Handle.
 type Actions struct {
 	Log *slog.Logger
-	// Pools lists the pools; replaceable for tests.
-	Pools func(context.Context) ([]zfs.Pool, error)
-	// Scrub starts or stops a scrub; replaceable for tests.
-	Scrub func(ctx context.Context, pool string, stop bool) error
+	ZFS ZFS
 }
 
-// New returns Actions backed by the zpool command.
+// New returns Actions backed by the zpool and zfs commands.
 func New(log *slog.Logger) *Actions {
-	return &Actions{Log: log, Pools: zfs.ListPools, Scrub: zfs.Scrub}
+	return &Actions{Log: log, ZFS: system{}}
+}
+
+func decode[T any](raw json.RawMessage) (T, error) {
+	var v T
+	err := rpc.DecodeArgs(raw, &v)
+	return v, err
 }
 
 // pool checks that name is an existing pool.
@@ -36,7 +76,7 @@ func (a *Actions) pool(ctx context.Context, name string) error {
 	if !poolName.MatchString(name) {
 		return rpc.BadRequest("invalid pool name")
 	}
-	pools, err := a.Pools(ctx)
+	pools, err := a.ZFS.ListPools(ctx)
 	if err != nil {
 		return err
 	}
@@ -44,6 +84,38 @@ func (a *Actions) pool(ctx context.Context, name string) error {
 		return rpc.BadRequest("no pool named %s", name)
 	}
 	return nil
+}
+
+// dataset returns the existing dataset name.
+func (a *Actions) dataset(ctx context.Context, name string) (zfs.Dataset, error) {
+	if !zfs.ValidDatasetName(name) {
+		return zfs.Dataset{}, rpc.BadRequest("invalid dataset name")
+	}
+	list, err := a.ZFS.ListDatasets(ctx)
+	if err != nil {
+		return zfs.Dataset{}, err
+	}
+	i := slices.IndexFunc(list, func(d zfs.Dataset) bool { return d.Name == name })
+	if i < 0 {
+		return zfs.Dataset{}, rpc.BadRequest("no dataset named %s", name)
+	}
+	return list[i], nil
+}
+
+// HandleListDatasets is datasets.list.
+func (a *Actions) HandleListDatasets(ctx context.Context, raw json.RawMessage) (any, error) {
+	if _, err := decode[struct{}](raw); err != nil {
+		return nil, err
+	}
+	return a.ZFS.ListDatasets(ctx)
+}
+
+// HandleListSnapshots is snapshots.list.
+func (a *Actions) HandleListSnapshots(ctx context.Context, raw json.RawMessage) (any, error) {
+	if _, err := decode[struct{}](raw); err != nil {
+		return nil, err
+	}
+	return a.ZFS.ListSnapshots(ctx)
 }
 
 // ScrubArgs are the arguments of pools.scrub.
@@ -54,16 +126,204 @@ type ScrubArgs struct {
 
 // HandleScrub starts a scrub of a pool, or stops the running one.
 func (a *Actions) HandleScrub(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args ScrubArgs
-	if err := rpc.DecodeArgs(raw, &args); err != nil {
+	args, err := decode[ScrubArgs](raw)
+	if err != nil {
 		return nil, err
 	}
 	if err := a.pool(ctx, args.Pool); err != nil {
 		return nil, err
 	}
-	if err := a.Scrub(ctx, args.Pool, args.Stop); err != nil {
+	if err := a.ZFS.Scrub(ctx, args.Pool, args.Stop); err != nil {
 		return nil, err
 	}
 	a.Log.Info("scrub", "pool", args.Pool, "stop", args.Stop)
+	return struct{}{}, nil
+}
+
+// Props are the dataset properties byonas sets. nil leaves a property alone;
+// "" inherits it from the parent again (quota cannot be inherited: "none").
+type Props struct {
+	Quota       *string `json:"quota,omitempty"` // bytes, or "none"
+	Compression *string `json:"compression,omitempty"`
+	Atime       *string `json:"atime,omitempty"`
+}
+
+var (
+	quotaValue  = regexp.MustCompile(`^(none|[1-9][0-9]{0,18})$`)
+	compression = []string{"", "on", "off", "lz4", "zstd", "gzip", "zle"}
+	onOff       = []string{"", "on", "off"}
+)
+
+// values checks p and returns it as zfs properties.
+func (p Props) values() (map[string]string, error) {
+	out := map[string]string{}
+	if p.Quota != nil {
+		if !quotaValue.MatchString(*p.Quota) {
+			return nil, rpc.BadRequest("quota must be a number of bytes, or none")
+		}
+		out["quota"] = *p.Quota
+	}
+	if p.Compression != nil {
+		if !slices.Contains(compression, *p.Compression) {
+			return nil, rpc.BadRequest("compression must be one of %s, or empty to inherit", strings.Join(compression[1:], ", "))
+		}
+		out["compression"] = *p.Compression
+	}
+	if p.Atime != nil {
+		if !slices.Contains(onOff, *p.Atime) {
+			return nil, rpc.BadRequest("atime must be on or off, or empty to inherit")
+		}
+		out["atime"] = *p.Atime
+	}
+	return out, nil
+}
+
+// CreateArgs are the arguments of datasets.create.
+type CreateArgs struct {
+	Name string `json:"name"`
+	Props
+}
+
+// HandleCreate creates a filesystem under an existing filesystem.
+func (a *Actions) HandleCreate(ctx context.Context, raw json.RawMessage) (any, error) {
+	args, err := decode[CreateArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	if !zfs.ValidDatasetName(args.Name) || !strings.Contains(args.Name, "/") {
+		return nil, rpc.BadRequest("invalid dataset name: use pool/name, with letters, digits and _ . : -")
+	}
+	props, err := args.Props.values()
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range props {
+		if v == "" || v == "none" {
+			delete(props, k) // inherited or no quota is what a new dataset has anyway
+		}
+	}
+	list, err := a.ZFS.ListDatasets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	parent := args.Name[:strings.LastIndex(args.Name, "/")]
+	switch {
+	case slices.ContainsFunc(list, func(d zfs.Dataset) bool { return d.Name == args.Name }):
+		return nil, rpc.BadRequest("%s already exists", args.Name)
+	case !slices.ContainsFunc(list, func(d zfs.Dataset) bool { return d.Name == parent && d.Type == "filesystem" }):
+		return nil, rpc.BadRequest("no filesystem named %s to create it in", parent)
+	}
+	if err := a.ZFS.CreateDataset(ctx, args.Name, props); err != nil {
+		return nil, err
+	}
+	a.Log.Info("dataset created", "name", args.Name, "props", props)
+	return struct{}{}, nil
+}
+
+// SetArgs are the arguments of datasets.set.
+type SetArgs struct {
+	Name string `json:"name"`
+	Props
+}
+
+// HandleSet changes properties of an existing dataset.
+func (a *Actions) HandleSet(ctx context.Context, raw json.RawMessage) (any, error) {
+	args, err := decode[SetArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := a.dataset(ctx, args.Name); err != nil {
+		return nil, err
+	}
+	props, err := args.Props.values()
+	if err != nil {
+		return nil, err
+	}
+	if err := a.ZFS.SetProps(ctx, args.Name, props); err != nil {
+		return nil, err
+	}
+	a.Log.Info("dataset changed", "name", args.Name, "props", props)
+	return struct{}{}, nil
+}
+
+// DestroyArgs are the arguments of datasets.destroy.
+type DestroyArgs struct {
+	Name string `json:"name"`
+	// Recursive also destroys children and snapshots; without it zfs
+	// refuses a dataset that has any.
+	Recursive bool `json:"recursive"`
+}
+
+// HandleDestroy destroys a dataset, never a pool's root.
+func (a *Actions) HandleDestroy(ctx context.Context, raw json.RawMessage) (any, error) {
+	args, err := decode[DestroyArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.Contains(args.Name, "/") {
+		return nil, rpc.BadRequest("%s is a pool's root dataset; byonas does not destroy pools", args.Name)
+	}
+	if _, err := a.dataset(ctx, args.Name); err != nil {
+		return nil, err
+	}
+	if err := a.ZFS.Destroy(ctx, args.Name, args.Recursive); err != nil {
+		return nil, err
+	}
+	a.Log.Warn("dataset destroyed", "name", args.Name, "recursive", args.Recursive)
+	return struct{}{}, nil
+}
+
+// SnapshotArgs are the arguments of snapshots.create.
+type SnapshotArgs struct {
+	Dataset   string `json:"dataset"`
+	Name      string `json:"name"`
+	Recursive bool   `json:"recursive"`
+}
+
+// HandleSnapshot takes a snapshot of an existing dataset.
+func (a *Actions) HandleSnapshot(ctx context.Context, raw json.RawMessage) (any, error) {
+	args, err := decode[SnapshotArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	if !zfs.ValidSnapshotName(args.Name) {
+		return nil, rpc.BadRequest("invalid snapshot name: use letters, digits and _ . : -")
+	}
+	if _, err := a.dataset(ctx, args.Dataset); err != nil {
+		return nil, err
+	}
+	if err := a.ZFS.TakeSnapshot(ctx, args.Dataset, args.Name, args.Recursive); err != nil {
+		return nil, err
+	}
+	a.Log.Info("snapshot taken", "dataset", args.Dataset, "name", args.Name, "recursive", args.Recursive)
+	return struct{}{}, nil
+}
+
+// DestroySnapshotArgs are the arguments of snapshots.destroy.
+type DestroySnapshotArgs struct {
+	Name string `json:"name"` // pool/data@snapshot
+}
+
+// HandleDestroySnapshot destroys one existing snapshot.
+func (a *Actions) HandleDestroySnapshot(ctx context.Context, raw json.RawMessage) (any, error) {
+	args, err := decode[DestroySnapshotArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	dataset, snap, ok := strings.Cut(args.Name, "@")
+	if !ok || !zfs.ValidDatasetName(dataset) || !zfs.ValidSnapshotName(snap) {
+		return nil, rpc.BadRequest("invalid snapshot name")
+	}
+	list, err := a.ZFS.ListSnapshots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(list, func(s zfs.Snapshot) bool { return s.Name == args.Name }) {
+		return nil, rpc.BadRequest("no snapshot named %s", args.Name)
+	}
+	if err := a.ZFS.Destroy(ctx, args.Name, false); err != nil {
+		return nil, err
+	}
+	a.Log.Info("snapshot destroyed", "name", args.Name)
 	return struct{}{}, nil
 }

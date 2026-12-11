@@ -43,8 +43,9 @@ http://127.0.0.1:8090. byonasd then runs as you: reading pools works, changing t
 
 Anything that changes storage is tried in a VM, never on a real NAS:
 `scripts/dev-vm.sh create` builds a Debian 13 VM with QEMU (no libvirt, no root) and a ZFS
-pool `devpool` on four files. `scripts/dev-vm.sh deploy` installs the current build there, and
-`scripts/dev-vm.sh tunnel` puts its byonas-web on https://127.0.0.1:8091.
+pool `devpool` on four files. `scripts/dev-vm.sh deploy` installs the current build there. While the VM
+runs, its byonas-web is on https://localhost:8091 (self-signed certificate); log in as `dev`
+after giving it a password with `scripts/dev-vm.sh ssh sudo passwd dev`.
 
 ## License
 

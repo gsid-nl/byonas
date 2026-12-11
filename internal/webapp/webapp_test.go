@@ -77,6 +77,26 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 		}
 		return struct{}{}, nil
 	})
+	srv.Handle("datasets.set", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a storage.SetArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		if a.Name != "tank/media" || a.Compression == nil || *a.Compression != "zstd" {
+			return nil, rpc.BadRequest("got %s", raw)
+		}
+		return struct{}{}, nil
+	})
+	srv.Handle("snapshots.destroy", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a storage.DestroySnapshotArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		if a.Name != "tank/media@one" {
+			return nil, rpc.BadRequest("got %s", raw)
+		}
+		return struct{}{}, nil
+	})
 	srv.Handle("auth.account", func(_ context.Context, raw json.RawMessage) (any, error) {
 		var a login.AccountArgs
 		if err := rpc.DecodeArgs(raw, &a); err != nil {

@@ -65,6 +65,13 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 	srv.Handle("auth.account", logins.HandleAccount)
 	storageActions := storage.New(log)
 	srv.Handle("pools.scrub", storageActions.HandleScrub)
+	srv.Handle("datasets.list", storageActions.HandleListDatasets)
+	srv.Handle("datasets.create", storageActions.HandleCreate)
+	srv.Handle("datasets.set", storageActions.HandleSet)
+	srv.Handle("datasets.destroy", storageActions.HandleDestroy)
+	srv.Handle("snapshots.list", storageActions.HandleListSnapshots)
+	srv.Handle("snapshots.create", storageActions.HandleSnapshot)
+	srv.Handle("snapshots.destroy", storageActions.HandleDestroySnapshot)
 	srv.Handle("system.info", func(ctx context.Context, args json.RawMessage) (any, error) {
 		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
 			return nil, err

@@ -478,3 +478,103 @@ code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.9em;
 }
+
+.block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.block__head h2 {
+  margin: 0;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.form-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.form-grid label.check {
+  flex-direction: row;
+  align-items: center;
+  font-weight: 400;
+  padding-bottom: 0.45rem;
+}
+
+.form-grid input:not([type='checkbox']),
+.form-grid select {
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  min-width: 9rem;
+}
+
+.row {
+  cursor: pointer;
+}
+
+.row:hover > *,
+.row--open > * {
+  background: var(--bg);
+}
+
+button.name {
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9rem;
+}
+
+.detail > td {
+  background: var(--bg);
+  padding: 0.75rem 1.25rem 1rem;
+}
+
+.detail h4 {
+  margin: 0.9rem 0 0.3rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+table.inner {
+  margin-bottom: 0.5rem;
+}
+
+table.inner th,
+table.inner td {
+  padding: 0.4rem 0.75rem;
+}
+
+.danger label {
+  color: var(--bad);
+}
+
+button.destroy {
+  border-color: var(--bad);
+  color: var(--bad);
+}

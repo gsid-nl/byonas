@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
-	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -59,14 +58,33 @@ func (a *app) pools(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *app) scrub(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Stop bool `json:"stop"`
+func (a *app) datasets(w http.ResponseWriter, r *http.Request) {
+	var list []zfs.Dataset
+	if a.call(w, r, "datasets.list", nil, &list) {
+		writeJSON(w, http.StatusOK, list)
 	}
-	if !readBody(w, r, &body) {
-		return
+}
+
+func (a *app) snapshots(w http.ResponseWriter, r *http.Request) {
+	var list []zfs.Snapshot
+	if a.call(w, r, "snapshots.list", nil, &list) {
+		writeJSON(w, http.StatusOK, list)
 	}
-	if a.call(w, r, "pools.scrub", storage.ScrubArgs{Pool: r.PathValue("pool"), Stop: body.Stop}, nil) {
-		w.WriteHeader(http.StatusNoContent)
+}
+
+// act reads the request body into args and runs action with it, answering
+// 204 when it worked.
+func act[T any](a *app, action string, fill func(*T, *http.Request)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var args T
+		if !readBody(w, r, &args) {
+			return
+		}
+		if fill != nil {
+			fill(&args, r)
+		}
+		if a.call(w, r, action, args, nil) {
+			w.WriteHeader(http.StatusNoContent)
+		}
 	}
 }

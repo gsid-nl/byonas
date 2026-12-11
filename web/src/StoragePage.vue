@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getPools, scrub, Unauthorized, type Scan, type ZPool } from './api'
 import { ago, bytes } from './format'
 import UsageBar from './UsageBar.vue'
+import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
 
 // Pools in detail: layout, errors and scrubs. A scrub reads every block and
@@ -95,4 +96,6 @@ onBeforeUnmount(() => window.clearInterval(timer))
       <VdevTree :vdevs="p.vdevs" />
     </article>
   </section>
+
+  <DatasetsPanel v-if="pools?.length" @unauthorized="emit('unauthorized')" />
 </template>

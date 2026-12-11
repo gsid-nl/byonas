@@ -6,15 +6,16 @@
 #   scripts/dev-vm.sh start     start it again (after stop or a host reboot)
 #   scripts/dev-vm.sh wait      wait until SSH answers and the pool is imported
 #   scripts/dev-vm.sh deploy    make deb, install it in the VM
-#   scripts/dev-vm.sh tunnel    forward byonas-web to https://127.0.0.1:8091
-#   scripts/dev-vm.sh ssh [cmd] log in (user dev, passwordless sudo)
+#   scripts/dev-vm.sh ssh [cmd] log in (user dev, passwordless sudo; set its
+#                               byonas password with: ssh sudo passwd dev)
 #   scripts/dev-vm.sh status    running or not, and the pool
 #   scripts/dev-vm.sh stop      shut it down
 #   scripts/dev-vm.sh destroy   stop and delete the VM (the downloaded image stays)
 #
 # Needs qemu-system-x86_64, qemu-img, genisoimage, ssh and access to /dev/kvm.
 # Plain QEMU with user networking: no libvirt, no root. The VM is only
-# reachable from this machine, on 127.0.0.1:$SSH_PORT.
+# reachable from this machine: SSH on 127.0.0.1:$SSH_PORT, and byonas-web
+# (its port 8443) on https://localhost:$WEB_PORT while the VM runs.
 set -eu
 
 VM_DIR=${BYONAS_VM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/byonas-dev-vm}
@@ -36,8 +37,9 @@ die() {
 vm_ssh() {
 	ssh -i "$VM_DIR/id_ed25519" -p "$SSH_PORT" \
 		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-		-o ConnectTimeout=5 dev@127.0.0.1 "$@"
+		-o ConnectTimeout=5 $SSH_TTY_FLAG dev@127.0.0.1 "$@"
 }
+SSH_TTY_FLAG=
 
 running() {
 	[ -f "$VM_DIR/qemu.pid" ] && kill -0 "$(cat "$VM_DIR/qemu.pid")" 2>/dev/null
@@ -156,7 +158,7 @@ cmd_start() {
 		-machine q35,accel=kvm -cpu host -smp "$CPUS" -m "$MEMORY" \
 		-drive file="$VM_DIR/disk.qcow2",if=virtio,discard=unmap \
 		-drive file="$VM_DIR/seed.iso",if=virtio,format=raw,readonly=on \
-		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22 \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22,hostfwd=tcp:127.0.0.1:"$WEB_PORT"-:8443 \
 		-device virtio-net-pci,netdev=net0 \
 		-display none -serial file:"$VM_DIR/console.log" \
 		-daemonize -pidfile "$VM_DIR/qemu.pid"
@@ -185,18 +187,12 @@ cmd_deploy() {
 	vm_ssh "sudo apt-get install -y --reinstall /tmp/$(basename "$deb") && systemctl --no-pager status byonasd byonas-web | grep -E '^[^ ]|Active:'"
 }
 
-cmd_tunnel() {
-	running || die "not running"
-	echo "byonas-web on https://127.0.0.1:$WEB_PORT, self-signed (Ctrl-C to close)"
-	vm_ssh -N -L "127.0.0.1:$WEB_PORT:127.0.0.1:8443"
-}
-
 cmd_status() {
 	if ! running; then
 		echo "stopped"
 		return
 	fi
-	echo "running (ssh on 127.0.0.1:$SSH_PORT)"
+	echo "running: byonas on https://localhost:$WEB_PORT, ssh on 127.0.0.1:$SSH_PORT"
 	vm_ssh 'zpool list devpool' 2>/dev/null || echo "pool not (yet) available"
 }
 
@@ -215,7 +211,7 @@ cmd_destroy() {
 }
 
 case ${1:-} in
-create | start | wait | deploy | tunnel | status | stop | destroy)
+create | start | wait | deploy | status | stop | destroy)
 	c=$1
 	shift
 	"cmd_$c" "$@"
@@ -223,6 +219,8 @@ create | start | wait | deploy | tunnel | status | stop | destroy)
 ssh)
 	shift
 	running || die "not running"
+	# A terminal for interactive commands (sudo passwd dev).
+	if [ -t 0 ]; then SSH_TTY_FLAG=-t; fi
 	vm_ssh "$@"
 	;;
 *)

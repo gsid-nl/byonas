@@ -16,6 +16,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/web"
 )
@@ -78,7 +79,20 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("DELETE /api/passkeys/{id}", a.requireSession(a.deletePasskey))
 	mux.HandleFunc("GET /api/overview", a.requireSession(a.overview))
 	mux.HandleFunc("GET /api/pools", a.requireSession(a.pools))
-	mux.HandleFunc("POST /api/pools/{pool}/scrub", a.requireSession(a.scrub))
+	// Each change takes its arguments from the JSON body, with the name of
+	// what it changes from the path. byonasd checks them all again.
+	mux.HandleFunc("POST /api/pools/{pool}/scrub", a.requireSession(act(a, "pools.scrub",
+		func(v *storage.ScrubArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
+	mux.HandleFunc("GET /api/datasets", a.requireSession(a.datasets))
+	mux.HandleFunc("POST /api/datasets", a.requireSession(act[storage.CreateArgs](a, "datasets.create", nil)))
+	mux.HandleFunc("PATCH /api/datasets/{name...}", a.requireSession(act(a, "datasets.set",
+		func(v *storage.SetArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("DELETE /api/datasets/{name...}", a.requireSession(act(a, "datasets.destroy",
+		func(v *storage.DestroyArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("GET /api/snapshots", a.requireSession(a.snapshots))
+	mux.HandleFunc("POST /api/snapshots", a.requireSession(act[storage.SnapshotArgs](a, "snapshots.create", nil)))
+	mux.HandleFunc("DELETE /api/snapshots/{name...}", a.requireSession(act(a, "snapshots.destroy",
+		func(v *storage.DestroySnapshotArgs, r *http.Request) { v.Name = r.PathValue("name") })))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, apiError{Error: "no such endpoint"})
 	})

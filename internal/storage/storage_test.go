@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"testing"
@@ -12,20 +13,43 @@ import (
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
-// fake returns Actions over one pool, "tank", recording what they do.
-func fake(did *[]string) *Actions {
-	return &Actions{
-		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Pools: func(context.Context) ([]zfs.Pool, error) { return []zfs.Pool{{Name: "tank"}}, nil },
-		Scrub: func(_ context.Context, pool string, stop bool) error {
-			if stop {
-				*did = append(*did, "stop "+pool)
-			} else {
-				*did = append(*did, "scrub "+pool)
-			}
-			return nil
-		},
-	}
+// fakeZFS has pool tank with tank/media and a volume tank/vol, and the
+// snapshot tank/media@one. It records every change asked of it.
+type fakeZFS struct{ did []string }
+
+func (f *fakeZFS) ListPools(context.Context) ([]zfs.Pool, error) {
+	return []zfs.Pool{{Name: "tank"}}, nil
+}
+func (f *fakeZFS) ListDatasets(context.Context) ([]zfs.Dataset, error) {
+	return []zfs.Dataset{{Name: "tank", Type: "filesystem"}, {Name: "tank/media", Type: "filesystem"}, {Name: "tank/vol", Type: "volume"}}, nil
+}
+func (f *fakeZFS) ListSnapshots(context.Context) ([]zfs.Snapshot, error) {
+	return []zfs.Snapshot{{Name: "tank/media@one", Dataset: "tank/media", Snapshot: "one"}}, nil
+}
+func (f *fakeZFS) Scrub(_ context.Context, pool string, stop bool) error {
+	f.did = append(f.did, fmt.Sprintf("scrub %s stop=%v", pool, stop))
+	return nil
+}
+func (f *fakeZFS) CreateDataset(_ context.Context, name string, props map[string]string) error {
+	f.did = append(f.did, fmt.Sprintf("create %s %v", name, props))
+	return nil
+}
+func (f *fakeZFS) SetProps(_ context.Context, name string, props map[string]string) error {
+	f.did = append(f.did, fmt.Sprintf("set %s %v", name, props))
+	return nil
+}
+func (f *fakeZFS) Destroy(_ context.Context, name string, recursive bool) error {
+	f.did = append(f.did, fmt.Sprintf("destroy %s r=%v", name, recursive))
+	return nil
+}
+func (f *fakeZFS) TakeSnapshot(_ context.Context, dataset, name string, recursive bool) error {
+	f.did = append(f.did, fmt.Sprintf("snapshot %s@%s r=%v", dataset, name, recursive))
+	return nil
+}
+
+func actions() (*Actions, *fakeZFS) {
+	f := &fakeZFS{}
+	return &Actions{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ZFS: f}, f
 }
 
 func badRequest(err error) bool {
@@ -33,23 +57,62 @@ func badRequest(err error) bool {
 	return errors.As(err, &e) && e.Code == rpc.CodeBadRequest
 }
 
-func TestScrub(t *testing.T) {
-	var did []string
-	a := fake(&did)
-	for _, args := range []string{`{"pool":"tank"}`, `{"pool":"tank","stop":true}`} {
-		if _, err := a.HandleScrub(context.Background(), json.RawMessage(args)); err != nil {
-			t.Fatalf("%s: %v", args, err)
-		}
+type handler func(context.Context, json.RawMessage) (any, error)
+
+func TestActions(t *testing.T) {
+	cases := []struct {
+		name string
+		act  string
+		args string
+		did  string // "" when the action must be refused
+	}{
+		{"scrub", "scrub", `{"pool":"tank"}`, "scrub tank stop=false"},
+		{"stop scrub", "scrub", `{"pool":"tank","stop":true}`, "scrub tank stop=true"},
+		{"scrub unknown pool", "scrub", `{"pool":"other"}`, ""},
+		{"scrub a dataset", "scrub", `{"pool":"tank/media"}`, ""},
+
+		{"create", "create", `{"name":"tank/media/films","compression":"zstd","quota":"1073741824"}`, "create tank/media/films map[compression:zstd quota:1073741824]"},
+		{"create, inherit and no quota", "create", `{"name":"tank/photos","compression":"","quota":"none"}`, "create tank/photos map[]"},
+		{"create existing", "create", `{"name":"tank/media"}`, ""},
+		{"create without parent", "create", `{"name":"tank/nope/films"}`, ""},
+		{"create in a volume", "create", `{"name":"tank/vol/x"}`, ""},
+		{"create a pool", "create", `{"name":"newpool"}`, ""},
+		{"create bad compression", "create", `{"name":"tank/x","compression":"lz4; rm -rf /"}`, ""},
+		{"create bad quota", "create", `{"name":"tank/x","quota":"10G"}`, ""},
+		{"create unknown property", "create", `{"name":"tank/x","mountpoint":"/etc"}`, ""},
+
+		{"set", "set", `{"name":"tank/media","atime":"off","compression":""}`, "set tank/media map[atime:off compression:]"},
+		{"set unknown dataset", "set", `{"name":"tank/other","atime":"off"}`, ""},
+		{"set bad atime", "set", `{"name":"tank/media","atime":"maybe"}`, ""},
+
+		{"destroy", "destroy", `{"name":"tank/media","recursive":true}`, "destroy tank/media r=true"},
+		{"destroy pool root", "destroy", `{"name":"tank"}`, ""},
+		{"destroy unknown", "destroy", `{"name":"tank/gone"}`, ""},
+
+		{"snapshot", "snapshot", `{"dataset":"tank/media","name":"manual-1"}`, "snapshot tank/media@manual-1 r=false"},
+		{"snapshot unknown dataset", "snapshot", `{"dataset":"tank/gone","name":"x"}`, ""},
+		{"snapshot bad name", "snapshot", `{"dataset":"tank/media","name":"a@b"}`, ""},
+
+		{"destroy snapshot", "destroysnap", `{"name":"tank/media@one"}`, "destroy tank/media@one r=false"},
+		{"destroy unknown snapshot", "destroysnap", `{"name":"tank/media@two"}`, ""},
+		{"destroy snapshot without @", "destroysnap", `{"name":"tank/media"}`, ""},
 	}
-	if len(did) != 2 || did[0] != "scrub tank" || did[1] != "stop tank" {
-		t.Fatalf("did %v", did)
-	}
-	for _, args := range []string{`{"pool":"other"}`, `{"pool":"-x"}`, `{"pool":"tank/data"}`, `{"pool":""}`} {
-		if _, err := a.HandleScrub(context.Background(), json.RawMessage(args)); !badRequest(err) {
-			t.Errorf("%s: got %v, want bad_request", args, err)
-		}
-	}
-	if len(did) != 2 {
-		t.Fatalf("refused requests still acted: %v", did)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a, f := actions()
+			h := map[string]handler{
+				"scrub": a.HandleScrub, "create": a.HandleCreate, "set": a.HandleSet, "destroy": a.HandleDestroy,
+				"snapshot": a.HandleSnapshot, "destroysnap": a.HandleDestroySnapshot,
+			}[c.act]
+			_, err := h(context.Background(), json.RawMessage(c.args))
+			switch {
+			case c.did == "" && !badRequest(err):
+				t.Fatalf("got %v, want bad_request", err)
+			case c.did == "" && len(f.did) > 0:
+				t.Fatalf("refused, but did %v", f.did)
+			case c.did != "" && (err != nil || len(f.did) != 1 || f.did[0] != c.did):
+				t.Fatalf("got %v, did %v; want %q", err, f.did, c.did)
+			}
+		})
 	}
 }
