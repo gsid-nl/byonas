@@ -151,8 +151,8 @@ func TestChangeConfirmUndo(t *testing.T) {
 	}
 	joined := strings.Join(f.calls, "\n")
 	for _, want := range []string{
-		"systemd-run --unit=byonas-net-rollback --on-active=120s",
-		"systemd-run --unit=byonas-net-apply --on-active=2000ms --timer-property=AccuracySec=100ms --property=KillMode=process --collect --quiet /bin/sh -c exec >",
+		"systemd-run --unit=byonas-net-rollback-cre66i9s --on-active=120s",
+		"systemd-run --unit=byonas-net-apply-cre66i9s --on-active=2000ms --timer-property=AccuracySec=100ms --property=KillMode=process --collect --quiet /bin/sh -c exec >",
 		"\nnetworkctl reload && networkctl reconfigure enp0s6\necho $? >",
 	} {
 		if !strings.Contains(joined, want) {

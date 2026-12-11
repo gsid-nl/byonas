@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -31,14 +32,27 @@ type pendingState struct {
 	Interface string `json:"interface"`
 	Deadline  int64  `json:"deadline"`
 	TokenHash string `json:"token_hash"`
+	Apply     string `json:"apply_unit"`
+	Rollback  string `json:"rollback_unit"`
 }
 
 // The transient units that load a change and take it back. Being systemd
-// timers, the rollback happens also when byonasd stops or restarts.
+// timers, the rollback happens also when byonasd stops or restarts. Each
+// change has units of its own: a DHCP client that ifup starts lives on in
+// the unit's cgroup, which keeps its name taken.
 const (
 	applyUnit    = "byonas-net-apply"
 	rollbackUnit = "byonas-net-rollback"
 )
+
+// timers are the timers of the change's units; a change byonas made
+// before units had names of their own has the plain names.
+func (p *pendingState) timers() []string {
+	if p.Apply == "" {
+		return []string{applyUnit + ".timer", rollbackUnit + ".timer"}
+	}
+	return []string{p.Apply + ".timer", p.Rollback + ".timer"}
+}
 
 func (m *Manager) dir() string { return filepath.Join(m.StateDir, "pending") }
 
@@ -138,6 +152,8 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return SetResult{}, err
 	}
+	id := strconv.FormatInt(m.now().UnixNano(), 36)
+	ps := pendingState{Interface: iface, Apply: applyUnit + "-" + id, Rollback: rollbackUnit + "-" + id}
 	var sh strings.Builder
 	fmt.Fprintf(&sh, "#!/bin/sh\n# byonas: the network setup of %s as it was before a change nobody confirmed.\n", iface)
 	var copies *strings.Replacer
@@ -170,7 +186,7 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 	for _, r := range p.restore {
 		sh.WriteString(copies.Replace(r) + "\n")
 	}
-	fmt.Fprintf(&sh, "systemctl stop %s.timer %s.timer 2>/dev/null\nrm -rf %s\n", applyUnit, rollbackUnit, quote(dir))
+	fmt.Fprintf(&sh, "systemctl stop %s 2>/dev/null\nrm -rf %s\n", strings.Join(ps.timers(), " "), quote(dir))
 	restore := filepath.Join(dir, "restore.sh")
 	if err := os.WriteFile(restore, []byte(sh.String()), 0o700); err != nil {
 		return SetResult{}, err
@@ -182,17 +198,14 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	deadline := m.now().Add(m.Window).Unix()
-	st, _ := json.Marshal(pendingState{Interface: iface, Deadline: deadline, TokenHash: hash(token)})
+	ps.Deadline, ps.TokenHash = deadline, hash(token)
+	st, _ := json.Marshal(ps)
 	if err := os.WriteFile(filepath.Join(dir, "pending.json"), st, 0o600); err != nil {
 		return SetResult{}, err
 	}
 
-	// Leftovers of an earlier change would make systemd-run refuse.
-	m.run(ctx, "systemctl", "stop", applyUnit+".timer", rollbackUnit+".timer")
-	m.run(ctx, "systemctl", "reset-failed", applyUnit+".service", rollbackUnit+".service")
-
 	fail := func(err error) (SetResult, error) {
-		m.run(ctx, "systemctl", "stop", applyUnit+".timer", rollbackUnit+".timer")
+		m.run(ctx, "systemctl", append([]string{"stop"}, ps.timers()...)...)
 		if _, rerr := m.run(ctx, "/bin/sh", restore); rerr != nil {
 			return SetResult{}, fmt.Errorf("%v; putting the old setup back failed too: %v", err, rerr)
 		}
@@ -222,12 +235,12 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 		_, err := m.run(ctx, "systemd-run", a...)
 		return err
 	}
-	if err := timer(rollbackUnit, fmt.Sprintf("%ds", int(m.Window.Seconds())), "1s", "/bin/sh", restore); err != nil {
+	if err := timer(ps.Rollback, fmt.Sprintf("%ds", int(m.Window.Seconds())), "1s", "/bin/sh", restore); err != nil {
 		return fail(fmt.Errorf("arming the rollback: %v", err))
 	}
 	// What loading prints and how it ends is kept, for the page to show.
 	apply := fmt.Sprintf("exec >%s 2>&1\n%s\necho $? >%s", quote(filepath.Join(dir, "apply.log")), copies.Replace(p.apply), quote(filepath.Join(dir, "apply.status")))
-	if err := timer(applyUnit, fmt.Sprintf("%dms", m.Delay.Milliseconds()), "100ms", "/bin/sh", "-c", apply); err != nil {
+	if err := timer(ps.Apply, fmt.Sprintf("%dms", m.Delay.Milliseconds()), "100ms", "/bin/sh", "-c", apply); err != nil {
 		return fail(fmt.Errorf("loading the change: %v", err))
 	}
 	return SetResult{Token: token, Deadline: deadline}, nil
@@ -250,7 +263,7 @@ func (m *Manager) confirm(ctx context.Context, token string) error {
 	if pd := m.pending(); pd != nil && pd.Failed != "" {
 		return rpc.BadRequest("loading the change failed, so it cannot be kept: undo it, or wait for the old setup to come back")
 	}
-	if _, err := m.run(ctx, "systemctl", "stop", rollbackUnit+".timer"); err != nil {
+	if _, err := m.run(ctx, "systemctl", "stop", p.timers()[1]); err != nil {
 		return &rpc.Error{Code: rpc.CodeFailed, Message: "stopping the rollback: " + err.Error()}
 	}
 	// The rollback may have started just before it was stopped.
@@ -262,7 +275,9 @@ func (m *Manager) confirm(ctx context.Context, token string) error {
 
 // undo puts the old setup back now.
 func (m *Manager) undo(ctx context.Context) error {
-	m.run(ctx, "systemctl", "stop", applyUnit+".timer", rollbackUnit+".timer")
+	if p := m.state(); p != nil {
+		m.run(ctx, "systemctl", append([]string{"stop"}, p.timers()...)...)
+	}
 	if out, err := m.run(ctx, "/bin/sh", filepath.Join(m.dir(), "restore.sh")); err != nil {
 		return &rpc.Error{Code: rpc.CodeFailed, Message: fmt.Sprintf("putting the old setup back: %v %s", err, strings.TrimSpace(string(out)))}
 	}
@@ -274,10 +289,11 @@ func (m *Manager) undo(ctx context.Context) error {
 func (m *Manager) Recover(ctx context.Context) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.state() == nil {
+	p := m.state()
+	if p == nil {
 		return
 	}
-	out, _ := m.run(ctx, "systemctl", "is-active", rollbackUnit+".timer")
+	out, _ := m.run(ctx, "systemctl", "is-active", p.timers()[1])
 	if strings.TrimSpace(string(out)) == "active" {
 		return
 	}
