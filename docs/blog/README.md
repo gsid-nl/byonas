@@ -19,7 +19,7 @@ on the site; the language can still be changed in the CeeMS editor.
 ## Series
 
 1. Build Your Own NAS: a control panel for plain Debian (draft: 01-a-control-panel-for-plain-debian.md)
-2. Build Your Own NAS: where byonas stands (draft: 02-where-byonas-stands.md), an interim report on
+2. Build Your Own NAS: the first steps (draft: 02-where-byonas-stands.md, live as byonas-where-it-stands), an interim report on
    everything up to NFS shares; the posts below go deeper on each part
 3. Build Your Own NAS: byonas runs my NAS (draft: 03-byonas-runs-my-nas.md), from read-only on the
    real NAS to the only panel on it: alerts, network with rollback, VPN clients, SMB accounts, HTTPS

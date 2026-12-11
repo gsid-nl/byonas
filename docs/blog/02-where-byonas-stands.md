@@ -5,7 +5,7 @@ English. About 1500 words.
 
 ---
 
-# Build Your Own NAS: where byonas stands
+# Build Your Own NAS: the first steps
 
 In the [first post](https://gsid.nl/en/blog/byonas-a-control-panel-for-plain-debian) I described what byonas should become: a control panel for a NAS on plain Debian 13 that answers one question first, "is my data safe?", and leaves the machine a normal Debian system. Since then most of it has been built. This post is the interim report: what works, the one rule that shaped almost every screen, and the things that went wrong on the way.
 

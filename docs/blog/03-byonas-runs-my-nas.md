@@ -12,13 +12,11 @@ Screenshots still to take (on the NAS or the VM, no internal addresses or host n
 - 03-alerts.png: Alerts > Who mails, with byonas itself as a sender
 - 03-overview.png: the overview with the board, memory modules and the charts
 
-The link to post 2 guesses its address (byonas-where-byonas-stands): check it once post 2 is published.
-
 ---
 
 # Build Your Own NAS: byonas runs my NAS
 
-In the [previous post](https://gsid.nl/en/blog/byonas-where-byonas-stands) byonas could manage storage, disks, apps and NFS shares, and only on a test machine. Today it took over my own NAS. Cockpit and Dockge are gone, and byonas no longer runs read-only. This post covers what it took to get there: alerts, the network, SMB, HTTPS, and the step from a test VM to the machine that holds my data.
+In the [previous post](https://gsid.nl/en/blog/byonas-where-it-stands) byonas could manage storage, disks, apps and NFS shares, and only on a test machine. Today it took over my own NAS. Cockpit and Dockge are gone, and byonas no longer runs read-only. This post covers what it took to get there: alerts, the network, SMB, HTTPS, and the step from a test VM to the machine that holds my data.
 
 ## Read-only first
 
