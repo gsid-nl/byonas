@@ -312,6 +312,9 @@ func flowList(vs []string) *yaml.Node {
 // toNetplan rewrites the entry n with c, in place: the settings byonas
 // handles change, the rest stays where it is.
 func toNetplan(n *yaml.Node, c Config) {
+	// An entry that was {} (a port of a bond) gets its settings in block
+	// style, like the rest of the file.
+	n.Style &^= yaml.FlowStyle
 	set := func(k string, v *yaml.Node, keep bool) {
 		if keep {
 			mapSet(n, k, v)

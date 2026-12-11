@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 func testManager(dir string, f *fake) *Manager {
@@ -153,5 +155,15 @@ func TestNetplanBond(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(f.calls, "\n"), "\nip link delete bond0 2>/dev/null && sleep 1; netplan generate && networkctl reload && networkctl reconfigure enp0s6 enp0s7 && {") {
 		t.Errorf("calls:\n%s", strings.Join(f.calls, "\n"))
+	}
+}
+
+func TestNetplanUnbondBlockStyle(t *testing.T) {
+	var doc yaml.Node
+	yaml.Unmarshal([]byte("network:\n  ethernets:\n    enp0s6: {}\n"), &doc)
+	n, _ := npEntry(&doc, "enp0s6")
+	toNetplan(n, Config{Interface: "enp0s6", IPv4: Family{Mode: "dhcp"}, IPv6: Family{Mode: "auto"}})
+	if b, _ := encodeYAML(&doc); !strings.Contains(string(b), "    enp0s6:\n      dhcp4: true\n") {
+		t.Errorf("\n%s", b)
 	}
 }
