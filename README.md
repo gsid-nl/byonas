@@ -8,7 +8,7 @@ and add byonas as a package. Take it away and you still have a normal Debian mac
 normal ZFS pools and normal compose files.
 
 Status: planning. Nothing to install yet. The plan is in [docs/plan.md](docs/plan.md); the
-build is written up step by step on the [GSID blog](https://gsid.nl/blog).
+build is written up step by step on the [GSID blog](https://gsid.nl/en/blog).
 
 ## License
 

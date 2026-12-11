@@ -47,5 +47,5 @@ Not in v1: an installer or own distribution, VMs, SMB, multiple NAS hosts, OS re
 
 ## Blog
 
-Every step that is worth reading about gets a post on gsid.nl/blog. Drafts live in
+Every step that is worth reading about gets a post on gsid.nl/en/blog (in English). Drafts live in
 [docs/blog](blog/README.md).
