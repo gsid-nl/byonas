@@ -1,6 +1,6 @@
 Toelichting (gaat niet mee): eerste bericht van de serie, over de overstap van 2026-12-10. Bronnen:
-develop/infra/nas/plan-debian13.md en de scripts in develop/infra/nas/stick. CeeMS laat geen codeblokken
-door, dus commando's staan alleen kort in de tekst. Lengte ongeveer 1000 woorden.
+develop/infra/nas/plan-debian13.md en de scripts in develop/infra/nas/stick. Codeblokken met een taal
+(```bash) komen via md2ceems.py als gekleurde blokken op de site. Lengte ongeveer 1100 woorden.
 
 ---
 
@@ -28,9 +28,27 @@ Het idee: laat TrueNAS gewoon opstarten zoals altijd, en spring vanuit het draai
 2. **Eerst testen in een virtuele machine.** De image start in QEMU met UEFI voordat hij ooit in de NAS komt.
 3. **Op een USB-stick zetten en controleren.** Na het schrijven vergelijkt het script de stick byte voor byte met de image.
 4. **Vanuit TrueNAS naar de stick springen.** Kernel en initramfs van de stick laden met kexec en starten. Een halve minuut later draaide Debian, op dezelfde NAS, met de schijven er gewoon aan.
+
+```bash
+mount /dev/disk/by-uuid/<root-van-de-stick> /mnt/stick
+kexec -l /mnt/stick/boot/vmlinuz --initrd=/mnt/stick/boot/initrd.img \
+      --append="root=UUID=<root-van-de-stick> ro"
+systemctl kexec
+```
 5. **De pools importeren.** Hier zat de eerste verrassing: de mountpoints van de datasets zijn relatief, en TrueNAS importeert de pools met een altroot van /mnt. Debian moet dat precies zo doen, anders komt alles op de verkeerde plek. Een kleine systemd-service regelt dat nu bij het opstarten, en Docker en NFS wachten erop.
+
+```bash
+zpool import -N -R /mnt storage
+zpool import -N -R /mnt apps
+zfs mount -a
+```
 6. **De apps overzetten.** Een script maakt van de compose-bestanden die TrueNAS genereert gewone compose-bestanden: zonder de hulpcontainer die rechten zet, met dezelfde images, poorten en paden.
 7. **Naar de interne NVMe verhuizen.** Draaien vanaf een stick is geen eindstation. De oude TrueNAS-opstartpartitie werd ext4 en kreeg een kopie van het systeem. Debian's bootloader kwam op precies het pad waar het bestaande opstartitem in de firmware al naar wees. Zo hoefde er in de firmware niets te veranderen. Voor de echte herstart startten we de NVMe eerst in QEMU op de NAS zelf, met dat exacte opstartpad.
+
+```bash
+grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+    --bootloader-id=debian --uefi-secure-boot --no-nvram
+```
 
 Daarna één echte herstart, en de NAS kwam op Debian terug.
 

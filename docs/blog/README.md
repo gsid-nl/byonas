@@ -5,6 +5,8 @@ als markdown; na review gaat het via `python3 /home/gesmit/develop/gsid/md2ceems
 HTML om in CeeMS te plakken. Publiceren in CeeMS doet Guido.
 
 Alles boven de eerste `---` in een concept is toelichting en gaat niet mee; de H1 wordt de titel.
+Codeblokken met een taal na de backticks (```go, ```bash, ```yaml) worden gekleurde blokken op de site;
+de taal blijft in de CeeMS-editor te wijzigen.
 
 ## Werkwijze
 
