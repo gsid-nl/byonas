@@ -35,6 +35,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/updates"
+	"github.com/gsid-nl/byonas/internal/wireguard"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -130,6 +131,14 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	// A change still pending after a restart had its rollback timer die
 	// with the old boot: take it back.
 	go nc.Recover(context.Background())
+	wg := wireguard.NewManager(log)
+	srv.Handle("wireguard.list", wg.HandleList)
+	srv.Handle("wireguard.set", wg.HandleSet)
+	srv.Handle("wireguard.import", wg.HandleImport)
+	srv.Handle("wireguard.turn", wg.HandleTurn)
+	srv.Handle("wireguard.keep", wg.HandleKeep)
+	srv.Handle("wireguard.boot", wg.HandleBoot)
+	srv.Handle("wireguard.delete", wg.HandleDelete)
 	mail := alerts.NewManager(log)
 	srv.Handle("alerts.status", mail.HandleStatus)
 	srv.Handle("alerts.mail", mail.HandleMail)

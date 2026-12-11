@@ -28,6 +28,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/updates"
+	"github.com/gsid-nl/byonas/internal/wireguard"
 	"github.com/gsid-nl/byonas/web"
 )
 
@@ -134,6 +135,19 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	// new address, where its cookie does not go. The token, handed out
 	// with the change, is the proof.
 	mux.HandleFunc("POST /api/network/confirm", act(a, "netconf.confirm", func(*netconf.TokenArgs, *http.Request) {}))
+	mux.HandleFunc("GET /api/wireguard", a.requireSession(a.wireguard))
+	mux.HandleFunc("PUT /api/wireguard/{name}", a.requireSession(act(a, "wireguard.set",
+		func(v *wireguard.SetArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("PUT /api/wireguard/{name}/file", a.requireSession(act(a, "wireguard.import",
+		func(v *wireguard.ImportArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("PUT /api/wireguard/{name}/up", a.requireSession(act(a, "wireguard.turn",
+		func(v *wireguard.OnArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("PUT /api/wireguard/{name}/boot", a.requireSession(act(a, "wireguard.boot",
+		func(v *wireguard.OnArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("POST /api/wireguard/{name}/keep", a.requireSession(act(a, "wireguard.keep",
+		func(v *wireguard.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("DELETE /api/wireguard/{name}", a.requireSession(act(a, "wireguard.delete",
+		func(v *wireguard.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
 	mux.HandleFunc("GET /api/smb", a.requireSession(a.smb))
 	mux.HandleFunc("PUT /api/smb/shares/{name}", a.requireSession(act(a, "smb.set",
 		func(v *smb.SetArgs, r *http.Request) { v.Name = r.PathValue("name") })))

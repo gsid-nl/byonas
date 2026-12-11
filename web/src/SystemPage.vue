@@ -21,6 +21,7 @@ import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import Icon from './Icon.vue'
 import NetworkCard from './NetworkCard.vue'
+import VpnCard from './VpnCard.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
 import { useTab } from './nav'
@@ -54,7 +55,7 @@ async function loadUpdates() {
   }
 }
 // While apt runs, follow it.
-const tab = useTab('system', ['updates', 'services', 'network'] as const)
+const tab = useTab('system', ['updates', 'services', 'network', 'vpn'] as const)
 const failed = computed(() => services.value?.filter((s) => s.active === 'failed').length ?? 0)
 
 const updatesLive = useLive(loadUpdates, () => (updates.value?.job?.running ? 2_000 : 60_000))
@@ -153,7 +154,7 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
   <header class="page__head">
     <div>
       <h1>System</h1>
-      <p>Updates, the services a NAS depends on, and the network of this machine.</p>
+      <p>Updates, the services a NAS depends on, the network of this machine and its VPN tunnels.</p>
     </div>
   </header>
 
@@ -164,6 +165,7 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
       { id: 'updates', label: 'Updates', count: updates?.packages.length, warn: security.length > 0 },
       { id: 'services', label: 'Services', count: failed, warn: true },
       { id: 'network', label: 'Network' },
+      { id: 'vpn', label: 'VPN' },
     ]"
   />
 
@@ -312,4 +314,5 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
   </section>
 
   <NetworkCard v-else-if="tab === 'network' && network" :network="network" @unauthorized="emit('unauthorized')" @changed="load" />
+  <VpnCard v-else-if="tab === 'vpn'" @unauthorized="emit('unauthorized')" />
 </template>

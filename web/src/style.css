@@ -2304,3 +2304,11 @@ td.empty {
 .form-row .push-right {
   margin-left: auto;
 }
+
+/* The NAS's public key above a WireGuard tunnel's form. */
+.wg-key {
+  padding-bottom: 0;
+}
+.wg-key .mono {
+  word-break: break-all;
+}

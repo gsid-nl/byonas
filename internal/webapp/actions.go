@@ -18,6 +18,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/smb"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/updates"
+	"github.com/gsid-nl/byonas/internal/wireguard"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -172,6 +173,13 @@ func (a *app) netconfUnbond(w http.ResponseWriter, r *http.Request) {
 	var res netconf.SetResult
 	if a.call(w, r, "netconf.unbond", netconf.NameArgs{Name: r.PathValue("name")}, &res) {
 		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func (a *app) wireguard(w http.ResponseWriter, r *http.Request) {
+	var st wireguard.Status
+	if a.call(w, r, "wireguard.list", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
 	}
 }
 

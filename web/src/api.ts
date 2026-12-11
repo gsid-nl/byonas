@@ -695,5 +695,59 @@ export const unbondNetwork = (name: string) => request<NetTry>('DELETE', `/api/n
 export const confirmNetwork = (token: string) => request<void>('POST', '/api/network/confirm', { token })
 export const undoNetwork = () => request<void>('POST', '/api/network/undo', {})
 
+// WireGuard tunnels as a client, in /etc/wireguard; the private key stays
+// on the NAS.
+export interface WgPeer {
+  public_key: string
+  endpoint: string
+  allowed_ips: string[]
+  keepalive?: number
+  preshared: boolean
+  full: boolean // all traffic, not some networks
+}
+
+export interface WgTunnel {
+  name: string
+  file?: string
+  address: string[]
+  dns: string[]
+  mtu?: number
+  public_key?: string // this machine's
+  peer?: WgPeer
+  peers: number
+  editable: boolean
+  why?: string
+  active: boolean
+  boot: boolean
+  failed?: boolean
+  handshake?: number // unix seconds
+  rx: number
+  tx: number
+  pending?: { action: string; deadline: number }
+}
+
+export interface WgStatus {
+  installed: boolean
+  resolvconf: boolean
+  tunnels: WgTunnel[]
+}
+
+export interface WgInput {
+  address: string[]
+  dns: string[]
+  mtu: number
+  private_key?: string // empty keeps it, or makes one for a new tunnel
+  peer: { public_key: string; endpoint: string; allowed_ips: string[]; keepalive: number; preshared_key?: string }
+}
+
+const wg = (name: string, rest = '') => `/api/wireguard/${encodeURIComponent(name)}${rest}`
+export const getWireguard = () => request<WgStatus>('GET', '/api/wireguard')
+export const setWireguard = (name: string, t: WgInput) => request<void>('PUT', wg(name), t)
+export const importWireguard = (name: string, conf: string) => request<void>('PUT', wg(name, '/file'), { conf })
+export const turnWireguard = (name: string, on: boolean) => request<void>('PUT', wg(name, '/up'), { on })
+export const bootWireguard = (name: string, on: boolean) => request<void>('PUT', wg(name, '/boot'), { on })
+export const keepWireguard = (name: string) => request<void>('POST', wg(name, '/keep'), {})
+export const deleteWireguard = (name: string) => request<void>('DELETE', wg(name), {})
+
 export const eraseDisk = (disk: string, confirm: string) =>
   request<void>('POST', `/api/disks/${encodeURIComponent(disk)}/erase`, { confirm })

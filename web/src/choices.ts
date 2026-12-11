@@ -843,3 +843,29 @@ export const BOND_MODES: Topic = {
     },
   ],
 }
+
+export const WG_ROUTES: Topic = {
+  title: 'What goes through the tunnel',
+  intro: 'The tunnel takes the traffic to the networks named here (AllowedIPs); the rest goes out as before.',
+  choices: [
+    {
+      value: 'some',
+      name: 'Only some networks',
+      summary: 'Only traffic to the networks you name goes through the tunnel, such as the home network at the other end.',
+      pros: ['The NAS reaches the internet as before, also when the other end is down', 'Nothing changes for the clients that use the NAS'],
+      cons: ['Name every network you want to reach'],
+      best: 'Reaching another site: an office, a second home, a backup machine.',
+    },
+    {
+      value: 'all',
+      name: 'All traffic',
+      summary: 'Everything the NAS sends to the internet goes through the tunnel (0.0.0.0/0 and ::/0); the local network stays direct.',
+      pros: ['The NAS shows up on the internet with the address of the other end', 'The way of a VPN provider'],
+      cons: [
+        'When the other end is down, the NAS reaches no internet: no updates, no app images',
+        'Reaching the NAS from the internet through a port of your router no longer works',
+      ],
+      best: 'A VPN provider, or sending the NAS out through another site.',
+    },
+  ],
+}
