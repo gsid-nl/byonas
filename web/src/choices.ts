@@ -373,3 +373,73 @@ export function growTopic(kind: string, width: number): Topic {
     choices: ways.map((w) => all[w]),
   }
 }
+
+export const RESTART: Topic = {
+  title: 'Restart',
+  intro: 'What Docker does when the app stops by itself, or the NAS starts.',
+  choices: [
+    {
+      value: 'unless-stopped',
+      name: 'unless-stopped',
+      summary: 'Starts again after a crash or a reboot, unless you stopped it.',
+      pros: ['Survives crashes and reboots', 'An app you stopped stays stopped'],
+      cons: ['A crash loop keeps restarting (the Problems filter shows it)'],
+      best: 'Almost every app.',
+    },
+    {
+      value: 'always',
+      name: 'always',
+      summary: 'Starts again after a crash or a reboot, also when you had stopped it.',
+      pros: ['The app is always up'],
+      cons: ['An app you stopped comes back after a reboot or a Docker restart'],
+    },
+    {
+      value: 'on-failure',
+      name: 'on-failure',
+      summary: 'Starts again only when it stops with an error.',
+      pros: ['A task that finishes normally stays finished'],
+      cons: ['Meant for one-off jobs, not for apps that should keep running'],
+    },
+    {
+      value: 'no',
+      name: 'no',
+      summary: 'Never starts again by itself.',
+      pros: ['Full control by hand'],
+      cons: ['After a crash or a reboot the app stays down until you start it'],
+    },
+  ],
+}
+
+export const TAG: Topic = {
+  title: 'Version',
+  intro: 'The part after the colon in the image name says which version runs.',
+  choices: [
+    {
+      value: 'latest',
+      name: 'latest (or no tag)',
+      summary: 'Follows the newest version with every Update.',
+      pros: ['Update always brings the newest version', 'Nothing to change by hand'],
+      cons: ['An update can bring breaking changes without warning', 'The file does not say which version runs (the Version column does)'],
+      best: 'Apps that update smoothly, such as most linuxserver.io images.',
+    },
+    {
+      value: 'pinned',
+      name: 'A fixed version',
+      summary: 'Stays on the version named, such as 1.27 or 10.10.3.',
+      pros: ['Nothing changes until you change the tag', 'Going back is changing the tag back'],
+      cons: [
+        'Newer versions need an edit of the file',
+        'Fixes arrive only within what the tag allows: 1.27 still gets 1.27.x, 1.27.3 gets nothing',
+      ],
+      best: 'Databases, and apps whose updates need care.',
+    },
+  ],
+}
+
+// tagKind says whether an image name follows the newest version.
+export function tagKind(image: string): string {
+  const last = image.slice(image.lastIndexOf('/') + 1)
+  if (last.includes('@')) return 'pinned'
+  const tag = last.includes(':') ? last.slice(last.indexOf(':') + 1) : ''
+  return !tag || tag === 'latest' || tag === 'stable' || tag === 'release' ? 'latest' : 'pinned'
+}

@@ -4,6 +4,7 @@ import {
   checkUpdates,
   createStack,
   getCompose,
+  getDatasets,
   getStackLogs,
   getStacks,
   saveCompose,
@@ -16,6 +17,7 @@ import {
 } from './api'
 import { ago, bytes } from './format'
 import Icon from './Icon.vue'
+import ComposeEditor from './ComposeEditor.vue'
 
 // Apps are Docker Compose stacks: one folder per app in /opt/stacks, as
 // Dockge keeps them. One row per app, filtered and sorted; a row opens to
@@ -26,12 +28,7 @@ const emit = defineEmits<{ unauthorized: [] }>()
 
 const NEW_APP = `services:
   app:
-    image:
     restart: unless-stopped
-    ports:
-      - "8080:80"
-    volumes:
-      - ./data:/data
 `
 
 const stacks = ref<Stack[] | null>(null)
@@ -63,6 +60,21 @@ const tab = ref<'logs' | 'compose'>('logs')
 const logs = ref({ output: '', lines: 300, loading: false })
 const compose = ref({ file: '', content: '', saved: false, loaded: false, saving: false })
 const detailError = ref('')
+
+// What the compose editor suggests and warns about: the datasets as
+// folders, and the ports other apps publish already.
+const folders = ref<string[]>([])
+function loadFolders() {
+  getDatasets()
+    .then((ds) => (folders.value = ds.filter((d) => d.mounted && d.mountpoint).map((d) => d.mountpoint!)))
+    .catch(() => {})
+}
+function usedPorts(except = ''): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const s of stacks.value ?? [])
+    if (s.name !== except) for (const c of s.containers) for (const p of c.ports) out[p.split('->')[0]] = s.name
+  return out
+}
 
 // The new app form.
 const creating = ref<{ name: string; content: string } | null>(null)
@@ -284,6 +296,7 @@ async function loadTab() {
       const { output } = await getStackLogs(s.name, logs.value.lines)
       logs.value.output = output || '(no output yet)'
     } else if (!compose.value.loaded) {
+      loadFolders()
       const { file, content } = await getCompose(s.name)
       compose.value = { file, content, saved: false, loaded: true, saving: false }
     }
@@ -336,7 +349,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
       <p>Docker Compose stacks, one folder per app in /opt/stacks. byonas adds no files of its own: each folder also works with plain docker compose.</p>
     </div>
     <div class="actions">
-      <button type="button" @click="creating = creating ? null : { name: '', content: NEW_APP }"><Icon name="plus" />New app</button>
+      <button type="button" @click="(creating = creating ? null : { name: '', content: NEW_APP }), loadFolders()"><Icon name="plus" />New app</button>
     </div>
   </header>
 
@@ -354,7 +367,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
         Name (also the folder in /opt/stacks)
         <input v-model="creating.name" required pattern="[a-z0-9][a-z0-9_\-]*" maxlength="63" placeholder="for example: jellyfin" spellcheck="false" />
       </label>
-      <textarea v-model="creating.content" class="code" spellcheck="false" aria-label="Compose file" />
+      <ComposeEditor v-model="creating.content" :used-ports="usedPorts()" :folders="folders" />
       <pre v-if="createError" class="error console">{{ createError }}</pre>
       <div class="form-row">
         <button type="submit" class="primary" :disabled="busy === 'create'">{{ busy === 'create' ? 'Checking…' : 'Create' }}</button>
@@ -534,7 +547,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 
                       <template v-else-if="compose.loaded">
                         <label class="small muted mono">{{ s.dir }}/{{ compose.file }}</label>
-                        <textarea v-model="compose.content" class="code" spellcheck="false" aria-label="Compose file" @input="compose.saved = false" />
+                        <ComposeEditor v-model="compose.content" :used-ports="usedPorts(s.name)" :folders="folders" @update:model-value="compose.saved = false" />
                         <div class="form-row">
                           <button type="button" class="primary" :disabled="compose.saving" @click="saveFile(s)">{{ compose.saving ? 'Checking…' : 'Save' }}</button>
                           <span class="muted small">docker compose checks the file first; a file it rejects is not saved.</span>

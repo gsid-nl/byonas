@@ -1368,3 +1368,51 @@ td.empty {
 .disk-pick label:has(:checked) {
   border-color: var(--accent);
 }
+
+/* The compose form: one box per service, rows of ports, folders and
+   variables. */
+.svc {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding: 1rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.svc__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1rem;
+}
+
+.svc__head button {
+  margin-left: auto;
+}
+
+.rowedit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.rowedit__port {
+  width: 7.5rem;
+}
+
+.rowedit__key {
+  width: 12rem;
+}
+
+.rowedit__path {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.rowedit + button,
+.picker > button {
+  align-self: flex-start;
+}

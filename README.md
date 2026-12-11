@@ -46,7 +46,10 @@ on the [GSID blog](https://gsid.nl/en/blog).
   no files of its own. What runs is read from the Docker socket; start, stop, restart, update
   (pull, then up) and remove go through `docker compose` in the background, and the app shows
   how the last one went. An edited compose file is saved only after `docker compose config`
-  accepts it. Editing a compose file is root on the NAS, as it is for anyone in the docker
+  accepts it. A compose file is edited as text or in a form, as the user prefers: per service
+  the image, restart policy, ports, folders and environment. The form writes into the same
+  YAML document (with the `yaml` library), so comments and settings it does not show stay as
+  they were. Editing a compose file is root on the NAS, as it is for anyone in the docker
   group: that is why only the admin group can log in. Per container byonas shows the image's
   version (its OCI label, else `<NAME>_VERSION` in its environment, else the tag), the
   addresses Traefik or caddy-docker-proxy serve it on (from its labels), memory and CPU (from
