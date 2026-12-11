@@ -48,6 +48,9 @@ type Options struct {
 	// certificate covers it, or it is localhost): only there can passkeys
 	// work. nil turns passkeys off.
 	PasskeyHost func(host string) bool
+	// SessionFile keeps sessions over a restart; "" keeps them in memory
+	// only.
+	SessionFile string
 }
 
 // NewHandler returns the complete handler: /api/* and the app around it.
@@ -60,7 +63,7 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		log:         log,
 		daemon:      daemon,
 		static:      static,
-		sessions:    newSessions(),
+		sessions:    openSessions(log, opts.SessionFile),
 		throttle:    newThrottle(),
 		loginSlots:  make(chan struct{}, maxConcurrentLogins),
 		passkeys:    opts.Passkeys,

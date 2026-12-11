@@ -3,6 +3,9 @@ package webapp
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -99,5 +102,37 @@ func TestSessionExpiry(t *testing.T) {
 	}
 	if _, ok := s.get(token); ok {
 		t.Fatal("session outlived sessionMax")
+	}
+}
+
+func TestSessionsSurviveARestart(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "sessions.json")
+	s := openSessions(quiet, file)
+	kept := s.create("guido")
+	gone := s.create("guido")
+	s.delete(gone)
+
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), kept) {
+		t.Fatal("the file holds a token")
+	}
+	if fi, _ := os.Stat(file); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, want 0600", fi.Mode().Perm())
+	}
+
+	s = openSessions(quiet, file) // byonas-web restarted
+	if user, ok := s.get(kept); !ok || user != "guido" {
+		t.Fatal("session lost in the restart")
+	}
+	if _, ok := s.get(gone); ok {
+		t.Fatal("logged-out session back after the restart")
+	}
+
+	os.WriteFile(file, []byte("not json"), 0o600)
+	if s = openSessions(quiet, file); len(s.m) != 0 {
+		t.Fatal("sessions from a broken file")
 	}
 }

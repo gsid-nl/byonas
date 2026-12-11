@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -37,12 +40,81 @@ const (
 	maxConcurrentLogins = 4
 )
 
-// sessions are kept in memory only: a restart of byonas-web logs everyone
-// out, and nothing about a session is ever written to disk.
+// sessions are kept in memory, and in a file when one is given, so that a
+// restart or an upgrade of byonas-web does not log everyone out. The file
+// holds the sha256 of each token, never a token itself: whoever reads it
+// cannot log in with it. It is 0600 in byonas-web's own state directory.
 type sessions struct {
-	mu  sync.Mutex
-	m   map[string]*session // by sha256 of the token
-	now func() time.Time
+	mu    sync.Mutex
+	m     map[string]*session // by sha256 of the token
+	now   func() time.Time
+	file  string
+	saved time.Time
+	log   *slog.Logger
+}
+
+// saveEvery is how often a session being used is written back, so its idle
+// time survives a restart; a login or logout is written at once.
+const saveEvery = 5 * time.Minute
+
+type sessionRecord struct {
+	Key     string    `json:"key"`
+	User    string    `json:"user"`
+	Created time.Time `json:"created"`
+	Seen    time.Time `json:"seen"`
+}
+
+// openSessions returns the sessions saved in file; "" keeps them in memory
+// only. A file that cannot be read means everyone logs in again, nothing
+// worse.
+func openSessions(log *slog.Logger, file string) *sessions {
+	s := newSessions()
+	s.file, s.log = file, log
+	if file == "" {
+		return s
+	}
+	b, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s
+	}
+	var recs []sessionRecord
+	if err == nil {
+		err = json.Unmarshal(b, &recs)
+	}
+	if err != nil {
+		log.Warn("saved sessions not read; everyone logs in again", "err", err)
+		return s
+	}
+	now := s.now()
+	for _, r := range recs {
+		v := &session{user: r.User, created: r.Created, seen: r.Seen}
+		if len(r.Key) == sha256.Size*2 && r.User != "" && !s.expired(v, now) {
+			s.m[r.Key] = v
+		}
+	}
+	return s
+}
+
+// save writes the sessions to the file. s.mu is held.
+func (s *sessions) save() {
+	if s.file == "" {
+		return
+	}
+	s.saved = s.now()
+	recs := make([]sessionRecord, 0, len(s.m))
+	for k, v := range s.m {
+		recs = append(recs, sessionRecord{Key: k, User: v.user, Created: v.created, Seen: v.seen})
+	}
+	b, err := json.Marshal(recs)
+	if err == nil {
+		tmp := s.file + ".tmp"
+		if err = os.WriteFile(tmp, b, 0o600); err == nil {
+			err = os.Rename(tmp, s.file)
+		}
+	}
+	if err != nil {
+		s.log.Warn("sessions not saved; a restart will log everyone out", "err", err)
+	}
 }
 
 type session struct {
@@ -74,6 +146,7 @@ func (s *sessions) create(user string) string {
 		}
 	}
 	s.m[tokenKey(token)] = &session{user: user, created: now, seen: now}
+	s.save()
 	return token
 }
 
@@ -99,6 +172,9 @@ func (s *sessions) get(token string) (string, bool) {
 		return "", false
 	}
 	v.seen = now
+	if now.Sub(s.saved) > saveEvery {
+		s.save()
+	}
 	return v.user, true
 }
 
@@ -106,6 +182,7 @@ func (s *sessions) delete(token string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.m, tokenKey(token))
+	s.save()
 }
 
 // throttle counts wrong passwords per client address.

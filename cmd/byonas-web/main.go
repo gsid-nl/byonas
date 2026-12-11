@@ -31,7 +31,7 @@ func main() {
 	socket := flag.String("socket", "/run/byonas/byonasd.sock", "byonasd's unix socket")
 	certFile := flag.String("tls-cert", "", "certificate file (full chain, PEM); must be readable by user byonas")
 	keyFile := flag.String("tls-key", "", "private key file (PEM) for -tls-cert")
-	stateDir := flag.String("state-dir", "/var/lib/byonas", "where byonas-web keeps passkeys and its self-signed certificate")
+	stateDir := flag.String("state-dir", "/var/lib/byonas", "where byonas-web keeps passkeys, sessions and its self-signed certificate")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -45,7 +45,7 @@ func main() {
 		log.Error("cannot read the passkeys", "err", err)
 		os.Exit(1)
 	}
-	opts := webapp.Options{Socket: *socket, Passkeys: passkeys}
+	opts := webapp.Options{Socket: *socket, Passkeys: passkeys, SessionFile: filepath.Join(*stateDir, "sessions.json")}
 	switch {
 	case *certFile != "":
 		opts.PasskeyHost = func(host string) bool { return tlsconf.Covers(tlsConfig, host) }
