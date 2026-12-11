@@ -18,6 +18,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
+	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -155,6 +156,20 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		func(v *wireguard.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
 	mux.HandleFunc("DELETE /api/wireguard/{name}", a.requireSession(act(a, "wireguard.delete",
 		func(v *wireguard.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("GET /api/openvpn", a.requireSession(a.openvpn))
+	mux.HandleFunc("PUT /api/openvpn/{name}/file", a.requireSession(act(a, "openvpn.import",
+		func(v *openvpn.ImportArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("PUT /api/openvpn/{name}/login", a.requireSession(act(a, "openvpn.login",
+		func(v *openvpn.LoginArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("PUT /api/openvpn/{name}/up", a.requireSession(act(a, "openvpn.turn",
+		func(v *openvpn.OnArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("PUT /api/openvpn/{name}/boot", a.requireSession(act(a, "openvpn.boot",
+		func(v *openvpn.OnArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("POST /api/openvpn/{name}/keep", a.requireSession(act(a, "openvpn.keep",
+		func(v *openvpn.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("DELETE /api/openvpn/{name}", a.requireSession(act(a, "openvpn.delete",
+		func(v *openvpn.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("GET /api/openvpn/{name}/logs", a.requireSession(a.openvpnLogs))
 	mux.HandleFunc("GET /api/smb", a.requireSession(a.smb))
 	mux.HandleFunc("PUT /api/smb/shares/{name}", a.requireSession(act(a, "smb.set",
 		func(v *smb.SetArgs, r *http.Request) { v.Name = r.PathValue("name") })))

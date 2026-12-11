@@ -13,6 +13,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
+	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
@@ -191,6 +192,20 @@ func (a *app) certs(w http.ResponseWriter, r *http.Request) {
 	var st certs.Status
 	if a.call(w, r, "certs.status", nil, &st) {
 		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+func (a *app) openvpn(w http.ResponseWriter, r *http.Request) {
+	var st openvpn.Status
+	if a.call(w, r, "openvpn.list", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+func (a *app) openvpnLogs(w http.ResponseWriter, r *http.Request) {
+	var out openvpn.Logs
+	if a.call(w, r, "openvpn.logs", openvpn.NameArgs{Name: r.PathValue("name")}, &out) {
+		writeJSON(w, http.StatusOK, out)
 	}
 }
 

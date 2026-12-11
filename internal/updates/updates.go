@@ -356,6 +356,7 @@ func (m *Manager) Install(ctx context.Context, what string) error {
 // machine's resolv.conf, the second needs a choice of where it comes from.
 var Installable = map[string][]string{
 	"wireguard-tools":     {"wireguard-tools"},
+	"openvpn":             {"openvpn"},
 	"nfs-kernel-server":   {"nfs-kernel-server"},
 	"samba":               {"samba"},
 	"msmtp-mta":           {"msmtp-mta", "bsd-mailx"},

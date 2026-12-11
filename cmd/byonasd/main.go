@@ -27,6 +27,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
+	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/services"
@@ -110,7 +111,7 @@ var reads = []string{
 	"system.info", "hardware.info", "hardware.history",
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
-	"network.status", "netconf.list", "wireguard.list",
+	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
 	"alerts.status", "shares.list", "smb.list",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
@@ -177,6 +178,15 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("wireguard.keep", wg.HandleKeep)
 	srv.Handle("wireguard.boot", wg.HandleBoot)
 	srv.Handle("wireguard.delete", wg.HandleDelete)
+	ovpn := openvpn.NewManager(log)
+	srv.Handle("openvpn.list", ovpn.HandleList)
+	srv.Handle("openvpn.import", ovpn.HandleImport)
+	srv.Handle("openvpn.login", ovpn.HandleLogin)
+	srv.Handle("openvpn.turn", ovpn.HandleTurn)
+	srv.Handle("openvpn.keep", ovpn.HandleKeep)
+	srv.Handle("openvpn.boot", ovpn.HandleBoot)
+	srv.Handle("openvpn.delete", ovpn.HandleDelete)
+	srv.Handle("openvpn.logs", ovpn.HandleLogs)
 	mail := alerts.NewManager(log)
 	srv.Handle("alerts.status", mail.HandleStatus)
 	srv.Handle("alerts.mail", mail.HandleMail)

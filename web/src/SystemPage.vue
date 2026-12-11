@@ -23,6 +23,7 @@ import Icon from './Icon.vue'
 import InstallButton from './InstallButton.vue'
 import NetworkCard from './NetworkCard.vue'
 import VpnCard from './VpnCard.vue'
+import OpenVpnCard from './OpenVpnCard.vue'
 import CertCard from './CertCard.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
@@ -321,6 +322,9 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
   </section>
 
   <NetworkCard v-else-if="tab === 'network' && network" :network="network" @unauthorized="emit('unauthorized')" @changed="load" />
-  <VpnCard v-else-if="tab === 'vpn'" @unauthorized="emit('unauthorized')" />
+  <template v-else-if="tab === 'vpn'">
+    <VpnCard @unauthorized="emit('unauthorized')" />
+    <OpenVpnCard @unauthorized="emit('unauthorized')" />
+  </template>
   <CertCard v-else-if="tab === 'https'" @unauthorized="emit('unauthorized')" />
 </template>

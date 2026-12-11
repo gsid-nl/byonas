@@ -840,3 +840,39 @@ export const getImageVersions = (image: string) =>
 // in the background, packages.job follows it.
 export const installPackage = (name: string) => request<void>('POST', '/api/packages/install', { name })
 export const getPackageJob = () => request<AptJob | Record<string, never>>('GET', '/api/packages/job')
+
+// OpenVPN connections as a client, in /etc/openvpn/client; the password
+// stays on the NAS.
+export interface OvpnClient {
+  name: string
+  file: string
+  remotes: string[] // host port/proto
+  full: boolean // the file sends all traffic through it
+  auth: boolean // logs in with a username and password
+  user?: string
+  why?: string // why byonas does not start it
+  active: boolean
+  connecting: boolean
+  problem?: string // the last error while connecting
+  failed: boolean
+  boot: boolean
+  interface?: string
+  addresses: string[]
+  pending?: { action: string; deadline: number }
+}
+
+export interface OvpnStatus {
+  installed: boolean
+  clients: OvpnClient[]
+}
+
+const ovpn = (name: string, rest = '') => `/api/openvpn/${encodeURIComponent(name)}${rest}`
+export const getOpenvpn = () => request<OvpnStatus>('GET', '/api/openvpn')
+export const importOpenvpn = (name: string, conf: string, user: string, password: string) =>
+  request<void>('PUT', ovpn(name, '/file'), { conf, user, password })
+export const loginOpenvpn = (name: string, user: string, password: string) => request<void>('PUT', ovpn(name, '/login'), { user, password })
+export const turnOpenvpn = (name: string, on: boolean) => request<void>('PUT', ovpn(name, '/up'), { on })
+export const bootOpenvpn = (name: string, on: boolean) => request<void>('PUT', ovpn(name, '/boot'), { on })
+export const keepOpenvpn = (name: string) => request<void>('POST', ovpn(name, '/keep'), {})
+export const deleteOpenvpn = (name: string) => request<void>('DELETE', ovpn(name), {})
+export const getOpenvpnLogs = (name: string) => request<{ output: string }>('GET', ovpn(name, '/logs'))
