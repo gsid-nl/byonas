@@ -6,13 +6,13 @@ develop/infra/nas/plan-debian13.md and the scripts in develop/infra/nas/stick. C
 
 # From TrueNAS to plain Debian, without a screen
 
-Our NAS at home ran TrueNAS for years: six 4 TB drives in RAIDZ1, an NVMe drive for apps, and nine apps on top, from Plex and Jellyfin to the DNS server for the whole house. It worked, but it felt more and more like an appliance you work around rather than a computer you run. The apps are Docker Compose underneath, except TrueNAS writes those compose files itself and wraps its own layer around them. As soon as you want something the menus don't offer, you are fighting the system.
+My NAS at home ran TrueNAS for years: six 4 TB drives in RAIDZ1, an NVMe drive for apps, and nine apps on top, from Plex and Jellyfin to the DNS server for the whole house. It worked, but it felt more and more like an appliance you work around rather than a computer you run. The apps are Docker Compose underneath, except TrueNAS writes those compose files itself and wraps its own layer around them. As soon as you want something the menus don't offer, you are fighting the system.
 
-So we wanted plain Debian 13: ZFS, Docker Compose and nothing we didn't choose ourselves. There was one problem. The NAS has no monitor, no keyboard and no mouse, and the motherboard has no IPMI or any other management port. We also wanted to keep the case closed. Everything had to happen over the network, and one mistake in the boot path could leave the NAS unreachable.
+So I wanted plain Debian 13: ZFS, Docker Compose and nothing I didn't choose myself. There was one problem. The NAS has no monitor, no keyboard and no mouse, and the motherboard has no IPMI or any other management port. I also wanted to keep the case closed. Everything had to happen over the network, and one mistake in the boot path could leave the NAS unreachable.
 
 ## What had to stay the same
 
-The most important insight came before we started: the apps keep all their settings as long as four things don't change. The same IP address, the same ports, the same paths inside the containers and the same user (uid and gid 568). All app data lives on the ZFS pools, not in the containers. Debian 13 ships OpenZFS 2.3, the same version as TrueNAS, so the pools come along without an upgrade. That last part matters: as long as you never run zpool upgrade, you can always go back.
+The most important insight came before I started: the apps keep all their settings as long as four things don't change. The same IP address, the same ports, the same paths inside the containers and the same user (uid and gid 568). All app data lives on the ZFS pools, not in the containers. Debian 13 ships OpenZFS 2.3, the same version as TrueNAS, so the pools come along without an upgrade. That last part matters: as long as you never run zpool upgrade, you can always go back.
 
 ## First attempt: running the installer blind
 
@@ -24,7 +24,7 @@ Lesson one: you try something blind in the boot path of a headless machine once.
 
 The idea: let TrueNAS boot as it always does, and jump from the running system into Debian. Linux can do that with kexec: you load a new kernel into memory and start it directly, without going through the firmware and without touching the boot order. If it goes wrong, a power cycle brings TrueNAS back.
 
-1. **Build a complete Debian image, not an installer.** On the workstation, a script uses debootstrap in a container to build a ready-to-run Debian 13: kernel, ZFS, Docker, SSH with our key, networking via DHCP on the NAS's MAC address. The SSH host keys and the ZFS hostid from TrueNAS go in as well, so SSH doesn't complain about a different server and ZFS sees the pools as belonging to the same machine. The bootloader only goes on the removable-media path; the firmware's boot variables stay untouched.
+1. **Build a complete Debian image, not an installer.** On the workstation, a script uses debootstrap in a container to build a ready-to-run Debian 13: kernel, ZFS, Docker, SSH with my key, networking via DHCP on the NAS's MAC address. The SSH host keys and the ZFS hostid from TrueNAS go in as well, so SSH doesn't complain about a different server and ZFS sees the pools as belonging to the same machine. The bootloader only goes on the removable-media path; the firmware's boot variables stay untouched.
 2. **Test it in a virtual machine first.** The image boots in QEMU with UEFI before it ever goes near the NAS.
 3. **Write it to a USB stick and verify.** After writing, the script compares the stick byte for byte with the image.
 4. **Jump from TrueNAS to the stick.** Load the kernel and initramfs from the stick with kexec and start them. Half a minute later Debian was running, on the same NAS, with the drives attached as before.
@@ -45,7 +45,7 @@ zfs mount -a
 ```
 
 6. **Move the apps over.** A script turns the compose files TrueNAS generates into ordinary compose files: without the helper container that sets permissions, with the same images, ports and paths.
-7. **Move to the internal NVMe.** Running from a stick is not where you want to end up. The old TrueNAS boot partition became ext4 and got a copy of the system. Debian's bootloader went to exactly the path the existing boot entry in the firmware already pointed to, so nothing in the firmware had to change. Before the real reboot, we booted the NVMe in QEMU on the NAS itself, using that exact boot path.
+7. **Move to the internal NVMe.** Running from a stick is not where you want to end up. The old TrueNAS boot partition became ext4 and got a copy of the system. Debian's bootloader went to exactly the path the existing boot entry in the firmware already pointed to, so nothing in the firmware had to change. Before the real reboot, I booted the NVMe in QEMU on the NAS itself, using that exact boot path.
 
 ```bash
 grub-install --target=x86_64-efi --efi-directory=/boot/efi \
@@ -66,6 +66,6 @@ There is no such thing as a migration without bumps, and the bumps are the most 
 
 ## The result
 
-The NAS runs Debian 13 from the internal NVMe. All ten containers are healthy, the GPU handles transcoding for Plex and Jellyfin, NFS works, and the Google Drive sync, the monthly scrubs and the nightly SMART tests have become systemd timers. Should we ever need it, there is a full copy of the old TrueNAS boot drive on the pool.
+The NAS runs Debian 13 from the internal NVMe. All ten containers are healthy, the GPU handles transcoding for Plex and Jellyfin, NFS works, and the Google Drive sync, the monthly scrubs and the nightly SMART tests have become systemd timers. Should I ever need it, there is a full copy of the old TrueNAS boot drive on the pool.
 
-What's missing is a pleasant way to manage it all. Cockpit works, but it is very basic, and ZFS, apps and shares are spread over separate plugins and tools. That's what we are starting on now: byonas, Build Your Own NAS. An open source control panel for a NAS on plain Debian, which takes over nothing Debian already does well. In the next post: what byonas should become, and what it deliberately won't be.
+What's missing is a pleasant way to manage it all. Cockpit works, but it is very basic, and ZFS, apps and shares are spread over separate plugins and tools. That's what I am starting on now: byonas, Build Your Own NAS. An open source control panel for a NAS on plain Debian, which takes over nothing Debian already does well. In the next post: what byonas should become, and what it deliberately won't be.

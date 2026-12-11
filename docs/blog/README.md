@@ -8,8 +8,9 @@ Everything above the first `---` in a draft is notes and is not published; the H
 Code blocks with a language after the backticks (```go, ```bash, ```yaml) become highlighted blocks
 on the site; the language can still be changed in the CeeMS editor.
 
-## How we write them
+## How I write them
 
+- First person singular ("I"), never "we": it is my NAS and my build.
 - Every step worth reading about gets a post, including what went wrong.
 - No internal IP addresses, customer hostnames or passwords in a post.
 - Every post has a card on the byonas board: draft in Review, Done once published.
