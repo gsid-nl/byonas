@@ -6,6 +6,8 @@ import Icon from './Icon.vue'
 import UsageBar from './UsageBar.vue'
 import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
+import ChoiceHelp from './ChoiceHelp.vue'
+import { dataDisks, layoutFacts, layoutKind, LAYOUTS, NOZFS } from './choices'
 
 // Pools in detail: layout, errors and scrubs. A scrub reads every block and
 // checks it against its checksum, repairing from the other copies: the
@@ -83,7 +85,12 @@ onBeforeUnmount(() => window.clearInterval(timer))
   </header>
 
   <p v-if="error" class="error" role="alert">{{ error }}</p>
-  <p v-if="pools && !pools.length" class="card empty">There are no ZFS pools on this machine.</p>
+  <section v-if="pools && !pools.length" class="card">
+    <p class="empty">There are no ZFS pools on this machine.</p>
+    <div class="card__body">
+      <ChoiceHelp :topic="NOZFS" heading />
+    </div>
+  </section>
 
   <div v-if="pools?.length" class="grid grid--pools">
     <article v-for="p in pools" :key="p.name" class="card">
@@ -119,6 +126,11 @@ onBeforeUnmount(() => window.clearInterval(timer))
           <h3 class="eyebrow">Made of</h3>
           <VdevTree :vdevs="p.vdevs" :disks="disks" />
         </div>
+
+        <details class="help">
+          <summary>Compare layouts</summary>
+          <ChoiceHelp :topic="LAYOUTS" :current="layoutKind(p.vdevs)" current-label="this pool" :facts="layoutFacts(dataDisks(p.vdevs))" />
+        </details>
       </div>
     </article>
   </div>

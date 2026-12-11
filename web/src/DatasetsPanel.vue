@@ -15,6 +15,8 @@ import {
 } from './api'
 import { ago, bytes, parseSchedule, schedule, SNAPSHOT_KINDS, type SnapshotKind } from './format'
 import Icon from './Icon.vue'
+import ChoiceHelp from './ChoiceHelp.vue'
+import { ATIME, COMPRESSION as COMPRESSION_HELP, QUOTA, SNAPSHOTS } from './choices'
 
 // Datasets are where data lives: one per kind of data (media, photos,
 // backups), each with its own quota, compression and snapshots. A snapshot is
@@ -177,6 +179,13 @@ const destroy = (d: Dataset) =>
     open.value = ''
   })
 
+// The kind of schedule a dataset follows, as a SNAPSHOTS choice.
+function scheduleKind(d: Dataset): string {
+  const v = d.schedule.value
+  if (!v || v === 'off' || schedule(v) === 'off') return 'off'
+  return schedule(v) === schedule(STANDARD) ? 'standard' : 'custom'
+}
+
 function inheritLabel(d: Dataset, prop: 'compression' | 'atime'): string {
   const p = d[prop]
   return p.source === 'local' ? 'inherit' : `inherit (${p.value})`
@@ -292,6 +301,12 @@ defineExpose({ load })
                       </label>
                       <button type="submit" :disabled="busy">Save</button>
                     </form>
+                    <details class="help">
+                      <summary>Which to choose?</summary>
+                      <ChoiceHelp :topic="COMPRESSION_HELP" :current="current.compression.value.split('-')[0]" heading />
+                      <ChoiceHelp :topic="ATIME" :current="current.atime.value" heading />
+                      <ChoiceHelp :topic="QUOTA" :current="current.quota ? 'quota' : 'none'" heading />
+                    </details>
                   </section>
 
                   <section>
@@ -318,6 +333,10 @@ defineExpose({ load })
                       Taken every hour, for this dataset and the ones inside it. Past the number to keep, the oldest
                       automatic snapshot goes; snapshots taken by hand are never removed.
                     </p>
+                    <details class="help">
+                      <summary>Which to choose?</summary>
+                      <ChoiceHelp :topic="SNAPSHOTS" :current="scheduleKind(current)" />
+                    </details>
                   </section>
 
                   <section>

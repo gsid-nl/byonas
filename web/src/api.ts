@@ -221,6 +221,8 @@ export interface Smart {
   last_test?: SelfTest
   testing?: number
   can_test: boolean
+  short_minutes?: number
+  long_minutes?: number
   read: number
 }
 

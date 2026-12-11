@@ -2,6 +2,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getDisks, startSelfTest, Unauthorized, type Disk, type DiskUse } from './api'
 import { ago, bytes, hours } from './format'
+import ChoiceHelp from './ChoiceHelp.vue'
+import { SELFTEST } from './choices'
 
 // Every physical disk: what it is, what it is used for, and what it says
 // about its own health. SMART is read at most every 10 minutes, and a disk
@@ -81,6 +83,17 @@ function health(d: Disk): Health {
   return { text: 'Healthy', cls: 'ok' }
 }
 
+// How long the disk itself says its self-tests take.
+function minutes(n?: number): string {
+  if (!n) return ''
+  return n < 120 ? `${n} minutes` : `about ${Math.round(n / 60)} hours`
+}
+function testFacts(d: Disk): Record<string, string[]> {
+  const s = d.smart
+  const f = (n?: number) => (n ? [`This disk: ${minutes(n)}`] : [])
+  return { short: f(s?.short_minutes), long: f(s?.long_minutes) }
+}
+
 onMounted(() => {
   load()
   timer = window.setInterval(load, 60_000)
@@ -147,10 +160,13 @@ onBeforeUnmount(() => window.clearInterval(timer))
 
           <div v-if="d.smart.can_test" class="scrub">
             <span v-if="d.smart.testing">Self-test running: {{ d.smart.testing }}% to go.</span>
-            <span v-else class="muted small">A short test takes minutes, a long one reads the whole disk (hours).</span>
+            <details v-else class="help">
+              <summary>Short or long?</summary>
+              <ChoiceHelp :topic="SELFTEST" :facts="testFacts(d)" />
+            </details>
             <span v-if="!d.smart.testing" class="actions">
-              <button type="button" class="compact" :disabled="busy === d.name" @click="test(d, 'short')">Short test</button>
-              <button type="button" class="compact" :disabled="busy === d.name" @click="test(d, 'long')">Long test</button>
+              <button type="button" class="compact" :disabled="busy === d.name" :title="minutes(d.smart.short_minutes)" @click="test(d, 'short')">Short test</button>
+              <button type="button" class="compact" :disabled="busy === d.name" :title="minutes(d.smart.long_minutes)" @click="test(d, 'long')">Long test</button>
             </span>
           </div>
           <p v-if="d.smart.standby" class="muted small">Asleep now; these are the values from {{ ago(d.smart.read) }}.</p>
