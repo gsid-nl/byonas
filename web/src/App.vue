@@ -21,6 +21,7 @@ import { go, route } from './nav'
 // undefined while the session is being checked, null when logged out.
 const user = ref<string | null | undefined>(undefined)
 const name = ref('') // the full name, when the account has one
+const readOnly = ref(false)
 const error = ref('')
 type Page = 'overview' | 'storage' | 'disks' | 'shares' | 'apps' | 'alerts' | 'system' | 'profile' | 'passkeys'
 const tabs: { id: Page; label: string }[] = [
@@ -40,6 +41,7 @@ async function check() {
   try {
     const s = await getSession()
     name.value = s.name ?? ''
+    readOnly.value = !!s.read_only
     user.value = s.user
   } catch (e) {
     if (e instanceof Unauthorized) user.value = null
@@ -112,6 +114,12 @@ onMounted(() => {
         </button>
       </nav>
       <div class="topbar__end">
+        <span
+          v-if="readOnly"
+          class="badge info"
+          title="byonas shows everything but changes nothing: every change is refused. To allow changes, remove -read-only from /etc/default/byonasd and restart byonasd."
+          >Read-only</span
+        >
         <ThemeSwitch />
         <NotesMenu @overview="go('overview')" @unauthorized="user = null" />
         <UserMenu :user="user" :name="name" @go="go" @logout="doLogout" />

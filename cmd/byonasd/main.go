@@ -44,15 +44,20 @@ func main() {
 	group := flag.String("group", "byonas", "group that may use the socket (byonas-web runs in it)")
 	adminGroup := flag.String("admin-group", "sudo", "group whose members may log in to byonas")
 	pamService := flag.String("pam-service", "byonas", "PAM service for logins (/etc/pam.d/<name>)")
+	readOnly := flag.Bool("read-only", false, "show everything, change nothing: every action that would change the system is refused, and -snapshot-run does nothing")
 	snapshotRun := flag.Bool("snapshot-run", false, "take and prune automatic snapshots once, then exit ("+schedule.Unit+".timer runs this every hour)")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if *snapshotRun {
+		if *readOnly {
+			log.Info("read-only: no snapshots taken or removed")
+			return
+		}
 		os.Exit(runSchedule(log))
 	}
 	logins := login.NewChecker(log, *pamService, *adminGroup)
-	if err := run(log, *socket, *group, logins); err != nil {
+	if err := run(log, *socket, *group, logins, *readOnly); err != nil {
 		log.Error("byonasd stopped", "err", err)
 		os.Exit(1)
 	}
@@ -69,7 +74,7 @@ func runSchedule(log *slog.Logger) int {
 	return 0
 }
 
-func run(log *slog.Logger, socket, group string, logins *login.Checker) error {
+func run(log *slog.Logger, socket, group string, logins *login.Checker, readOnly bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -83,9 +88,30 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker) error {
 	hw := hardware.NewReader()
 	go hw.Run(ctx, 5*time.Second)
 	register(log, srv, logins, hw)
+	srv.Handle("daemon.mode", func(context.Context, json.RawMessage) (any, error) {
+		return struct {
+			ReadOnly bool `json:"read_only"`
+		}{readOnly}, nil
+	})
+	if readOnly {
+		srv.ReadOnly(reads...)
+		log.Info("read-only: only actions that change nothing run")
+	}
 
 	log.Info("listening", "socket", socket)
 	return srv.Serve(ctx, ln)
+}
+
+// reads are the actions that change nothing: with -read-only, the only
+// ones byonasd runs. auth.login and auth.account check a login.
+var reads = []string{
+	"daemon.mode", "auth.login", "auth.account",
+	"system.info", "hardware.info", "hardware.history",
+	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
+	"disks.list", "services.list", "services.logs", "updates.status",
+	"network.status", "netconf.list", "wireguard.list",
+	"alerts.status", "shares.list", "smb.list",
+	"stacks.list", "stacks.logs", "stacks.compose",
 }
 
 // register is the complete list of what byonasd will do. Adding an action is

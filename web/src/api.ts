@@ -157,6 +157,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
 export interface Session {
   user: string
   name?: string // the full name, when the account has one
+  read_only?: boolean // byonasd changes nothing: every change is refused
 }
 
 export interface Profile {

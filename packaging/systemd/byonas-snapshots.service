@@ -7,7 +7,8 @@ ConditionPathExists=/dev/zfs
 
 [Service]
 Type=oneshot
-ExecStart=/usr/sbin/byonasd -snapshot-run
+EnvironmentFile=-/etc/default/byonasd
+ExecStart=/usr/sbin/byonasd -snapshot-run $BYONASD_ARGS
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=yes

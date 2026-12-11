@@ -250,6 +250,20 @@ type loginRequest struct {
 type sessionResponse struct {
 	User string `json:"user"`
 	Name string `json:"name,omitempty"` // the full name, when the account has one
+	// ReadOnly: byonasd runs read-only, so every change is refused.
+	ReadOnly bool `json:"read_only,omitempty"`
+}
+
+// sessionOf is the session as the page gets it, with byonasd's mode.
+func (a *app) sessionOf(r *http.Request, user string) sessionResponse {
+	s := sessionFor(user)
+	var mode struct {
+		ReadOnly bool `json:"read_only"`
+	}
+	if a.daemon.Call(r.Context(), "daemon.mode", nil, &mode) == nil {
+		s.ReadOnly = mode.ReadOnly
+	}
+	return s
 }
 
 var refusals = map[string]struct {
@@ -340,7 +354,7 @@ func (a *app) startSession(w http.ResponseWriter, r *http.Request, addr, user st
 		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 	})
-	writeJSON(w, http.StatusOK, sessionFor(user))
+	writeJSON(w, http.StatusOK, a.sessionOf(r, user))
 }
 
 func (a *app) logout(w http.ResponseWriter, r *http.Request) {
@@ -365,7 +379,7 @@ func (a *app) session(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, apiError{Error: "Not logged in."})
 		return
 	}
-	writeJSON(w, http.StatusOK, sessionFor(user))
+	writeJSON(w, http.StatusOK, a.sessionOf(r, user))
 }
 
 func (a *app) currentUser(r *http.Request) (string, bool) {

@@ -1,0 +1,9 @@
+# Options for byonasd; run "byonasd -h" for all of them. After a change:
+#   systemctl restart byonasd
+#
+# Read-only: byonas shows everything but changes nothing. Every change made
+# on its pages is refused, and the automatic snapshots are skipped. Handy to
+# try byonas on a machine that is already in use:
+#
+#   BYONASD_ARGS="-read-only"
+BYONASD_ARGS=""

@@ -4,7 +4,8 @@ Documentation=https://github.com/gsid-nl/byonas
 After=zfs.target
 
 [Service]
-ExecStart=/usr/sbin/byonasd
+EnvironmentFile=-/etc/default/byonasd
+ExecStart=/usr/sbin/byonasd $BYONASD_ARGS
 # /run/byonas holds the socket. The directory may be entered by anyone; the
 # socket itself is 0660 root:byonas.
 RuntimeDirectory=byonas

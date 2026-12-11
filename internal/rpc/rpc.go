@@ -79,6 +79,26 @@ type Server struct {
 	timeout  time.Duration
 	mu       sync.RWMutex
 	handlers map[string]Handler
+	// reads, when set: the server runs read-only, only these actions.
+	reads map[string]bool
+}
+
+// ReadOnlyMessage is the answer to a change while the server is read-only.
+const ReadOnlyMessage = "byonas runs read-only and changes nothing. To allow changes, remove -read-only from /etc/default/byonasd and restart byonasd."
+
+// ReadOnly lets only the actions named run, all of them registered: the
+// server shows, but changes nothing. Any other action is refused, so one
+// added later is refused too until it is named here.
+func (s *Server) ReadOnly(actions ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reads = map[string]bool{}
+	for _, a := range actions {
+		if _, ok := s.handlers[a]; !ok {
+			panic("rpc: read-only action not registered: " + a)
+		}
+		s.reads[a] = true
+	}
 }
 
 // NewServer returns a server with no actions. timeout bounds one request,
@@ -142,9 +162,13 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 func (s *Server) Dispatch(ctx context.Context, req Request) Response {
 	s.mu.RLock()
 	h, ok := s.handlers[req.Action]
+	refused := s.reads != nil && !s.reads[req.Action]
 	s.mu.RUnlock()
 	if !ok {
 		return Response{Error: &Error{Code: CodeUnknownAction, Message: "no such action: " + req.Action}}
+	}
+	if refused {
+		return Response{Error: &Error{Code: CodeFailed, Message: ReadOnlyMessage}}
 	}
 	result, err := h(ctx, req.Args)
 	if err != nil {

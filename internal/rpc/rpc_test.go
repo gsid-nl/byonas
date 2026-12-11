@@ -57,3 +57,20 @@ func TestDispatch(t *testing.T) {
 		})
 	}
 }
+
+func TestReadOnly(t *testing.T) {
+	s := testServer()
+	s.ReadOnly("echo")
+	if r := s.Dispatch(context.Background(), Request{Action: "echo", Args: json.RawMessage(`{"name":"a"}`)}); r.Error != nil {
+		t.Errorf("a read refused: %v", r.Error)
+	}
+	if r := s.Dispatch(context.Background(), Request{Action: "broken"}); r.Error == nil || r.Error.Message != ReadOnlyMessage {
+		t.Errorf("a change ran: %+v", r.Error)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("an unknown read action was accepted")
+		}
+	}()
+	s.ReadOnly("ecko")
+}
