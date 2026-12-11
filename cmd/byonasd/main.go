@@ -112,7 +112,7 @@ var reads = []string{
 	"disks.list", "services.list", "services.logs", "updates.status",
 	"network.status", "netconf.list", "wireguard.list",
 	"alerts.status", "shares.list", "smb.list",
-	"stacks.list", "stacks.logs", "stacks.compose",
+	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
 	"certs.status", "certs.set", "certs.renew",
@@ -195,6 +195,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("stacks.check", apps.HandleCheck)
 	srv.Handle("stacks.logs", apps.HandleLogs)
 	srv.Handle("stacks.compose", apps.HandleCompose)
+	srv.Handle("stacks.versions", apps.HandleVersions)
 	srv.Handle("stacks.save", apps.HandleSave)
 	srv.Handle("stacks.create", apps.HandleCreate)
 	diskActions := disks.NewActions(log)

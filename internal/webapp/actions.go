@@ -230,6 +230,13 @@ func (a *app) stackCompose(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (a *app) imageVersions(w http.ResponseWriter, r *http.Request) {
+	var out stacks.Versions
+	if a.call(w, r, "stacks.versions", stacks.VersionsArgs{Image: r.URL.Query().Get("image")}, &out) {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
 func (a *app) datasets(w http.ResponseWriter, r *http.Request) {
 	var list []zfs.Dataset
 	if a.call(w, r, "datasets.list", nil, &list) {

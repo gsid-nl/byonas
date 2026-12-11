@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, ref, watch } from 'vue'
-import { newService, read, write, type Compose, type Service } from './compose'
+import { describe, isPath, newService, portExtras, read, volumeExtras, write, type Compose, type Service } from './compose'
 import { RESTART, TAG, tagKind } from './choices'
 import ChoiceDetail from './ChoiceDetail.vue'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
+import ImageVersions from './ImageVersions.vue'
 
 // A compose file, edited part by part in a form or as text: the user picks,
 // and the choice is remembered. The text is what is saved; the form writes
@@ -139,6 +140,7 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
             <input v-model.trim="s.image" class="mono" spellcheck="false" :disabled="!!s.build" placeholder="for example: lscr.io/linuxserver/jellyfin:latest" />
           </label>
           <p v-if="s.build" class="muted small">Built from {{ s.build }}: change that in the text.</p>
+          <ImageVersions v-else-if="s.image" :image="s.image" @set="(img) => (s.image = img)" />
           <template #help>
             <p>The app to run, as its documentation names it: name:version from Docker Hub or another registry.</p>
             <ChoiceDetail v-if="s.image && !s.build" :choice="tagChoice(s.image)" summary />
@@ -157,8 +159,14 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
             <label class="check"><input v-model="p.udp" type="checkbox" /> UDP</label>
             <button type="button" class="icon-btn" title="Remove" aria-label="Remove port" @click="s.ports.splice(j, 1)"><Icon name="cross" /></button>
             <span v-if="portClash(s, i, j)" class="small bad-text">{{ portClash(s, i, j) }}</span>
+            <span v-if="portExtras(p).length" class="small muted">Also: <span class="mono">{{ portExtras(p).join(', ') }}</span></span>
           </div>
-          <p v-if="s.keptPorts.length" class="muted small">{{ s.keptPorts.length }} more in long form, kept as they are (see the text).</p>
+          <div v-if="s.keptPorts.length" class="muted small">
+            Kept as written, change these in the text:
+            <ul class="kept">
+              <li v-for="(k, j) in s.keptPorts" :key="j" class="mono">{{ describe(k) }}</li>
+            </ul>
+          </div>
           <button type="button" class="compact" @click="s.ports.push({ host: '', container: '', udp: false })"><Icon name="plus" />Add port</button>
         </fieldset>
           <template #help>
@@ -177,8 +185,15 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
             <label class="check"><input v-model="v.ro" type="checkbox" /> read-only</label>
             <button type="button" class="icon-btn" title="Remove" aria-label="Remove folder" @click="s.volumes.splice(j, 1)"><Icon name="cross" /></button>
             <span v-if="!v.host && v.container" class="small muted">No folder on the NAS: Docker keeps this in a volume of its own.</span>
+            <span v-else-if="v.host && !isPath(v.host)" class="small muted">A Docker volume named {{ v.host }}, not a folder on the NAS.</span>
+            <span v-if="volumeExtras(v).length" class="small muted">Also: <span class="mono">{{ volumeExtras(v).join(', ') }}</span></span>
           </div>
-          <p v-if="s.keptVolumes.length" class="muted small">{{ s.keptVolumes.length }} more with special options, kept as they are (see the text).</p>
+          <div v-if="s.keptVolumes.length" class="muted small">
+            Kept as written, change these in the text:
+            <ul class="kept">
+              <li v-for="(k, j) in s.keptVolumes" :key="j" class="mono">{{ describe(k) }}</li>
+            </ul>
+          </div>
           <button type="button" class="compact" @click="s.volumes.push({ host: '', container: '', ro: false })"><Icon name="plus" />Add folder</button>
         </fieldset>
           <template #help>

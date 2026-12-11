@@ -2326,3 +2326,26 @@ td.empty {
 .modal--wide {
   width: min(84rem, 96vw);
 }
+
+/* What the registry says under an image name. */
+.versions {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.versions p {
+  margin: 0;
+}
+
+.versions__newer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* Entries the compose form shows but cannot edit. */
+.kept {
+  margin: 0.25rem 0 0;
+  padding-left: 1.2rem;
+}

@@ -783,3 +783,18 @@ export const deleteWireguard = (name: string) => request<void>('DELETE', wg(name
 
 export const eraseDisk = (disk: string, confirm: string) =>
   request<void>('POST', `/api/disks/${encodeURIComponent(disk)}/erase`, { confirm })
+
+// What the registry says about an image: what its tag points to now and
+// the newer versions next to it.
+export interface ImageVersions {
+  repo: string
+  tag: string
+  digest: string
+  current: string
+  current_error?: string
+  newer: string[]
+  tags_error?: string
+}
+
+export const getImageVersions = (image: string) =>
+  request<ImageVersions>('GET', `/api/images/versions?image=${encodeURIComponent(image)}`)

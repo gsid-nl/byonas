@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,6 +62,7 @@ type Manager struct {
 	imageEnv       func(ctx context.Context, id string) ([]string, error)
 	containerImage func(ctx context.Context, id string) (string, error)
 	remoteDigest   func(ctx context.Context, ref string) (string, error)
+	tags           func(ctx context.Context, repo string) ([]string, error)
 	now            func() time.Time
 
 	// Cgroups is the cgroup file system, for memory and CPU; settle is the
@@ -68,6 +70,7 @@ type Manager struct {
 	Cgroups string
 	settle  time.Duration
 	d       details
+	vc      versionsCache
 }
 
 type job struct {
@@ -84,6 +87,11 @@ func NewManager(log *slog.Logger) *Manager {
 	m.imageEnv = func(ctx context.Context, id string) ([]string, error) { return imageEnv(ctx, m.Socket, id) }
 	m.containerImage = func(ctx context.Context, id string) (string, error) { return containerImage(ctx, m.Socket, id) }
 	m.remoteDigest = func(ctx context.Context, ref string) (string, error) { return remoteDigest(ctx, m.Socket, ref) }
+	registry := &http.Client{Timeout: 20 * time.Second}
+	m.tags = func(ctx context.Context, repo string) ([]string, error) {
+		host, path := registryOf(repo)
+		return registryTags(ctx, registry, "https://"+host, path)
+	}
 	m.d.init()
 	return m
 }

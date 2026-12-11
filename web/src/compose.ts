@@ -2,21 +2,25 @@
 // policy, ports, folders and environment. The YAML text stays the source:
 // read() takes what the form can show from it, write() puts the form's
 // values back into the same document, so comments and everything the form
-// does not know (healthchecks, networks, labels, long-syntax ports) stay as
-// they were.
+// does not know (healthchecks, networks, labels, the options of a long
+// form port or folder) stay as they were.
 
 import { Document, isMap, parseDocument, Scalar, type YAMLMap } from 'yaml'
 
+type LongEntry = Record<string, unknown>
+
 export interface PortRow {
-  host: string
+  host: string // [address:]port on the NAS
   container: string
   udp: boolean
+  long?: LongEntry // written in long form (target:, published:): written back so
 }
 
 export interface VolumeRow {
-  host: string
+  host: string // folder on the NAS, or the name of a Docker volume
   container: string
   ro: boolean
+  long?: LongEntry // written in long form (type:, source:, target:): written back so
 }
 
 export interface EnvRow {
@@ -72,6 +76,71 @@ function parsePort(p: string): PortRow | undefined {
   return { host: parts.join(':'), container, udp: proto === 'udp' }
 }
 
+const isObj = (x: unknown): x is LongEntry => !!x && typeof x === 'object' && !Array.isArray(x)
+const scalar = (x: unknown) => typeof x === 'string' || typeof x === 'number'
+
+// parseLongPort reads a port in long form: target, published, protocol,
+// host_ip. Other keys (mode, name) stay in the entry.
+function parseLongPort(p: LongEntry): PortRow | undefined {
+  if (!scalar(p.target) || (p.published != null && !scalar(p.published)) || (p.host_ip != null && typeof p.host_ip !== 'string')) return undefined
+  if (p.protocol != null && p.protocol !== 'tcp' && p.protocol !== 'udp') return undefined
+  const published = p.published == null ? '' : String(p.published)
+  return { host: p.host_ip ? `${p.host_ip}:${published}` : published, container: String(p.target), udp: p.protocol === 'udp', long: p }
+}
+
+// The extra options of a long form port, for the form to name.
+export function portExtras(r: PortRow): string[] {
+  if (!r.long) return []
+  return Object.entries(r.long)
+    .filter(([k, v]) => !['target', 'published', 'protocol', 'host_ip'].includes(k) && !(k === 'mode' && v === 'ingress'))
+    .map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+}
+
+// isPath says whether a volume's source is a folder on the NAS rather than
+// the name of a Docker volume.
+export const isPath = (host: string) => /^[/.~$]/.test(host)
+
+// parseLongVolume reads a folder in long form: a bind mount or a volume,
+// with source, target and read_only. Its options (bind:, volume:) stay in
+// the entry.
+function parseLongVolume(v: LongEntry): VolumeRow | undefined {
+  if (v.type !== 'bind' && v.type !== 'volume') return undefined // tmpfs, image, npipe: kept as written
+  if (typeof v.target !== 'string' || (v.source != null && typeof v.source !== 'string')) return undefined
+  if (v.read_only != null && typeof v.read_only !== 'boolean') return undefined
+  return { host: (v.source as string) ?? '', container: v.target, ro: v.read_only === true, long: v }
+}
+
+// Options that are what Docker does anyway; the form does not name them.
+const DEFAULTS: Record<string, unknown> = { propagation: 'rprivate', create_host_path: false, nocopy: false }
+
+// The extra options of a long form folder, for the form to name.
+export function volumeExtras(r: VolumeRow): string[] {
+  if (!r.long) return []
+  const out: string[] = []
+  for (const [k, v] of Object.entries(r.long)) {
+    if (['type', 'source', 'target', 'read_only'].includes(k)) continue
+    if (isObj(v)) {
+      for (const [ok, ov] of Object.entries(v)) if (DEFAULTS[ok] !== ov) out.push(`${ok} ${String(ov)}`)
+    } else {
+      out.push(`${k} ${String(v)}`)
+    }
+  }
+  return out
+}
+
+// describe names an entry the form cannot show, in one line.
+export function describe(x: unknown): string {
+  if (!isObj(x)) return String(x)
+  const from = x.source ?? x.published ?? ''
+  const to = x.target ?? ''
+  const kind = x.type ?? x.protocol ?? ''
+  const rest = Object.entries(x)
+    .filter(([k]) => !['source', 'published', 'target', 'type', 'protocol'].includes(k))
+    .map(([k, v]) => `${k} ${isObj(v) ? Object.entries(v).map(([a, b]) => `${a} ${String(b)}`).join(', ') : String(v)}`)
+  const where = from ? `${String(from)} → ${String(to)}` : to ? `at ${String(to)}` : ''
+  return [kind, where, rest.length ? `(${rest.join('; ')})` : ''].filter(Boolean).join(' ')
+}
+
 function parseVolume(v: string): VolumeRow | undefined {
   const parts = v.split(':')
   if (parts.length === 1) return { host: '', container: v, ro: false }
@@ -98,12 +167,12 @@ export function read(text: string): { compose?: Compose; error?: string } {
     svc.build = s.build == null ? '' : typeof s.build === 'string' ? s.build : 'a Dockerfile'
     svc.restart = s.restart == null ? '' : String(s.restart)
     for (const p of (s.ports as unknown[]) ?? []) {
-      const row = typeof p === 'string' || typeof p === 'number' ? parsePort(String(p)) : undefined
+      const row = scalar(p) ? parsePort(String(p)) : isObj(p) ? parseLongPort(p) : undefined
       if (row) svc.ports.push(row)
       else svc.keptPorts.push(p)
     }
     for (const v of (s.volumes as unknown[]) ?? []) {
-      const row = typeof v === 'string' ? parseVolume(v) : undefined
+      const row = typeof v === 'string' ? parseVolume(v) : isObj(v) ? parseLongVolume(v) : undefined
       if (row) svc.volumes.push(row)
       else svc.keptVolumes.push(v)
     }
@@ -138,6 +207,53 @@ function setOrDelete(doc: Document, path: string[], value: unknown) {
   } else if (JSON.stringify(now ?? null) !== JSON.stringify(value)) {
     doc.setIn(path, doc.createNode(value))
   }
+}
+
+// sameType keeps a number a number: published: 8096 stays a number,
+// published: "8096" a string.
+function sameType(was: unknown, now: string): string | number {
+  return typeof was !== 'string' && /^\d+$/.test(now) ? Number(now) : now
+}
+
+// writePort writes a row: short form, or long form when it was written so,
+// with the keys it had in their order.
+function writePort(p: PortRow): unknown {
+  const host = p.host.trim()
+  const container = p.container.trim()
+  if (!p.long) return `${host ? host + ':' : ''}${container}${p.udp ? '/udp' : ''}`
+  const out: LongEntry = { ...p.long }
+  const i = host.lastIndexOf(':')
+  const ip = i >= 0 ? host.slice(0, i) : ''
+  const published = i >= 0 ? host.slice(i + 1) : host
+  out.target = sameType(p.long.target, container)
+  if (published) out.published = sameType(p.long.published, published)
+  else delete out.published
+  if (ip) out.host_ip = ip
+  else delete out.host_ip
+  if (p.udp) out.protocol = 'udp'
+  else if ('protocol' in out) out.protocol = 'tcp'
+  return out
+}
+
+// writeVolume writes a row: short form, or long form when it was written
+// so. A source that is no longer a path makes it a volume, and the other
+// way round; the options of the old type go.
+function writeVolume(v: VolumeRow): unknown {
+  const host = v.host.trim()
+  const container = v.container.trim()
+  if (!v.long) return `${host ? host + ':' : ''}${container}${v.ro ? ':ro' : ''}`
+  const out: LongEntry = { ...v.long }
+  const type = host && isPath(host) ? 'bind' : 'volume'
+  if (out.type !== type) {
+    delete out[out.type as string]
+    out.type = type
+  }
+  if (host) out.source = host
+  else delete out.source
+  out.target = container
+  if (v.ro) out.read_only = true
+  else if ('read_only' in out) out.read_only = false
+  return out
 }
 
 // write puts the form's values into the compose file text.
@@ -178,13 +294,9 @@ export function write(text: string, c: Compose): string {
       setOrDelete(doc, [...base, 'image'], s.image)
     }
     setOrDelete(doc, [...base, 'restart'], s.restart)
-    const ports = s.ports
-      .filter((p) => p.container.trim())
-      .map((p) => `${p.host.trim() ? p.host.trim() + ':' : ''}${p.container.trim()}${p.udp ? '/udp' : ''}`)
+    const ports = s.ports.filter((p) => p.container.trim()).map(writePort)
     setOrDelete(doc, [...base, 'ports'], [...ports, ...s.keptPorts])
-    const volumes = s.volumes
-      .filter((v) => v.container.trim())
-      .map((v) => `${v.host.trim() ? v.host.trim() + ':' : ''}${v.container.trim()}${v.ro ? ':ro' : ''}`)
+    const volumes = s.volumes.filter((v) => v.container.trim()).map(writeVolume)
     setOrDelete(doc, [...base, 'volumes'], [...volumes, ...s.keptVolumes])
     const env = s.env.filter((e) => e.key.trim())
     setOrDelete(
@@ -193,5 +305,10 @@ export function write(text: string, c: Compose): string {
       s.envList ? env.map((e) => `${e.key.trim()}=${e.value}`) : Object.fromEntries(env.map((e) => [e.key.trim(), e.value])),
     )
   }
-  return doc.toString({ lineWidth: 0, flowCollectionPadding: false })
+  // Nothing changed: the text as it was, not as the yaml library would
+  // write it (it re-flows long quoted strings, for one).
+  if (text.trim() && JSON.stringify(doc.toJS()) === JSON.stringify(parseDocument(text).toJS())) return text
+  // Lists written level with their key (key:\n- item) stay so.
+  const indentSeq = !/^( *)[^\s#-][^\n]*:[ \t]*\n\1- /m.test(text)
+  return doc.toString({ lineWidth: 0, flowCollectionPadding: false, indentSeq })
 }
