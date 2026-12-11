@@ -26,7 +26,10 @@ on the [GSID blog](https://gsid.nl/en/blog).
   else with a self-signed one it makes. Passkeys need a certificate the browser trusts.
 - **Login** uses the Linux account of a member of the `sudo` group (`byonasd -admin-group` to
   change it). byonasd checks the password through PAM (`/etc/pam.d/byonas`), so account locks
-  and expiry apply as for any login; byonas-web keeps sessions in memory only.
+  and expiry apply as for any login; byonas-web keeps sessions in memory only. After a password
+  login you can add passkeys (Passkeys tab), on an address the certificate covers or on
+  localhost. Every passkey login asks byonasd again whether the account may log in, so locking
+  or expiring the Linux account, or taking it out of the group, stops its passkeys too.
 
 ## Building
 

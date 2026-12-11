@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
 	"os/user"
 	"regexp"
 	"slices"
@@ -43,18 +44,92 @@ const (
 // userName is what Debian's adduser accepts, plus upper case.
 var userName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
 
-// Checker runs logins. PAM and InGroup are replaceable for tests.
+// Checker runs logins. The functions are replaceable for tests.
 type Checker struct {
 	Service    string // PAM service, /etc/pam.d/<Service>
 	AdminGroup string // only members may log in
 	Log        *slog.Logger
 	PAM        func(service, user, password, rhost string) error
+	Account    func(service, user, rhost string) error
+	Locked     func(user string) (bool, error)
 	InGroup    func(user, group string) (bool, error)
 }
 
-// NewChecker returns a Checker that uses the system's PAM and group database.
+// NewChecker returns a Checker that uses the system's PAM, shadow and group
+// databases.
 func NewChecker(log *slog.Logger, service, adminGroup string) *Checker {
-	return &Checker{Service: service, AdminGroup: adminGroup, Log: log, PAM: pam.Check, InGroup: inGroup}
+	return &Checker{
+		Service: service, AdminGroup: adminGroup, Log: log,
+		PAM: pam.Check, Account: pam.Account, Locked: shadowLocked, InGroup: inGroup,
+	}
+}
+
+// AccountArgs are the arguments of auth.account.
+type AccountArgs struct {
+	User   string `json:"user"`
+	Remote string `json:"remote"`
+}
+
+// HandleAccount is the rpc handler for auth.account: may user log in now,
+// for a login that proved itself without the password (a passkey)? It
+// answers like auth.login, so a locked, expired or removed account, or one
+// taken out of the admin group, stops its passkeys as well.
+func (c *Checker) HandleAccount(ctx context.Context, raw json.RawMessage) (any, error) {
+	var a AccountArgs
+	if err := rpc.DecodeArgs(raw, &a); err != nil {
+		return nil, err
+	}
+	if !userName.MatchString(a.User) {
+		return nil, rpc.BadRequest("invalid user name")
+	}
+	if len(a.Remote) > 64 {
+		return nil, rpc.BadRequest("invalid remote address")
+	}
+	res, err := c.account(a)
+	if err != nil {
+		c.Log.Error("account check failed", "user", a.User, "remote", a.Remote, "err", err)
+		return nil, err
+	}
+	c.Log.Info("passkey login", "user", a.User, "remote", a.Remote, "ok", res.OK, "reason", res.Reason)
+	return res, nil
+}
+
+func (c *Checker) account(a AccountArgs) (Result, error) {
+	if _, err := user.Lookup(a.User); err != nil {
+		var unknown user.UnknownUserError
+		if errors.As(err, &unknown) {
+			return Result{Reason: ReasonDenied}, nil
+		}
+		return Result{}, err
+	}
+	// sshd refuses a key login to an account whose password is locked
+	// (usermod -L, passwd -l); PAM's account stack does not check that.
+	switch locked, err := c.Locked(a.User); {
+	case err != nil:
+		return Result{}, err
+	case locked:
+		return Result{Reason: ReasonDenied}, nil
+	}
+	switch err := c.Account(c.Service, a.User, a.Remote); {
+	case errors.Is(err, pam.ErrDenied):
+		return Result{Reason: ReasonDenied}, nil
+	case errors.Is(err, pam.ErrPasswordExpired), errors.Is(err, pam.ErrAccountExpired):
+		return Result{Reason: ReasonExpired}, nil
+	case err != nil:
+		return Result{}, err
+	}
+	return c.admin(a.User)
+}
+
+func (c *Checker) admin(name string) (Result, error) {
+	ok, err := c.InGroup(name, c.AdminGroup)
+	if err != nil {
+		return Result{}, err
+	}
+	if !ok {
+		return Result{Reason: ReasonNotAdmin}, nil
+	}
+	return Result{OK: true, User: name}, nil
 }
 
 // Handle is the rpc handler for auth.login.
@@ -91,14 +166,27 @@ func (c *Checker) login(a Args) (Result, error) {
 	case err != nil:
 		return Result{}, err
 	}
-	ok, err := c.InGroup(a.User, c.AdminGroup)
+	return c.admin(a.User)
+}
+
+// shadowLocked reports whether user's password in /etc/shadow is locked: it
+// starts with "!". A user without a shadow entry is not locked.
+func shadowLocked(name string) (bool, error) {
+	b, err := os.ReadFile("/etc/shadow")
 	if err != nil {
-		return Result{}, err
+		return false, err
 	}
-	if !ok {
-		return Result{Reason: ReasonNotAdmin}, nil
+	return lockedIn(string(b), name), nil
+}
+
+func lockedIn(shadow, name string) bool {
+	for _, line := range strings.Split(shadow, "\n") {
+		fields := strings.SplitN(line, ":", 3)
+		if len(fields) >= 2 && fields[0] == name {
+			return strings.HasPrefix(fields[1], "!")
+		}
 	}
-	return Result{OK: true, User: a.User}, nil
+	return false
 }
 
 func inGroup(name, group string) (bool, error) {

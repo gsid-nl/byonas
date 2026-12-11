@@ -84,3 +84,19 @@ func TestFilesBroken(t *testing.T) {
 		t.Fatal("broken files accepted")
 	}
 }
+
+func TestCovers(t *testing.T) {
+	dir := t.TempDir()
+	writePair(t, dir, time.Now())
+	cfg, err := Files(quiet, filepath.Join(dir, "c.pem"), filepath.Join(dir, "k.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, _ := os.Hostname()
+	if !Covers(cfg, host) || !Covers(cfg, "localhost") {
+		t.Fatal("names in the certificate not covered")
+	}
+	if Covers(cfg, "nas.example.org") || Covers(cfg, "127.0.0.1") {
+		t.Fatal("covered a name or address it should not")
+	}
+}

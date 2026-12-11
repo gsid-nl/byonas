@@ -61,6 +61,7 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker) error {
 // a deliberate change to this function, never something a request can cause.
 func register(srv *rpc.Server, logins *login.Checker) {
 	srv.Handle("auth.login", logins.Handle)
+	srv.Handle("auth.account", logins.HandleAccount)
 	srv.Handle("system.info", func(ctx context.Context, args json.RawMessage) (any, error) {
 		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
 			return nil, err

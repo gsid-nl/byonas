@@ -106,6 +106,19 @@ static int byonas_check(const char *service, const char *user, char *password, c
 	return rc;
 }
 
+// byonas_account runs only the account stack: expiry and access rules, for a
+// login that proved itself another way (a passkey).
+static int byonas_account(const char *service, const char *user, const char *rhost) {
+	struct pam_conv conv = { byonas_conv, (void *)"" };
+	pam_handle_t *h = NULL;
+	int rc = pam_start(service, user, &conv, &h);
+	if (rc != B_PAM_SUCCESS) return rc;
+	if (rhost[0]) pam_set_item(h, B_PAM_RHOST, rhost);
+	rc = pam_acct_mgmt(h, B_PAM_SILENT);
+	pam_end(h, rc);
+	return rc;
+}
+
 static void byonas_wipe(char *s, size_t n) { explicit_bzero(s, n); }
 */
 import "C"
@@ -133,16 +146,20 @@ const (
 	pamAuthinfoUnavail = 9
 )
 
-// Check runs service's auth and account stacks for user with password.
-// rhost is the client address, for modules that log or limit by it.
-func Check(service, user, password, rhost string) error {
+func load() error {
 	loadOnce.Do(func() {
 		if msg := C.byonas_load(); msg != nil {
 			loadErr = errors.New("pam: " + C.GoString(msg))
 		}
 	})
-	if loadErr != nil {
-		return loadErr
+	return loadErr
+}
+
+// Check runs service's auth and account stacks for user with password.
+// rhost is the client address, for modules that log or limit by it.
+func Check(service, user, password, rhost string) error {
+	if err := load(); err != nil {
+		return err
 	}
 	cService, cUser, cRhost := C.CString(service), C.CString(user), C.CString(rhost)
 	defer C.free(unsafe.Pointer(cService))
@@ -154,7 +171,24 @@ func Check(service, user, password, rhost string) error {
 		C.free(unsafe.Pointer(cPassword))
 	}()
 
-	switch rc := C.byonas_check(cService, cUser, cPassword, cRhost); rc {
+	return result(C.byonas_check(cService, cUser, cPassword, cRhost))
+}
+
+// Account runs only service's account stack for user: whether the account
+// may log in now, for a login that did not use the password.
+func Account(service, user, rhost string) error {
+	if err := load(); err != nil {
+		return err
+	}
+	cService, cUser, cRhost := C.CString(service), C.CString(user), C.CString(rhost)
+	defer C.free(unsafe.Pointer(cService))
+	defer C.free(unsafe.Pointer(cUser))
+	defer C.free(unsafe.Pointer(cRhost))
+	return result(C.byonas_account(cService, cUser, cRhost))
+}
+
+func result(rc C.int) error {
+	switch rc {
 	case 0:
 		return nil
 	case pamNewAuthtokReqd:

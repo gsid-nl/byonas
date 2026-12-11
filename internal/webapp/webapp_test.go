@@ -25,6 +25,10 @@ import (
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
+// accountRefused makes the fake byonasd refuse auth.account for a user, as
+// for a locked account.
+var accountRefused = map[string]bool{}
+
 // fakeDaemon serves the two overview actions on a temporary socket.
 func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 	t.Helper()
@@ -58,6 +62,16 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 			return login.Result{Reason: login.ReasonNotAdmin}, nil
 		}
 		return login.Result{Reason: login.ReasonDenied}, nil
+	})
+	srv.Handle("auth.account", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a login.AccountArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		if accountRefused[a.User] {
+			return login.Result{Reason: login.ReasonDenied}, nil
+		}
+		return login.Result{OK: true, User: a.User}, nil
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -97,7 +111,7 @@ func logIn(t *testing.T, h http.Handler, user, password string, mod ...func(*htt
 
 func TestOverview(t *testing.T) {
 	socket := fakeDaemon(t, []zfs.Pool{{Name: "storage", Size: 10, Alloc: 9, Health: "ONLINE"}})
-	h := newHandler(quiet, &rpc.Client{Socket: socket}, fstest.MapFS{})
+	h := newHandler(quiet, &rpc.Client{Socket: socket}, fstest.MapFS{}, Options{})
 	_, cookie := logIn(t, h, "guido", "right")
 	if cookie == nil {
 		t.Fatal("no session cookie")
@@ -118,7 +132,7 @@ func TestOverview(t *testing.T) {
 }
 
 func TestOverviewDaemonDown(t *testing.T) {
-	a := newHandler(quiet, &rpc.Client{Socket: filepath.Join(t.TempDir(), "none.sock")}, fstest.MapFS{})
+	a := newHandler(quiet, &rpc.Client{Socket: filepath.Join(t.TempDir(), "none.sock")}, fstest.MapFS{}, Options{})
 	if rec, _ := logIn(t, a, "guido", "right"); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("login: status %d, want 503", rec.Code)
 	}
@@ -129,7 +143,7 @@ func TestSPA(t *testing.T) {
 		"index.html":      {Data: []byte("app")},
 		"assets/app-1.js": {Data: []byte("js")},
 	}
-	h := newHandler(quiet, &rpc.Client{}, static)
+	h := newHandler(quiet, &rpc.Client{}, static, Options{})
 
 	cases := []struct {
 		target, body, cache string

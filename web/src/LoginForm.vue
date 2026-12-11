@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { login } from './api'
+import { onMounted, ref } from 'vue'
+import { login, passkeyLoginBegin, passkeyLoginFinish, passkeysAvailable } from './api'
+import { cancelled, usePasskey } from './webauthn'
 
-// Log in with the Linux account of someone in the admin group. The password
-// goes to byonasd, which checks it through PAM; byonas keeps no passwords.
+// Log in with a passkey, or with the Linux account of someone in the admin
+// group. The password goes to byonasd, which checks it through PAM; byonas
+// keeps no passwords.
 
 const emit = defineEmits<{ done: [user: string] }>()
 
@@ -11,6 +13,15 @@ const user = ref('')
 const password = ref('')
 const error = ref('')
 const busy = ref(false)
+const passkeys = ref(false)
+
+onMounted(async () => {
+  try {
+    passkeys.value = (await passkeysAvailable()).available && 'PublicKeyCredential' in window
+  } catch {
+    passkeys.value = false
+  }
+})
 
 async function submit() {
   if (busy.value) return
@@ -27,23 +38,45 @@ async function submit() {
     busy.value = false
   }
 }
+
+async function withPasskey() {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const begin = await passkeyLoginBegin()
+    const credential = await usePasskey(begin.options)
+    const session = await passkeyLoginFinish(begin.ceremony, credential)
+    emit('done', session.user)
+  } catch (e) {
+    if (!cancelled(e)) error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
   <main class="login">
     <h1><span class="brand">byonas</span></h1>
-    <form @submit.prevent="submit">
-      <label>
-        User name
-        <input v-model="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
-      </label>
-      <label>
-        Password
-        <input v-model="password" name="password" type="password" autocomplete="current-password" required />
-      </label>
+    <div class="login__box">
+      <template v-if="passkeys">
+        <button type="button" class="primary" :disabled="busy" @click="withPasskey">Log in with a passkey</button>
+        <p class="login__or">or with your password</p>
+      </template>
+      <form @submit.prevent="submit">
+        <label>
+          User name
+          <input v-model="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+        </label>
+        <label>
+          Password
+          <input v-model="password" name="password" type="password" autocomplete="current-password" required />
+        </label>
+        <button type="submit" :class="{ primary: !passkeys }" :disabled="busy">{{ busy ? 'Checking…' : 'Log in' }}</button>
+      </form>
       <p v-if="error" class="login__error" role="alert">{{ error }}</p>
-      <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Checking…' : 'Log in' }}</button>
-    </form>
+    </div>
     <p class="login__hint">Use the Linux account of a member of the admin group (sudo).</p>
   </main>
 </template>

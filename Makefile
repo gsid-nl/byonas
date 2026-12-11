@@ -5,10 +5,11 @@
 # Development, in two terminals (byonasd as yourself: read-only zpool calls
 # work without root on Debian, writes will not):
 #   make dev-daemon
-#   make dev-web          then open http://127.0.0.1:8090
+#   make dev-web          then open http://localhost:8090 (passkeys work on localhost)
 # For live reload of the app, a third: cd web && npm run dev (port 5203).
 
 DEV_SOCKET ?= $(or $(XDG_RUNTIME_DIR),/tmp)/byonasd-dev.sock
+DEV_STATE ?= $(HOME)/.local/state/byonas-dev
 
 .PHONY: test web deb clean dev-daemon dev-web
 
@@ -34,4 +35,5 @@ dev-daemon:
 	go run ./cmd/byonasd -socket $(DEV_SOCKET)
 
 dev-web:
-	go run ./cmd/byonas-web -listen 127.0.0.1:8090 -socket $(DEV_SOCKET)
+	mkdir -p $(DEV_STATE)
+	go run ./cmd/byonas-web -listen 127.0.0.1:8090 -socket $(DEV_SOCKET) -state-dir $(DEV_STATE)

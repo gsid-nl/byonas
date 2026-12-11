@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/tlsconf"
 	"github.com/gsid-nl/byonas/internal/webapp"
 )
@@ -30,7 +31,7 @@ func main() {
 	socket := flag.String("socket", "/run/byonas/byonasd.sock", "byonasd's unix socket")
 	certFile := flag.String("tls-cert", "", "certificate file (full chain, PEM); must be readable by user byonas")
 	keyFile := flag.String("tls-key", "", "private key file (PEM) for -tls-cert")
-	stateDir := flag.String("state-dir", "/var/lib/byonas", "where byonas-web keeps its self-signed certificate")
+	stateDir := flag.String("state-dir", "/var/lib/byonas", "where byonas-web keeps passkeys and its self-signed certificate")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -39,13 +40,26 @@ func main() {
 		log.Error("no certificate", "err", err)
 		os.Exit(1)
 	}
+	passkeys, err := passkey.Open(filepath.Join(*stateDir, "passkeys.json"))
+	if err != nil {
+		log.Error("cannot read the passkeys", "err", err)
+		os.Exit(1)
+	}
+	opts := webapp.Options{Socket: *socket, Passkeys: passkeys}
+	switch {
+	case *certFile != "":
+		opts.PasskeyHost = func(host string) bool { return tlsconf.Covers(tlsConfig, host) }
+	case tlsConfig == nil:
+		// Plain HTTP on loopback: browsers treat http://localhost as secure.
+		opts.PasskeyHost = func(host string) bool { return host == "localhost" }
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	srv := &http.Server{
 		Addr:              *listen,
-		Handler:           webapp.NewHandler(log, *socket),
+		Handler:           webapp.NewHandler(log, opts),
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,

@@ -11,7 +11,7 @@ import (
 )
 
 func TestLoginFlow(t *testing.T) {
-	h := newHandler(quiet, &rpc.Client{Socket: fakeDaemon(t, nil)}, fstest.MapFS{})
+	h := newHandler(quiet, &rpc.Client{Socket: fakeDaemon(t, nil)}, fstest.MapFS{}, Options{})
 
 	if rec := get(t, h, "/api/overview"); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("overview without session: status %d, want 401", rec.Code)
@@ -37,7 +37,7 @@ func TestLoginFlow(t *testing.T) {
 }
 
 func TestLoginRefusals(t *testing.T) {
-	h := newHandler(quiet, &rpc.Client{Socket: fakeDaemon(t, nil)}, fstest.MapFS{})
+	h := newHandler(quiet, &rpc.Client{Socket: fakeDaemon(t, nil)}, fstest.MapFS{}, Options{})
 	cases := []struct {
 		name, user, password string
 		mod                  func(*http.Request)
@@ -65,7 +65,7 @@ func TestLoginRefusals(t *testing.T) {
 }
 
 func TestLoginThrottle(t *testing.T) {
-	h := newHandler(quiet, &rpc.Client{Socket: fakeDaemon(t, nil)}, fstest.MapFS{})
+	h := newHandler(quiet, &rpc.Client{Socket: fakeDaemon(t, nil)}, fstest.MapFS{}, Options{})
 	for i := 0; i < failLimit; i++ {
 		if rec, _ := logIn(t, h, "guido", "wrong"); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("try %d: status %d", i, rec.Code)

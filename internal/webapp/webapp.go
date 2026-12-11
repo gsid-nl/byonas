@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/overview"
+	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/web"
@@ -24,32 +25,57 @@ import (
 const callTimeout = 30 * time.Second
 
 type app struct {
-	log        *slog.Logger
-	daemon     *rpc.Client
-	static     fs.FS
-	sessions   *sessions
-	throttle   *throttle
-	loginSlots chan struct{}
+	log         *slog.Logger
+	daemon      *rpc.Client
+	static      fs.FS
+	sessions    *sessions
+	throttle    *throttle
+	loginSlots  chan struct{}
+	passkeys    *passkey.Store
+	passkeyHost func(host string) bool
+	ceremonies  *ceremonies
+}
+
+// Options configure the handler.
+type Options struct {
+	// Socket is byonasd's unix socket.
+	Socket string
+	// Passkeys is the passkey store; nil turns passkeys off.
+	Passkeys *passkey.Store
+	// PasskeyHost reports whether the browser trusts this host name (the
+	// certificate covers it, or it is localhost): only there can passkeys
+	// work. nil turns passkeys off.
+	PasskeyHost func(host string) bool
 }
 
 // NewHandler returns the complete handler: /api/* and the app around it.
-func NewHandler(log *slog.Logger, socket string) http.Handler {
-	return newHandler(log, &rpc.Client{Socket: socket}, web.Dist())
+func NewHandler(log *slog.Logger, opts Options) http.Handler {
+	return newHandler(log, &rpc.Client{Socket: opts.Socket}, web.Dist(), opts)
 }
 
-func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS) http.Handler {
+func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) http.Handler {
 	a := &app{
-		log:        log,
-		daemon:     daemon,
-		static:     static,
-		sessions:   newSessions(),
-		throttle:   newThrottle(),
-		loginSlots: make(chan struct{}, maxConcurrentLogins),
+		log:         log,
+		daemon:      daemon,
+		static:      static,
+		sessions:    newSessions(),
+		throttle:    newThrottle(),
+		loginSlots:  make(chan struct{}, maxConcurrentLogins),
+		passkeys:    opts.Passkeys,
+		passkeyHost: opts.PasskeyHost,
+		ceremonies:  &ceremonies{m: map[string]*ceremony{}},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/logout", a.logout)
 	mux.HandleFunc("GET /api/session", a.session)
+	mux.HandleFunc("GET /api/passkeys/available", a.passkeysAvailable)
+	mux.HandleFunc("POST /api/passkeys/login/begin", a.loginBegin)
+	mux.HandleFunc("POST /api/passkeys/login/finish", a.loginFinish)
+	mux.HandleFunc("GET /api/passkeys", a.requireSession(a.listPasskeys))
+	mux.HandleFunc("POST /api/passkeys/register/begin", a.requireSession(a.registerBegin))
+	mux.HandleFunc("POST /api/passkeys/register/finish", a.requireSession(a.registerFinish))
+	mux.HandleFunc("DELETE /api/passkeys/{id}", a.requireSession(a.deletePasskey))
 	mux.HandleFunc("GET /api/overview", a.requireSession(a.overview))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, apiError{Error: "no such endpoint"})

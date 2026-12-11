@@ -189,9 +189,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	addr := clientAddr(r)
-	if wait := a.throttle.wait(addr); wait > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		writeJSON(w, http.StatusTooManyRequests, apiError{Error: "Too many wrong passwords. Try again in " + strconv.Itoa(int(wait.Minutes())+1) + " minutes."})
+	if a.tooManyFailures(w, addr) {
 		return
 	}
 	var req loginRequest
@@ -224,17 +222,37 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !res.OK {
-		a.throttle.fail(addr)
-		refusal, ok := refusals[res.Reason]
-		if !ok {
-			refusal = refusals[login.ReasonDenied]
-		}
-		writeJSON(w, refusal.status, apiError{Error: refusal.text})
+		a.refuse(w, addr, res.Reason)
 		return
 	}
+	a.startSession(w, r, addr, res.User)
+}
 
+// tooManyFailures answers 429 when addr has failed too often.
+func (a *app) tooManyFailures(w http.ResponseWriter, addr string) bool {
+	wait := a.throttle.wait(addr)
+	if wait <= 0 {
+		return false
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+	writeJSON(w, http.StatusTooManyRequests, apiError{Error: "Too many failed logins. Try again in " + strconv.Itoa(int(wait.Minutes())+1) + " minutes."})
+	return true
+}
+
+// refuse answers a refused login and counts it against addr.
+func (a *app) refuse(w http.ResponseWriter, addr, reason string) {
+	a.throttle.fail(addr)
+	refusal, ok := refusals[reason]
+	if !ok {
+		refusal = refusals[login.ReasonDenied]
+	}
+	writeJSON(w, refusal.status, apiError{Error: refusal.text})
+}
+
+// startSession logs user in on this browser.
+func (a *app) startSession(w http.ResponseWriter, r *http.Request, addr, user string) {
 	a.throttle.reset(addr)
-	token := a.sessions.create(res.User)
+	token := a.sessions.create(user)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
@@ -244,7 +262,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 	})
-	writeJSON(w, http.StatusOK, sessionResponse{User: res.User})
+	writeJSON(w, http.StatusOK, sessionResponse{User: user})
 }
 
 func (a *app) logout(w http.ResponseWriter, r *http.Request) {

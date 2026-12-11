@@ -181,3 +181,18 @@ func generate(now time.Time) (certPEM, keyPEM []byte, err error) {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
 		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), nil
 }
+
+// Covers reports whether cfg's certificate is valid for host, a DNS name.
+// byonas-web offers passkeys only there: a browser makes passkeys only for a
+// name whose certificate it trusts. A self-signed certificate is never trusted
+// without extra steps, so callers ask this only for configured files.
+func Covers(cfg *tls.Config, host string) bool {
+	if cfg == nil || cfg.GetCertificate == nil || net.ParseIP(host) != nil {
+		return false
+	}
+	cert, err := cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: host})
+	if err != nil || cert == nil || cert.Leaf == nil {
+		return false
+	}
+	return cert.Leaf.VerifyHostname(host) == nil
+}

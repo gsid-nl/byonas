@@ -67,7 +67,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   })
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => null)
-  if (res.status === 401 && path !== '/api/login') throw new Unauthorized(data?.error ?? 'Not logged in.')
+  if (res.status === 401 && path !== '/api/login' && path !== '/api/passkeys/login/finish') throw new Unauthorized(data?.error ?? 'Not logged in.')
   if (!res.ok) throw new ApiError(data?.error ?? `byonas-web answered ${res.status}.`)
   return data as T
 }
@@ -80,3 +80,25 @@ export const getSession = () => request<Session>('GET', '/api/session')
 export const login = (user: string, password: string) => request<Session>('POST', '/api/login', { user, password })
 export const logout = () => request<void>('POST', '/api/logout')
 export const getOverview = (signal?: AbortSignal) => request<Overview>('GET', '/api/overview', undefined, signal)
+
+export interface PasskeyInfo {
+  id: string
+  name: string
+  created: string
+  last_used?: string
+}
+
+interface Begin {
+  ceremony: string
+  options: unknown
+}
+
+export const passkeysAvailable = () => request<{ available: boolean }>('GET', '/api/passkeys/available')
+export const passkeyLoginBegin = () => request<Begin>('POST', '/api/passkeys/login/begin', {})
+export const passkeyLoginFinish = (ceremony: string, credential: unknown) =>
+  request<Session>('POST', '/api/passkeys/login/finish', { ceremony, credential })
+export const listPasskeys = () => request<PasskeyInfo[]>('GET', '/api/passkeys')
+export const passkeyRegisterBegin = () => request<Begin>('POST', '/api/passkeys/register/begin', {})
+export const passkeyRegisterFinish = (ceremony: string, name: string, credential: unknown) =>
+  request<PasskeyInfo>('POST', '/api/passkeys/register/finish', { ceremony, name, credential })
+export const deletePasskey = (id: string) => request<void>('DELETE', `/api/passkeys/${encodeURIComponent(id)}`)

@@ -10,8 +10,7 @@ import UsageBar from './UsageBar.vue'
 
 const REFRESH_MS = 30_000
 
-defineProps<{ user: string }>()
-const emit = defineEmits<{ logout: []; unauthorized: [] }>()
+const emit = defineEmits<{ unauthorized: [] }>()
 
 const overview = ref<Overview | null>(null)
 const error = ref('')
@@ -59,14 +58,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="top">
-    <span class="brand">byonas</span>
-    <span v-if="overview" class="host">{{ overview.system.hostname }}</span>
-    <span class="who">
-      {{ user }}
-      <button type="button" class="link" @click="emit('logout')">Log out</button>
-    </span>
-  </header>
 
   <main>
     <section v-if="error" class="status status--down" role="alert">
@@ -99,6 +90,7 @@ onBeforeUnmount(() => {
       </template>
 
       <p class="system">
+        <span>{{ overview.system.hostname }}</span>
         <span v-if="overview.system.debian">Debian {{ overview.system.debian }}</span>
         <span v-if="overview.system.kernel">kernel {{ overview.system.kernel }}</span>
         <span>up {{ uptime(overview.system.uptime_seconds) }}</span>

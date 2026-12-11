@@ -77,3 +77,33 @@ func TestLoginBadArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestLockedIn(t *testing.T) {
+	shadow := "root:*:20000:0:99999:7:::\nguido:$y$j9T$abc:20000:0:99999:7:::\nold:!$y$j9T$abc:20000:0:99999:7:::\n"
+	if lockedIn(shadow, "guido") || !lockedIn(shadow, "old") || lockedIn(shadow, "nobody") {
+		t.Fatal("wrong lock state")
+	}
+}
+
+func TestAccount(t *testing.T) {
+	c := checker(nil, true)
+	c.Account = func(string, string, string) error { return nil }
+	c.Locked = func(string) (bool, error) { return false, nil }
+	// root always exists, so the user lookup passes on any test machine.
+	res, err := c.HandleAccount(context.Background(), json.RawMessage(`{"user":"root"}`))
+	if err != nil || res.(Result) != (Result{OK: true, User: "root"}) {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	c.Locked = func(string) (bool, error) { return true, nil }
+	if res, _ := c.HandleAccount(context.Background(), json.RawMessage(`{"user":"root"}`)); res.(Result).OK {
+		t.Fatal("locked account passed")
+	}
+	c.Locked = func(string) (bool, error) { return false, nil }
+	c.Account = func(string, string, string) error { return pam.ErrAccountExpired }
+	if res, _ := c.HandleAccount(context.Background(), json.RawMessage(`{"user":"root"}`)); res.(Result).Reason != ReasonExpired {
+		t.Fatalf("expired account: got %+v", res)
+	}
+	if res, _ := c.HandleAccount(context.Background(), json.RawMessage(`{"user":"no-such-user-here"}`)); res.(Result).Reason != ReasonDenied {
+		t.Fatalf("unknown user: got %+v", res)
+	}
+}
