@@ -19,10 +19,12 @@ on the site; the language can still be changed in the CeeMS editor.
 ## Series
 
 1. Build Your Own NAS: a control panel for plain Debian (draft: 01-a-control-panel-for-plain-debian.md)
-2. The skeleton: a root daemon, a socket and a first screen
-3. Developing against ZFS without risking your data
-4. Pools, datasets and snapshots in the browser
-5. Docker Compose apps without Dockge
-6. Alerts that actually arrive
-7. Logging in to your own NAS with passkeys
-8. Shipping it as one .deb
+2. Build Your Own NAS: where byonas stands (draft: 02-where-byonas-stands.md), an interim report on
+   everything up to NFS shares; the posts below go deeper on each part
+3. The skeleton: a root daemon, a socket and a first screen
+4. Developing against ZFS without risking your data
+5. Pools, datasets and snapshots in the browser
+6. Docker Compose apps without Dockge
+7. Alerts that actually arrive
+8. Logging in to your own NAS with passkeys
+9. Shipping it as one .deb
