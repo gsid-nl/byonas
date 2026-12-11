@@ -167,6 +167,16 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 		}
 		return hw.Read(ctx), nil
 	})
+	srv.Handle("hardware.history", func(ctx context.Context, args json.RawMessage) (any, error) {
+		var a hardware.HistoryArgs
+		if err := rpc.DecodeArgs(args, &a); err != nil {
+			return nil, err
+		}
+		if a.Range != "hour" && a.Range != "day" {
+			return nil, rpc.BadRequest("range is hour or day")
+		}
+		return hw.History(a.Range), nil
+	})
 	srv.Handle("pools.list", func(ctx context.Context, args json.RawMessage) (any, error) {
 		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
 			return nil, err

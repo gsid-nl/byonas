@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,22 +60,43 @@ type GPU struct {
 
 // Info is what hardware.info returns.
 type Info struct {
-	CPU  CPU   `json:"cpu"`
-	GPUs []GPU `json:"gpus"`
+	CPU    CPU    `json:"cpu"`
+	Memory Memory `json:"memory"`
+	GPUs   []GPU  `json:"gpus"`
 }
 
-// Reader reads Info, and samples /proc/stat for the processor's use.
+// Reader reads Info, and samples it every few seconds for the processor's
+// use and the history.
 type Reader struct {
 	Root string // "/"; a test tree in tests
 	run  func(ctx context.Context, name string, args ...string) ([]byte, error)
+	now  func() time.Time
 
-	mu    sync.Mutex
-	prev  *cpuTimes
-	usage *float64
+	mu       sync.Mutex
+	prev     *cpuTimes
+	usage    *float64
+	hist     *history
+	gpuNames []gpuName
+	total    uint64
+
+	pciOnce sync.Once
+	pci     pciNames
+
+	// nvidia-smi starts a process: its answer serves for a while.
+	nvMu    sync.Mutex
+	nvAt    time.Time
+	nvCards map[string]GPU
 }
 
 // NewReader returns the Reader of this machine.
-func NewReader() *Reader { return &Reader{Root: "/", run: run} }
+func NewReader() *Reader { return &Reader{Root: "/", run: run, now: time.Now, hist: newHistory()} }
+
+func (r *Reader) clock() time.Time {
+	if r.now == nil {
+		return time.Now()
+	}
+	return r.now()
+}
 
 func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if _, err := exec.LookPath(name); err != nil {
@@ -102,7 +124,7 @@ func (r *Reader) readInt(p string) (int64, bool) {
 	return n, err == nil
 }
 
-// Run samples the processor's use every interval until ctx ends.
+// Run samples every interval until ctx ends.
 func (r *Reader) Run(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -118,7 +140,8 @@ func (r *Reader) Run(ctx context.Context, interval time.Duration) {
 
 type cpuTimes struct{ busy, total uint64 }
 
-// Sample reads /proc/stat, and works out the use since the last sample.
+// Sample reads /proc/stat and works out the use since the last sample, and
+// adds the moment to the history.
 func (r *Reader) Sample() {
 	line, _, _ := strings.Cut(r.read("proc/stat"), "\n")
 	f := strings.Fields(line)
@@ -137,19 +160,26 @@ func (r *Reader) Sample() {
 			t.busy += n
 		}
 	}
+	info := Info{Memory: r.memory(), GPUs: r.gpus(context.Background())}
+	info.CPU.Temp, _, _ = r.cpuTemp()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	cpu := math.NaN()
 	if r.prev != nil && t.total > r.prev.total {
 		u := float64(t.busy-r.prev.busy) / float64(t.total-r.prev.total) * 100
 		u = float64(int(u*10+0.5)) / 10
-		r.usage = &u
+		r.usage, cpu = &u, u
 	}
 	r.prev = &t
+	if r.hist == nil {
+		r.hist = newHistory()
+	}
+	r.record(r.clock(), cpu, info)
 }
 
 // Read returns what the processor and graphics chips are, and how they do.
 func (r *Reader) Read(ctx context.Context) Info {
-	info := Info{CPU: r.cpu(), GPUs: r.gpus(ctx)}
+	info := Info{CPU: r.cpu(), Memory: r.memory(), GPUs: r.gpus(ctx)}
 	r.mu.Lock()
 	info.CPU.Usage = r.usage
 	r.mu.Unlock()
@@ -321,7 +351,8 @@ func (r *Reader) gpus(ctx context.Context) []GPU {
 	list := []GPU{}
 	cards, _ := filepath.Glob(r.path("sys/class/drm/card*"))
 	slices.Sort(cards)
-	ids := r.pciIDs()
+	r.pciOnce.Do(func() { r.pci = r.pciIDs() })
+	ids := r.pci
 	nv := map[string]GPU{}
 	for _, card := range cards {
 		if !cardName.MatchString(filepath.Base(card)) {
@@ -361,7 +392,7 @@ func (r *Reader) gpus(ctx context.Context) []GPU {
 			r.intelFreq(&g, dev, "tile0/gt0/freq0/cur_freq", "tile0/gt0/freq0/max_freq")
 		case "nvidia":
 			if len(nv) == 0 {
-				nv = r.nvidiaSMI(ctx)
+				nv = r.nvidiaCached(ctx)
 			}
 			if n, ok := nv[busID(g.Slot)]; ok {
 				n.Vendor, n.Driver, n.Slot, n.Render = g.Vendor, g.Driver, g.Slot, g.Render
@@ -420,6 +451,16 @@ func busID(slot string) string {
 		slot = slot[i+1:]
 	}
 	return strings.ToLower(slot)
+}
+
+// nvidiaCached is nvidiaSMI's answer of at most 10 seconds ago.
+func (r *Reader) nvidiaCached(ctx context.Context) map[string]GPU {
+	r.nvMu.Lock()
+	defer r.nvMu.Unlock()
+	if r.nvCards == nil || r.clock().Sub(r.nvAt) >= 10*time.Second {
+		r.nvCards, r.nvAt = r.nvidiaSMI(ctx), r.clock()
+	}
+	return r.nvCards
 }
 
 // nvidiaSMI asks NVIDIA's tool about its cards, by bus address.

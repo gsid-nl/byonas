@@ -945,6 +945,192 @@ input[type='checkbox'] {
   margin: 1rem auto 0;
 }
 
+/* Chart series, in the order the palette check passed for both themes
+   (adjacent pairs apart for colour-blind readers; light-mode orange and
+   aqua are under 3:1 on white, so every chart has its figures beside it
+   and a table view). */
+:root {
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
+  --series-3: light-dark(#00b894, #00a888);
+}
+
+.tchart {
+  margin: 0;
+  min-width: 0;
+}
+
+.tchart__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.25rem;
+}
+
+.tchart__title {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.tchart__plot {
+  position: relative;
+  outline-offset: 2px;
+}
+
+.tchart__plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.tchart__grid line {
+  stroke: var(--border);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.tchart__ticks text,
+.tchart__end {
+  font-size: 0.72rem;
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tchart__end {
+  fill: var(--text);
+  font-weight: 600;
+}
+
+.tchart__dot {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.tchart__cross {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.tchart__tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  min-width: 9rem;
+  margin-left: 12px;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.8rem;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+}
+
+.tchart__tip--flip {
+  transform: translateX(calc(-100% - 24px));
+}
+
+.tchart__row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tchart__key {
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.tchart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.25rem;
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  list-style: none;
+}
+
+.tchart__legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.is-loading {
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+
+.tchart__table {
+  font-size: 0.85rem;
+}
+
+/* One whole split into parts: a thin bar, its parts 2px apart. */
+.segbar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+
+.segbar > span {
+  min-width: 0;
+  border-radius: 999px;
+}
+
+.parts {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parts li {
+  display: grid;
+  grid-template-columns: 0.75rem 1fr auto auto;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.parts .swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 3px;
+  align-self: center;
+}
+
+.parts .share {
+  min-width: 3ch;
+  text-align: right;
+  color: var(--muted);
+}
+
+.chart-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.chart-range button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.hw-charts {
+  display: grid;
+  gap: 1rem;
+}
+
 .hw {
   display: flex;
   flex-direction: column;

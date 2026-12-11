@@ -2,9 +2,11 @@ package hardware
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, root string, files map[string]string) {
@@ -176,5 +178,68 @@ func TestGPUs(t *testing.T) {
 	}
 	if _, ok := names["00:00"]; ok {
 		t.Error("read the classes as devices")
+	}
+}
+
+const meminfo = `MemTotal:       16000000 kB
+MemFree:         2000000 kB
+MemAvailable:    7000000 kB
+Buffers:          100000 kB
+Cached:          3000000 kB
+SwapCached:            0 kB
+Shmem:            200000 kB
+SReclaimable:     400000 kB
+SwapTotal:       1000000 kB
+SwapFree:         750000 kB
+`
+
+const arcstats = `13 1 0x01 123 33456 12345 67890
+name                            type data
+hits                            4    900
+misses                          4    100
+c_max                           4    8192000000
+size                            4    6144000000
+`
+
+func TestMemory(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{"proc/meminfo": meminfo, "proc/spl/kstat/zfs/arcstats": arcstats})
+	m := (&Reader{Root: root}).memory()
+	const k = 1024
+	if m.Total != 16000000*k || m.Free != 2000000*k || m.Cache != 3300000*k || m.ZFS != 6144000000 || m.ZFSMax != 8192000000 {
+		t.Errorf("memory %+v", m)
+	}
+	if m.Apps+m.ZFS+m.Cache+m.Free != m.Total || m.SwapUsed != 250000*k || m.ZFSHits == nil || *m.ZFSHits != 90 {
+		t.Errorf("parts %+v", m)
+	}
+	// Without ZFS everything that is not cache or free is the programs'.
+	os.Remove(filepath.Join(root, "proc/spl/kstat/zfs/arcstats"))
+	if m := (&Reader{Root: root}).memory(); m.ZFS != 0 || m.Apps != (16000000-2000000-3300000)*k || m.ZFSHits != nil {
+		t.Errorf("no zfs %+v", m)
+	}
+}
+
+func TestHistory(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{"proc/meminfo": meminfo, "proc/stat": "cpu  0 0 0 100 0 0 0 0\n"})
+	at := int64(1_000_000_020) // 20 s into a minute
+	r := &Reader{Root: root, run: noRun, now: func() time.Time { return time.Unix(at, 0) }}
+	busy := uint64(0)
+	for i := range 30 {
+		// Every 5 s, half of the time busy.
+		busy += 5
+		write(t, root, map[string]string{"proc/stat": fmt.Sprintf("cpu  %d 0 0 %d 0 0 0 0\n", busy, 100+busy)})
+		r.Sample()
+		at += 5
+		_ = i
+	}
+	h := r.History("hour")
+	if h.Step != 5 || len(h.Times) != 30 || h.CPU[0] != nil || *h.CPU[1] != 50 || h.Temp != nil || h.Total != 16000000*1024 || len(h.GPUs) != 0 {
+		t.Errorf("hour: step %d, %d points, cpu %v %v, temp %v", h.Step, len(h.Times), h.CPU[0], h.CPU[1], h.Temp)
+	}
+	// 150 s from 20 s into a minute: two whole minutes are done.
+	d := r.History("day")
+	if d.Step != 60 || len(d.Times) != 2 || d.Times[0]%60 != 0 || *d.CPU[1] != 50 || d.Apps[0] != h.Apps[0] {
+		t.Errorf("day: %+v", d)
 	}
 }

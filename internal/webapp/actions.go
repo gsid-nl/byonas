@@ -9,6 +9,7 @@ import (
 
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -112,6 +113,19 @@ func (a *app) shares(w http.ResponseWriter, r *http.Request) {
 	var st shares.Status
 	if a.call(w, r, "shares.list", nil, &st) {
 		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+// hardwareHistory is the last hour (range=hour) or day (range=day) of the
+// processor, memory and graphics chips.
+func (a *app) hardwareHistory(w http.ResponseWriter, r *http.Request) {
+	span := r.URL.Query().Get("range")
+	if span != "day" {
+		span = "hour"
+	}
+	var h hardware.History
+	if a.call(w, r, "hardware.history", hardware.HistoryArgs{Range: span}, &h) {
+		writeJSON(w, http.StatusOK, h)
 	}
 }
 

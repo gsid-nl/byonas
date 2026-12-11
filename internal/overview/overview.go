@@ -294,11 +294,20 @@ func (o *Overview) addFilesystems(fss []mounts.Filesystem, err error) {
 	}
 }
 
-// addHardware notes a processor close to its limit: it slows itself down
-// there, and a machine that runs that hot for long can crash.
+// addHardware notes a processor close to its limit (it slows itself down
+// there, and a machine that runs that hot for long can crash), and memory
+// that is nearly used up.
 func (o *Overview) addHardware(hw *hardware.Info) {
 	o.Hardware = hw
-	if hw == nil || hw.CPU.Temp == nil || hw.CPU.High == 0 {
+	if hw == nil {
+		return
+	}
+	// Short of memory: the kernel then swaps or stops programs. The ZFS
+	// cache is not in Available, but gives memory back, so it counts.
+	if m := hw.Memory; m.Total > 0 && (m.Available+m.ZFS)*10 < m.Total {
+		o.Notes = append(o.Notes, fmt.Sprintf("Memory is nearly used up: %d%% is still free to use. Apps may slow down or be stopped.", (m.Available+m.ZFS)*100/m.Total))
+	}
+	if hw.CPU.Temp == nil || hw.CPU.High == 0 {
 		return
 	}
 	if t := *hw.CPU.Temp; t >= hw.CPU.High-5 {

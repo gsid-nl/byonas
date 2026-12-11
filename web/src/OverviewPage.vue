@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { getOverview, Unauthorized, type Gpu, type Overview, type RaidArray } from './api'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { getHardwareHistory, getOverview, Unauthorized, type Gpu, type HardwareHistory, type Overview, type RaidArray } from './api'
 import { bytes, clock, uptime } from './format'
 import Icon from './Icon.vue'
+import TimeChart, { type Series } from './TimeChart.vue'
 import UsageBar from './UsageBar.vue'
 
 // The first screen answers one question: is my data safe? Everything else on
@@ -29,6 +30,7 @@ async function load() {
     overview.value = await getOverview(inflight.signal)
     error.value = ''
     loadedAt.value = new Date()
+    loadHistory()
   } catch (e) {
     if ((e as Error).name === 'AbortError') return
     if (e instanceof Unauthorized) {
@@ -47,6 +49,62 @@ function disks(a: RaidArray): string {
   if (a.sync) s += `, ${a.sync} ${a.progress?.toFixed(1)}%`
   return s
 }
+
+// The charts: one range for all of them, set in the row above.
+const range = ref<'hour' | 'day'>('hour')
+const history = ref<HardwareHistory | null>(null)
+const histLoading = ref(false)
+let histFlight: AbortController | undefined
+async function loadHistory() {
+  histFlight?.abort()
+  histFlight = new AbortController()
+  histLoading.value = true
+  try {
+    history.value = await getHardwareHistory(range.value, histFlight.signal)
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return
+    if (e instanceof Unauthorized) emit('unauthorized')
+    // Without history the cards still show the current values.
+  } finally {
+    histLoading.value = false
+  }
+}
+watch(range, loadHistory)
+
+const pct = (v: number) => `${Math.round(v)}%`
+const deg = (v: number) => `${Math.round(v)} °C`
+
+const cpuSeries = computed<Series[]>(() => [{ name: 'Busy', color: 'var(--series-1)', values: history.value?.cpu ?? [] }])
+const tempSeries = computed<Series[]>(() => [{ name: 'Temperature', color: 'var(--series-1)', values: history.value?.temp ?? [] }])
+const gpuSeries = computed<Series[]>(() =>
+  (history.value?.gpus ?? []).map((g, i) => ({ name: g.name, color: `var(--series-${Math.min(i + 1, 3)})`, values: g.busy })),
+)
+// Each part keeps its colour, also when there is no ZFS cache.
+const memSeries = computed<Series[]>(() => {
+  const h = history.value
+  if (!h) return []
+  const list: Series[] = [{ name: 'Apps and system', color: 'var(--series-1)', values: h.apps }]
+  if (h.zfs.some((v) => v > 0)) list.push({ name: 'ZFS cache', color: 'var(--series-2)', values: h.zfs })
+  list.push({ name: 'File cache', color: 'var(--series-3)', values: h.cache })
+  return list
+})
+
+const mem = computed(() => overview.value?.hardware?.memory)
+const memParts = computed(() => {
+  const m = mem.value
+  if (!m) return []
+  const parts = [{ key: 'apps', name: 'Apps and system', note: 'programs, containers and the kernel', value: m.apps, color: 'var(--series-1)' }]
+  if (m.zfs > 0 || m.zfs_max) {
+    let note = 'gives memory back when apps need it'
+    if (m.zfs_max) note += `; may grow to ${bytes(m.zfs_max)}`
+    if (m.zfs_hits !== undefined) note += `; ${m.zfs_hits}% of reads come from it`
+    parts.push({ key: 'zfs', name: 'ZFS cache', note, value: m.zfs, color: 'var(--series-2)' })
+  }
+  parts.push({ key: 'cache', name: 'File cache', note: 'recently read files, dropped as soon as memory is needed', value: m.cache, color: 'var(--series-3)' })
+  parts.push({ key: 'free', name: 'Free', note: '', value: m.free, color: 'var(--border-strong)' })
+  return parts
+})
+const share = (v: number) => (mem.value?.total ? `${Math.round((v / mem.value.total) * 100)}%` : '')
 
 const ghz = (mhz: number) => `${(mhz / 1000).toFixed(1)} GHz`
 
@@ -70,6 +128,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.clearInterval(timer)
   inflight?.abort()
+  histFlight?.abort()
 })
 </script>
 
@@ -132,6 +191,12 @@ onBeforeUnmount(() => {
         <dd>{{ uptime(overview.system.uptime_seconds) }}</dd>
       </div>
     </dl>
+
+    <div v-if="overview.hardware" class="chart-range" role="group" aria-label="Time the charts show">
+      <span class="muted small">Charts show</span>
+      <button type="button" class="compact" :aria-pressed="range === 'hour'" @click="range = 'hour'">Last hour</button>
+      <button type="button" class="compact" :aria-pressed="range === 'day'" @click="range = 'day'">Last 24 hours</button>
+    </div>
 
     <div class="grid">
       <section v-if="overview.pools.length" class="card">
@@ -247,9 +312,41 @@ onBeforeUnmount(() => {
               </dd>
             </div>
           </dl>
+          <div v-if="history" :class="['hw-charts', { 'is-loading': histLoading }]">
+            <TimeChart label="Busy" :times="history.times" :series="cpuSeries" :format="pct" :max="100" />
+            <TimeChart v-if="history.temp" label="Temperature" :times="history.times" :series="tempSeries" :format="deg" />
+          </div>
           <p v-if="!overview.hardware.gpus.length" class="muted small">
             No graphics chip found: apps that convert video, such as Jellyfin, do it on the processor.
           </p>
+        </div>
+      </section>
+
+      <section v-if="mem?.total" class="card">
+        <header class="card__head"><h2>Memory</h2></header>
+        <div class="card__body hw">
+          <p class="hw__name">
+            {{ bytes(mem.total) }}
+            <span class="sub">{{ bytes(mem.available + mem.zfs) }} free to use: free memory plus the caches the system gives back</span>
+          </p>
+          <div class="segbar" role="img" :aria-label="memParts.map((p) => `${p.name} ${bytes(p.value)}`).join(', ')">
+            <span v-for="p in memParts.filter((q) => q.value > 0)" :key="p.key" :style="{ flex: `${p.value} 0 0`, background: p.color }" />
+          </div>
+          <ul class="parts">
+            <li v-for="p in memParts" :key="p.key">
+              <span class="swatch" :style="{ background: p.color }" />
+              <span>{{ p.name }}<span v-if="p.note" class="sub">{{ p.note }}</span></span>
+              <span>{{ bytes(p.value) }}</span>
+              <span class="share">{{ share(p.value) }}</span>
+            </li>
+          </ul>
+          <p v-if="mem.swap_total" class="small">
+            Swap {{ bytes(mem.swap_used) }} of {{ bytes(mem.swap_total) }} in use
+            <span class="muted">: memory moved to disk when it runs short; a lot in use slows everything down.</span>
+          </p>
+          <div v-if="history" :class="{ 'is-loading': histLoading }">
+            <TimeChart label="Memory in use" :times="history.times" :series="memSeries" :format="bytes" :max="history.total" stacked />
+          </div>
         </div>
       </section>
 
@@ -296,7 +393,10 @@ onBeforeUnmount(() => {
             </tbody>
           </table>
         </div>
-        <div class="card__body">
+        <div class="card__body hw">
+          <div v-if="history?.gpus.length" :class="{ 'is-loading': histLoading }">
+            <TimeChart label="Busy" :times="history.times" :series="gpuSeries" :format="pct" :max="100" legend />
+          </div>
           <p class="muted small">An app reaches a chip through its device under For apps, such as Jellyfin for converting video in hardware.</p>
         </div>
       </section>

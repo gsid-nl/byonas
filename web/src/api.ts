@@ -97,7 +97,23 @@ export interface Hardware {
     high?: number // where it gets too hot
     sensor?: string
   }
+  memory: Memory
   gpus: Gpu[]
+}
+
+// Memory split into parts that add up to total: apps (programs and the
+// kernel), the ZFS cache, the files cache and free.
+export interface Memory {
+  total: number
+  available: number
+  apps: number
+  zfs: number
+  cache: number
+  free: number
+  zfs_max?: number
+  zfs_hits?: number // percent of reads answered from memory, since boot
+  swap_total: number
+  swap_used: number
 }
 
 export interface Gpu {
@@ -146,6 +162,23 @@ export const getSession = () => request<Session>('GET', '/api/session')
 export const login = (user: string, password: string) => request<Session>('POST', '/api/login', { user, password })
 export const logout = () => request<void>('POST', '/api/logout')
 export const getOverview = (signal?: AbortSignal) => request<Overview>('GET', '/api/overview', undefined, signal)
+
+// The last hour (one point per 5 s) or day (per minute), kept by byonasd
+// since it started; null where a value was not known.
+export interface HardwareHistory {
+  step: number
+  times: number[]
+  cpu: (number | null)[]
+  temp?: (number | null)[]
+  apps: number[]
+  zfs: number[]
+  cache: number[]
+  total: number
+  gpus: { name: string; slot: string; busy: (number | null)[] }[]
+}
+
+export const getHardwareHistory = (range: 'hour' | 'day', signal?: AbortSignal) =>
+  request<HardwareHistory>('GET', `/api/hardware/history?range=${range}`, undefined, signal)
 
 export interface PasskeyInfo {
   id: string
