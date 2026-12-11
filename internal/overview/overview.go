@@ -138,6 +138,9 @@ func (o *Overview) addPools(pools []zfs.Pool, err error, now time.Time) {
 				o.Attention = append(o.Attention, fmt.Sprintf("Pool %s: %s has %d read, %d write and %d checksum errors.", p.Name, d.Name, d.Read, d.Write, d.Checksum))
 			}
 		})
+		if zfs.OnFiles(p.Vdevs) {
+			o.Notes = append(o.Notes, fmt.Sprintf("Pool %s is built on files, not disks: fine for testing, no protection for real data.", p.Name))
+		}
 		o.addScan(p, now)
 		if v.UsedPercent >= FullPercent {
 			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s is %d%% full.", p.Name, v.UsedPercent))

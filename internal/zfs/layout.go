@@ -52,7 +52,23 @@ func Layout(vdevs []Vdev) string {
 	if len(extras) > 0 {
 		s += " Plus " + strings.Join(extras, " and ") + "."
 	}
+	if OnFiles(vdevs) {
+		s += " " + FilesWarning
+	}
 	return s
+}
+
+// FilesWarning explains a pool built on files.
+const FilesWarning = "These are files, not disks: they all sit on the one disk that holds them, so this is a pool for testing, not for real data."
+
+// OnFiles reports whether any member of the pool is a file instead of a disk.
+func OnFiles(vdevs []Vdev) bool {
+	for _, v := range leaves(vdevs) {
+		if v.Type == "file" {
+			return true
+		}
+	}
+	return false
 }
 
 // describe is one group: "a RAID-Z1 of 4 disks: any 1 may fail".
