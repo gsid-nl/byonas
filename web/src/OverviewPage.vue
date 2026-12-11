@@ -1,38 +1,33 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { getHardwareHistory, getOverview, Unauthorized, type Gpu, type HardwareHistory, type Overview, type RaidArray } from './api'
 import { bytes, clock, uptime } from './format'
 import Icon from './Icon.vue'
 import TimeChart, { type Series } from './TimeChart.vue'
 import UsageBar from './UsageBar.vue'
 import { fromOverview, hide, hideAll, hiddenCount, showAll, shownNotes } from './notes'
+import { useLive } from './live'
 
 // The first screen answers one question: is my data safe? Everything else on
 // it is there to back up that answer. ZFS is recommended, not required: on a
 // machine without it the same screen covers mdadm arrays and filesystems.
-
-const REFRESH_MS = 30_000
 
 const emit = defineEmits<{ unauthorized: [] }>()
 
 const overview = ref<Overview | null>(null)
 const error = ref('')
 const loadedAt = ref<Date | null>(null)
-const loading = ref(false)
 
-let timer: number | undefined
 let inflight: AbortController | undefined
 
 async function load() {
   inflight?.abort()
   inflight = new AbortController()
-  loading.value = true
   try {
     overview.value = await getOverview(inflight.signal)
     error.value = ''
     loadedAt.value = new Date()
     fromOverview(overview.value)
-    loadHistory()
   } catch (e) {
     if ((e as Error).name === 'AbortError') return
     if (e instanceof Unauthorized) {
@@ -40,10 +35,9 @@ async function load() {
       return
     }
     error.value = (e as Error).message
-  } finally {
-    loading.value = false
   }
 }
+useLive(load, 10_000)
 
 function disks(a: RaidArray): string {
   if (!a.disks) return '' // raid0 and linear report no member count
@@ -59,19 +53,23 @@ const histLoading = ref(false)
 let histFlight: AbortController | undefined
 async function loadHistory() {
   histFlight?.abort()
-  histFlight = new AbortController()
-  histLoading.value = true
+  const flight = (histFlight = new AbortController())
   try {
-    history.value = await getHardwareHistory(range.value, histFlight.signal)
+    history.value = await getHardwareHistory(range.value, flight.signal)
   } catch (e) {
     if ((e as Error).name === 'AbortError') return
     if (e instanceof Unauthorized) emit('unauthorized')
     // Without history the cards still show the current values.
   } finally {
-    histLoading.value = false
+    if (histFlight === flight) histLoading.value = false
   }
 }
-watch(range, loadHistory)
+// The hour moves with every sample (5 s), the day with every minute.
+useLive(loadHistory, () => (range.value === 'hour' ? 5_000 : 60_000))
+watch(range, () => {
+  histLoading.value = true
+  loadHistory()
+})
 
 const pct = (v: number) => `${Math.round(v)}%`
 const deg = (v: number) => `${Math.round(v)} °C`
@@ -123,12 +121,7 @@ function gpuSub(g: Gpu): string {
   return parts.filter(Boolean).join(', ')
 }
 
-onMounted(() => {
-  load()
-  timer = window.setInterval(load, REFRESH_MS)
-})
 onBeforeUnmount(() => {
-  window.clearInterval(timer)
   inflight?.abort()
   histFlight?.abort()
 })
@@ -139,7 +132,7 @@ onBeforeUnmount(() => {
     <h1>Overview</h1>
     <div class="actions">
       <span v-if="loadedAt" class="muted small">Updated {{ clock(loadedAt) }}</span>
-      <button type="button" :disabled="loading" @click="load"><Icon name="refresh" />Refresh</button>
+      <button type="button" @click="load"><Icon name="refresh" />Refresh</button>
     </div>
   </header>
 

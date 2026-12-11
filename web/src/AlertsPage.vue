@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { getAlerts, getOverview, setMail, setScrubMail, testMail, Unauthorized, type AlertsStatus, type MailSettings, type Overview } from './api'
 import { MAIL_SECURITY, SCRUB_MAIL } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
+import { useLive } from './live'
 
 // Alerts: what is wrong now, where the mail about it goes, and who sends
 // it. ZFS (zed), smartd and mdadm mail root; byonas sets up msmtp to send
@@ -119,7 +120,7 @@ const SENDERS: Record<string, string> = {
   mdadm: 'RAID arrays (mdadm)',
 }
 
-onMounted(load)
+useLive(load, 15_000)
 </script>
 
 <template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   getNetwork,
   getServiceLogs,
@@ -21,6 +21,7 @@ import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import Icon from './Icon.vue'
 import NetworkCard from './NetworkCard.vue'
+import { useLive } from './live'
 
 // The machine itself: apt updates, the services a NAS depends on, and the
 // network. apt runs in a systemd unit of its own, so the page follows it
@@ -36,7 +37,6 @@ const busy = ref('')
 const scope = ref('security')
 const openLogs = ref('')
 const logs = ref('')
-let timer: number | undefined
 
 function fail(e: unknown) {
   if (e instanceof Unauthorized) emit('unauthorized')
@@ -50,22 +50,21 @@ async function loadUpdates() {
   } catch (e) {
     fail(e)
   }
-  window.clearTimeout(timer)
-  // While apt runs, follow it.
-  if (updates.value?.job?.running) timer = window.setTimeout(loadUpdates, 2000)
 }
+// While apt runs, follow it.
+const updatesLive = useLive(loadUpdates, () => (updates.value?.job?.running ? 2_000 : 60_000))
 
 async function load() {
-  error.value = ''
   try {
     const [s, n] = await Promise.all([getServices(), getNetwork()])
     services.value = s
     network.value = n
+    error.value = ''
   } catch (e) {
     fail(e)
   }
-  await loadUpdates()
 }
+useLive(load, 10_000)
 
 async function step(name: string, fn: () => Promise<void>, after: () => Promise<void>) {
   busy.value = name
@@ -80,9 +79,9 @@ async function step(name: string, fn: () => Promise<void>, after: () => Promise<
   await after()
 }
 
-const refresh = () => step('refresh', refreshUpdates, loadUpdates)
-const install = () => step('install', () => installUpdates(scope.value), loadUpdates)
-const setAuto = (v: string) => step('auto', () => setAutoUpdates(v === 'on'), loadUpdates)
+const refresh = () => step('refresh', refreshUpdates, updatesLive.now)
+const install = () => step('install', () => installUpdates(scope.value), updatesLive.now)
+const setAuto = (v: string) => step('auto', () => setAutoUpdates(v === 'on'), updatesLive.now)
 
 async function reboot() {
   if (!window.confirm('Reboot the NAS now? Shares, apps and this page are gone until it is back, usually a minute or two.')) return
@@ -113,6 +112,19 @@ async function showLogs(s: ServiceUnit, keep = false) {
   }
 }
 
+// The open log follows along, quietly.
+async function liveLogs() {
+  const unit = openLogs.value
+  if (!unit || logs.value === 'Reading…') return
+  try {
+    const text = (await getServiceLogs(unit)).text || 'No log lines.'
+    if (openLogs.value === unit) logs.value = text
+  } catch {
+    // The next run tries again.
+  }
+}
+useLive(liveLogs, 5_000)
+
 const job = computed(() => updates.value?.job)
 const security = computed(() => updates.value?.packages.filter((p) => p.security) ?? [])
 const JOB: Record<string, string[]> = {
@@ -130,8 +142,6 @@ function state(s: ServiceUnit): { text: string; cls: string } {
 
 const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart', stop: 'Stop' }
 
-onMounted(load)
-onBeforeUnmount(() => window.clearTimeout(timer))
 </script>
 
 <template>

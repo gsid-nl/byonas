@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { confirmNetwork, getNetconf, undoNetwork, Unauthorized, type NetConfig, type NetconfStatus, type NetInterface, type NetTry, type NetworkStatus } from './api'
 import { bytes } from './format'
 import NetworkDialog from './NetworkDialog.vue'
+import { useLive } from './live'
 
 // The network card of the System page: one row per interface with how it
 // gets its addresses, the name or Edit opening its settings in a dialog.
@@ -46,13 +47,12 @@ function forgetToken() {
   sessionStorage.removeItem(TOKEN_KEY)
 }
 
+// Every 2 s while a change waits to be kept, else every 10 s; the clock
+// of the countdown ticks every second.
 let timer = 0
+useLive(load, () => (status.value?.pending ? 2_000 : 10_000))
 onMounted(() => {
-  load()
-  timer = window.setInterval(() => {
-    now.value = Date.now() / 1000
-    if (status.value?.pending) load()
-  }, 2000)
+  timer = window.setInterval(() => (now.value = Date.now() / 1000), 1000)
 })
 onBeforeUnmount(() => clearInterval(timer))
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import { getProfile, getSmb, setSmbPassword, Unauthorized, type Profile, type SmbUser } from './api'
+import { useLive } from './live'
 
 // The account that is logged in: as Linux knows it, and its Samba password
 // for the SMB shares.
@@ -26,7 +27,7 @@ async function load() {
     fail(e)
   }
 }
-onMounted(load)
+useLive(load, 30_000)
 
 const ADMIN = ['sudo', 'wheel', 'admin']
 

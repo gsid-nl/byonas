@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Icon from './Icon.vue'
-import { attention, hiddenCount, hide, hideAll, isHidden, notes, show, showAll, shownNotes } from './notes'
+import { Unauthorized } from './api'
+import { useLive } from './live'
+import { attention, hiddenCount, hide, hideAll, isHidden, notes, refresh, show, showAll, shownNotes } from './notes'
 import { usePopup } from './popup'
 
 // The notes button in the top bar: what needs attention and what is good
 // to know, hidden notes included, so a note hidden on the overview can be
-// brought back.
+// brought back. It keeps up with the overview on every page.
 
-const emit = defineEmits<{ overview: [] }>()
+const emit = defineEmits<{ overview: []; unauthorized: [] }>()
 const { open, toggle } = usePopup()
 
 const count = computed(() => attention.value.length + shownNotes.value.length)
@@ -17,6 +19,15 @@ const label = computed(() => {
   if (count.value) return `${count.value} note${count.value === 1 ? '' : 's'}`
   return 'Notes'
 })
+
+useLive(async () => {
+  try {
+    await refresh()
+  } catch (e) {
+    if (e instanceof Unauthorized) emit('unauthorized')
+    // Otherwise the pages show what is wrong.
+  }
+}, 15_000)
 
 function toOverview() {
   open.value = false

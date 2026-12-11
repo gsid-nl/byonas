@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { getDisks, getPools, scrub, Unauthorized, type Disk, type Scan, type ZPool } from './api'
 import { ago, bytes } from './format'
 import Icon from './Icon.vue'
@@ -8,6 +8,7 @@ import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
 import PoolCreate from './PoolCreate.vue'
 import PoolGrow from './PoolGrow.vue'
+import { useLive } from './live'
 
 // Pools in detail: layout, errors and scrubs. A scrub reads every block and
 // checks it against its checksum, repairing from the other copies: the
@@ -22,7 +23,6 @@ const busy = ref('')
 const creating = ref(false)
 const growing = ref('')
 
-let timer: number | undefined
 
 function fail(e: unknown) {
   if (e instanceof Unauthorized) emit('unauthorized')
@@ -79,12 +79,9 @@ function changed() {
   loadDisks()
 }
 
-onMounted(() => {
-  load()
-  loadDisks()
-  timer = window.setInterval(load, 15_000)
-})
-onBeforeUnmount(() => window.clearInterval(timer))
+// Every 5 s: a scrub or resilver moves along.
+useLive(load, 5_000)
+onMounted(loadDisks)
 </script>
 
 <template>

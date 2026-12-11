@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { deleteShare, getDatasets, getShares, setShare, Unauthorized, type NfsClient, type NfsExport, type SharesStatus } from './api'
 import { NFS_ACCESS, NFS_SQUASH, NFS_WHO, NFS_WRITES, whoKind } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
@@ -7,6 +7,7 @@ import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
 import SmbShares from './SmbShares.vue'
+import { useLive } from './live'
 
 // NFS shares: the exports in /etc/exports. byonas changes only the lines of
 // the shares changed here; comments and lines it does not know stay as they
@@ -148,7 +149,7 @@ function state(e: NfsExport): { text: string; cls: string; title: string } {
   return { text: 'Shared', cls: 'ok', title: 'In the server\'s export table' }
 }
 
-onMounted(load)
+useLive(load, 15_000)
 </script>
 
 <template>

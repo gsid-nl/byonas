@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   deleteSmbShare,
   deleteSmbUser,
@@ -17,6 +17,7 @@ import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
+import { useLive } from './live'
 
 // SMB shares: the sections of /etc/samba/smb.conf, and the Samba passwords
 // of the accounts that use them. byonas changes only sections it fully
@@ -258,7 +259,7 @@ function who(s: SmbShare): string {
   return s.users.length ? s.users.join(', ') : 'every Samba account'
 }
 
-onMounted(load)
+useLive(load, 15_000)
 defineExpose({ load })
 </script>
 

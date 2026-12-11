@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
 import { confirmNetwork, getSession, logout, Unauthorized } from './api'
 import LoginForm from './LoginForm.vue'
 import OverviewPage from './OverviewPage.vue'
@@ -16,7 +16,6 @@ import Icon from './Icon.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
 import NotesMenu from './NotesMenu.vue'
 import UserMenu from './UserMenu.vue'
-import { refresh as refreshNotes } from './notes'
 
 // undefined while the session is being checked, null when logged out.
 const user = ref<string | null | undefined>(undefined)
@@ -81,24 +80,6 @@ onMounted(() => {
   keepNetwork()
   check()
 })
-
-// The notes button keeps up with the overview on every page.
-let notesTimer: number | undefined
-async function notesNow() {
-  try {
-    await refreshNotes()
-  } catch (e) {
-    if (e instanceof Unauthorized) user.value = null
-    // Otherwise the pages show what is wrong.
-  }
-}
-watch(user, (u) => {
-  window.clearInterval(notesTimer)
-  if (!u) return
-  notesNow()
-  notesTimer = window.setInterval(notesNow, 30_000)
-})
-onBeforeUnmount(() => window.clearInterval(notesTimer))
 </script>
 
 <template>
@@ -130,7 +111,7 @@ onBeforeUnmount(() => window.clearInterval(notesTimer))
       </nav>
       <div class="topbar__end">
         <ThemeSwitch />
-        <NotesMenu @overview="page = 'overview'" />
+        <NotesMenu @overview="page = 'overview'" @unauthorized="user = null" />
         <UserMenu :user="user" :name="name" @go="(p) => (page = p)" @logout="doLogout" />
       </div>
     </header>

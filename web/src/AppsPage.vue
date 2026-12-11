@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   checkUpdates,
   createStack,
@@ -18,6 +18,7 @@ import {
 import { ago, bytes } from './format'
 import Icon from './Icon.vue'
 import ComposeEditor from './ComposeEditor.vue'
+import { useLive } from './live'
 
 // Apps are Docker Compose stacks: one folder per app in /opt/stacks, as
 // Dockge keeps them. One row per app, filtered and sorted; a row opens to
@@ -80,7 +81,6 @@ function usedPorts(except = ''): Record<string, string> {
 const creating = ref<{ name: string; content: string } | null>(null)
 const createError = ref('')
 
-let timer: number | undefined
 
 const key = (s: Stack) => `${s.name}@${s.dir}`
 const jobRunning = (s: Stack) => !!s.job && !s.job.ended
@@ -241,10 +241,9 @@ async function load() {
   } catch (e) {
     fail(e)
   }
-  // Every 2 seconds while a job runs, else every 15.
-  window.clearTimeout(timer)
-  timer = window.setTimeout(load, stacks.value?.some(jobRunning) ? 2000 : 15000)
 }
+// Every 2 seconds while a job runs, else every 5.
+useLive(load, () => (stacks.value?.some(jobRunning) ? 2_000 : 5_000))
 
 async function act(s: Stack, action: StackAction) {
   busy.value = key(s)
@@ -308,6 +307,19 @@ async function loadTab() {
 }
 watch(tab, loadTab)
 
+// The open logs follow along, quietly.
+async function liveLogs() {
+  const s = current.value
+  if (!s?.managed || tab.value !== 'logs' || logs.value.loading) return
+  try {
+    const { output } = await getStackLogs(s.name, logs.value.lines)
+    if (current.value && key(current.value) === key(s) && tab.value === 'logs') logs.value.output = output || '(no output yet)'
+  } catch {
+    // The next run tries again; Refresh shows what is wrong.
+  }
+}
+useLive(liveLogs, 5_000)
+
 async function saveFile(s: Stack) {
   compose.value.saving = true
   detailError.value = ''
@@ -338,8 +350,6 @@ async function create() {
   }
 }
 
-onMounted(load)
-onBeforeUnmount(() => window.clearTimeout(timer))
 </script>
 
 <template>

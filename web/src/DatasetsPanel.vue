@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   createDataset,
   destroyDataset,
@@ -20,6 +20,7 @@ import ChoiceDetail from './ChoiceDetail.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import { ATIME, COMPRESSION, QUOTA, SNAPSHOTS } from './choices'
+import { useLive } from './live'
 
 // Datasets are where data lives: one per kind of data (media, photos,
 // backups), each with its own quota, compression and snapshots. A snapshot is
@@ -210,7 +211,8 @@ function scheduleKind(d: Dataset): string {
   return schedule(v) === schedule(STANDARD) ? 'standard' : 'custom'
 }
 
-onMounted(load)
+// Snapshots come and go with their schedule.
+useLive(load, 30_000)
 defineExpose({ load })
 </script>
 

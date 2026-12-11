@@ -39,7 +39,7 @@ export function fromOverview(o: Overview) {
 
 // refresh reads the overview again, unless it was read in the last maxAge
 // ms (the overview page reads it too). Errors are the caller's.
-export async function refresh(maxAge = 25_000) {
+export async function refresh(maxAge = 8_000) {
   if (Date.now() - updated < maxAge) return
   fromOverview(await getOverview())
 }

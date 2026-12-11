@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import { eraseDisk, getDisks, startSelfTest, Unauthorized, type Disk, type DiskUse } from './api'
 import { ago, bytes, diskKind, hours } from './format'
 import ChoicePicker from './ChoicePicker.vue'
 import SmartDetails from './SmartDetails.vue'
 import { SELFTEST } from './choices'
+import { useLive } from './live'
 
 // Every physical disk: what it is, what it is used for, and what it says
 // about its own health. SMART is read at most every 10 minutes, and a disk
@@ -36,7 +37,6 @@ function toggleDetails(name: string) {
 }
 const eraseName = ref('')
 
-let timer: number | undefined
 
 function fail(e: unknown) {
   if (e instanceof Unauthorized) emit('unauthorized')
@@ -144,11 +144,8 @@ function testFacts(d: Disk): Record<string, string[]> {
   return { short: f(s?.short_minutes), long: f(s?.long_minutes) }
 }
 
-onMounted(() => {
-  load()
-  timer = window.setInterval(load, 60_000)
-})
-onBeforeUnmount(() => window.clearInterval(timer))
+// SMART is read at most every 10 minutes (byonasd keeps it), the rest is cheap.
+useLive(load, 15_000)
 </script>
 
 <template>

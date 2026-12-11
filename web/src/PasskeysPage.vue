@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import {
   deletePasskey,
   listPasskeys,
@@ -11,6 +11,7 @@ import {
 } from './api'
 import { cancelled, createPasskey } from './webauthn'
 import Icon from './Icon.vue'
+import { useLive } from './live'
 
 // A passkey replaces the password on this NAS: a fingerprint, face or PIN
 // on the device instead. It belongs to this address: a passkey made on
@@ -68,7 +69,7 @@ async function remove(p: PasskeyInfo) {
 
 const date = (s?: string) => (s ? new Date(s).toLocaleString() : 'never')
 
-onMounted(load)
+useLive(load, 30_000)
 </script>
 
 <template>
