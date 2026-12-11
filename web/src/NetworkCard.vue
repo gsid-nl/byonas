@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { confirmNetwork, getNetconf, undoNetwork, Unauthorized, type NetConfig, type NetconfStatus, type NetInterface, type NetTry, type NetworkStatus } from './api'
 import { bytes } from './format'
+import Icon from './Icon.vue'
 import NetworkDialog from './NetworkDialog.vue'
 import { useLive } from './live'
 
@@ -73,6 +74,7 @@ const viaPort = computed(() => props.network.interfaces.find((i) => i.addresses.
 
 // How a port gets its addresses, in a word.
 function mode(c: NetConfig): string {
+  if (c.master) return `Port of ${c.master}`
   if (!c.stack) return c.editable ? 'Not set up' : ''
   if (c.ipv4.mode === 'dhcp') return 'DHCP'
   if (c.ipv4.mode === 'static' || c.ipv6.mode === 'static') return 'Fixed'
@@ -80,13 +82,50 @@ function mode(c: NetConfig): string {
   return ''
 }
 
-function saved(res: NetTry, next: string) {
-  const iface = editing.value!.interface
+// A port of a bond opens the bond.
+function open(name: string) {
+  const c = configOf(name)
+  if (!c) return
+  editing.value = c.master ? (configOf(c.master) ?? c) : c
+}
+
+// The ports a bond may have: its own and those set up by byonas and in
+// no bond.
+const free = computed(() => status.value?.configs.filter((c) => c.kind !== 'bond' && !c.master && c.editable) ?? [])
+const candidates = computed(() => {
+  const e = editing.value
+  if (e?.kind !== 'bond') return []
+  return [...(status.value?.configs.filter((c) => c.master === e.interface) ?? []), ...free.value]
+})
+
+function newBond() {
+  const used = new Set(status.value?.configs.map((c) => c.interface))
+  let n = 0
+  while (used.has(`bond${n}`)) n++
+  // The bond takes over the addresses of the port this browser uses, or
+  // of the first one that has any.
+  const seed = free.value.find((c) => c.interface === viaPort.value) ?? free.value.find((c) => c.stack)
+  editing.value = {
+    interface: `bond${n}`,
+    kind: 'bond',
+    stack: '',
+    editable: true,
+    bond: { mode: 'active-backup', ports: [] },
+    ipv4: seed ? seed.ipv4 : { mode: 'dhcp', addresses: [] },
+    ipv6: seed ? seed.ipv6 : { mode: 'auto', addresses: [] },
+    dns: seed?.dns ?? [],
+    mtu: seed?.mtu,
+  }
+}
+
+const BOND_WORDS: Record<string, string> = { 'active-backup': 'active-backup', '802.3ad': 'LACP', 'balance-alb': 'balance-alb' }
+
+function saved(res: NetTry, next: string, touched: string[]) {
   token.value = res.token
   sessionStorage.setItem(TOKEN_KEY, res.token)
   // Reached through this port on an address that is going away: the
   // change is kept from the new address.
-  if (viaPort.value === iface && next && next !== host) {
+  if (touched.includes(viaPort.value) && next && next !== host) {
     const port = window.location.port ? `:${window.location.port}` : ''
     newAddress.value = `${window.location.protocol}//${next}${port}/#confirm=${res.token}`
   }
@@ -129,6 +168,15 @@ async function undo() {
     <header class="card__head">
       <h2>Network</h2>
       <div class="actions">
+        <button
+          type="button"
+          class="compact"
+          :disabled="free.length < 2 || !!status?.pending"
+          :title="free.length < 2 ? 'A bond needs two ports that byonas can set up and that are in no bond' : undefined"
+          @click="newBond"
+        >
+          <Icon name="plus" />New bond
+        </button>
         <label v-if="dockerCount" class="check small"><input v-model="showDocker" type="checkbox" /> Docker networks ({{ dockerCount }})</label>
       </div>
     </header>
@@ -172,12 +220,13 @@ async function undo() {
         <tbody>
           <tr v-for="i in shown" :key="i.name">
             <th scope="row">
-              <button v-if="configOf(i.name)" type="button" class="linklike mono" :disabled="!!status?.pending" @click="editing = configOf(i.name)!">
+              <button v-if="configOf(i.name)" type="button" class="linklike mono" :disabled="!!status?.pending" @click="open(i.name)">
                 {{ i.name }}
               </button>
               <span v-else class="mono">{{ i.name }}</span>
               <span class="sub">
-                {{ i.docker ? 'Docker network' : i.kind }}{{ i.master ? `, in ${i.master}` : '' }}{{ i.name === viaPort ? ', you are connected through it' : '' }}
+                <template v-if="configOf(i.name)?.bond">Bond, {{ BOND_WORDS[configOf(i.name)!.bond!.mode] ?? configOf(i.name)!.bond!.mode }}: {{ configOf(i.name)!.bond!.ports.join(', ') }}</template>
+                <template v-else>{{ i.docker ? 'Docker network' : i.kind }}{{ i.master ? `, in ${i.master}` : '' }}</template>{{ i.name === viaPort ? ', you are connected through it' : '' }}
               </span>
             </th>
             <td><span :class="['badge', i.state === 'up' ? 'ok' : i.state === 'down' ? '' : 'info']">{{ i.state === 'up' ? 'Up' : i.state === 'down' ? 'Down' : i.state }}</span></td>
@@ -197,7 +246,7 @@ async function undo() {
             <td class="num">{{ bytes(i.rx) }}</td>
             <td class="num">{{ bytes(i.tx) }}</td>
             <td class="row-actions">
-              <button v-if="configOf(i.name)" type="button" class="ghost compact" :disabled="!!status?.pending" @click="editing = configOf(i.name)!">
+              <button v-if="configOf(i.name) && !configOf(i.name)!.master" type="button" class="ghost compact" :disabled="!!status?.pending" @click="open(i.name)">
                 Edit
               </button>
             </td>
@@ -224,7 +273,8 @@ async function undo() {
     <NetworkDialog
       v-if="editing"
       :config="editing"
-      :via="editing.interface === viaPort"
+      :candidates="candidates"
+      :via="editing.interface === viaPort || !!editing.bond?.ports.includes(viaPort)"
       @saved="saved"
       @close="editing = null"
       @unauthorized="emit('unauthorized')"

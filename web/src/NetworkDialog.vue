@@ -1,26 +1,45 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { setNetconf, Unauthorized, type NetConfig, type NetTry } from './api'
-import { NET_V4, NET_V6 } from './choices'
+import { setBond, setNetconf, unbondNetwork, Unauthorized, type NetConfig, type NetTry } from './api'
+import { BOND_MODES, NET_V4, NET_V6 } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
 
 // One port's settings in a dialog, as most systems have them: IPv4 and
-// IPv6 from DHCP or fixed, DNS servers, MTU. Saving tries the change with a
-// rollback armed; the card then asks to keep it.
+// IPv6 from DHCP or fixed, DNS servers, MTU. A bond has the same, with its
+// mode and ports on top; candidates are the ports it may have. Saving
+// tries the change with a rollback armed; the card then asks to keep it.
 
-const props = defineProps<{ config: NetConfig; via: boolean }>()
-const emit = defineEmits<{ close: []; saved: [res: NetTry, next: string]; unauthorized: [] }>()
+const props = defineProps<{ config: NetConfig; via: boolean; candidates?: NetConfig[] }>()
+const emit = defineEmits<{ close: []; saved: [res: NetTry, next: string, touched: string[]]; unauthorized: [] }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
 onMounted(() => dialog.value?.showModal())
 
 const c = props.config
-const fresh = !c.stack
-const writer = c.writer ?? 'networkd'
+const isBond = c.kind === 'bond'
+const newBond = isBond && !c.stack
+const fresh = !c.stack && !isBond
+const bond = ref({ name: c.interface, mode: c.bond?.mode ?? 'active-backup', ports: [...(c.bond?.ports ?? [])] })
+const portOf = (name: string) => props.candidates?.find((p) => p.interface === name)
+// A bond is written in the stack of its ports.
+const writer = computed(() => c.writer || (isBond && portOf(bond.value.ports[0] ?? '')?.writer) || 'networkd')
 const file = c.new_file ?? c.file ?? ''
+const portChoices = computed(() =>
+  (props.candidates ?? []).map((p) => {
+    const first = portOf(bond.value.ports.find((x) => portOf(x)?.writer) ?? '')
+    const other = !bond.value.ports.includes(p.interface) && p.master !== c.interface && first && p.writer !== first.writer
+    return { name: p.interface, note: p.master === c.interface ? 'in this bond' : portNote(p), blocked: other ? `set up by ${p.writer}, the others by ${first!.writer}` : '' }
+  }),
+)
+function portNote(p: NetConfig): string {
+  if (!p.stack) return 'not set up'
+  if (p.ipv4.mode === 'dhcp') return 'DHCP now'
+  if (p.ipv4.mode === 'static') return `${p.ipv4.addresses[0]} now`
+  return ''
+}
 const form = ref({
   v4: fresh ? 'dhcp' : c.ipv4.mode,
   v4addr: c.ipv4.addresses[0] ?? '',
@@ -42,20 +61,45 @@ const setBy = computed(() => {
 
 // What ifupdown cannot do: IPv6 stays on, and an MTU needs a fixed address.
 const V6_OFF_IFUPDOWN = { off: 'ifupdown has no way to switch IPv6 off for one port' }
-const mtuBlocked = computed(() => writer === 'ifupdown' && form.value.v4 !== 'static' && form.value.v6 !== 'static')
+const mtuBlocked = computed(() => writer.value === 'ifupdown' && form.value.v4 !== 'static' && form.value.v6 !== 'static')
 
 async function save() {
   const f = form.value
   error.value = ''
+  if (isBond && bond.value.ports.length < 2) {
+    error.value = 'A bond needs at least two ports.'
+    return
+  }
   busy.value = true
   try {
-    const res = await setNetconf(c.interface, {
+    const body = {
       ipv4: { mode: f.v4, addresses: f.v4 === 'static' ? [f.v4addr.trim()] : [], gateway: f.v4 === 'static' ? f.v4gw.trim() : '' },
       ipv6: { mode: f.v6, addresses: f.v6 === 'static' ? [f.v6addr.trim()] : [], gateway: f.v6 === 'static' ? f.v6gw.trim() : '' },
       dns: f.dns.split(/[\s,]+/).filter(Boolean),
       mtu: f.mtu ? Number(f.mtu) : 0,
-    })
-    emit('saved', res, f.v4 === 'static' ? f.v4addr.split('/')[0] : '')
+    }
+    const b = bond.value
+    const res = isBond ? await setBond(b.name.trim(), { mode: b.mode, ports: b.ports, ...body }) : await setNetconf(c.interface, body)
+    const touched = isBond ? [b.name.trim(), ...b.ports, ...(c.bond?.ports ?? [])] : [c.interface]
+    emit('saved', res, f.v4 === 'static' ? f.v4addr.split('/')[0] : '', touched)
+    dialog.value?.close()
+  } catch (e) {
+    if (e instanceof Unauthorized) emit('unauthorized')
+    else error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+// Taking the bond apart: its first port takes its addresses.
+async function unbond() {
+  const first = c.bond?.ports[0]
+  if (!window.confirm(`Take ${c.interface} apart? ${first} gets its addresses; the other ports are left without a setup.`)) return
+  error.value = ''
+  busy.value = true
+  try {
+    const res = await unbondNetwork(c.interface)
+    emit('saved', res, c.ipv4.mode === 'static' ? (c.ipv4.addresses[0] ?? '').split('/')[0] : '', [c.interface, ...(c.bond?.ports ?? [])])
     dialog.value?.close()
   } catch (e) {
     if (e instanceof Unauthorized) emit('unauthorized')
@@ -70,14 +114,15 @@ async function save() {
   <dialog ref="dialog" class="modal" :aria-labelledby="`net-${c.interface}`" @close="emit('close')">
     <header class="modal__head">
       <div>
-        <h2 :id="`net-${c.interface}`" class="mono">{{ c.interface }}</h2>
-        <p class="muted small">{{ setBy }}<template v-if="c.mac"> MAC address <span class="mono">{{ c.mac }}</span>.</template></p>
+        <h2 :id="`net-${c.interface}`" :class="{ mono: !newBond }">{{ newBond ? 'New bond' : c.interface }}</h2>
+        <p v-if="!newBond" class="muted small">{{ setBy }}<template v-if="c.mac"> MAC address <span class="mono">{{ c.mac }}</span>.</template></p>
+        <p v-else class="muted small">Two or more ports as one interface: a cable or switch port can fail without the NAS going offline.</p>
       </div>
       <button type="button" class="ghost compact" aria-label="Close" @click="dialog?.close()"><Icon name="cross" /></button>
     </header>
 
     <div v-if="!c.editable" class="modal__body">
-      <p class="callout callout--warn">byonas leaves this port alone: {{ c.why }}.</p>
+      <p class="callout callout--warn">byonas leaves this {{ isBond ? 'bond' : 'port' }} alone: {{ c.why }}.</p>
       <div class="form-row">
         <button type="button" @click="dialog?.close()">Close</button>
       </div>
@@ -85,12 +130,25 @@ async function save() {
 
     <form v-else class="modal__body" @submit.prevent="save">
       <p v-if="via" class="callout callout--warn">
-        You reach byonas through this port. If the change cuts the connection, nothing is lost: unless you keep it, the old settings come
+        You reach byonas through this {{ isBond ? 'bond' : 'port' }}. If the change cuts the connection, nothing is lost: unless you keep it, the old settings come
         back by themselves after two minutes.
       </p>
       <HelpForm>
         <template #intro>
-          <p v-if="writer === 'ifupdown'">
+          <template v-if="isBond">
+            <p v-if="writer === 'ifupdown'">
+              byonas writes the bond's stanza in <span class="mono">{{ file || '/etc/network/interfaces' }}</span>, where the ports' stanzas
+              were, with the bond- options of ifenslave. Two seconds after you save, ifup brings the bond up.
+            </p>
+            <p v-else-if="writer === 'netplan'">
+              byonas puts the bond under bonds in the netplan file of its ports, whose entries lose their addresses. netplan generate checks
+              the result first.
+            </p>
+            <p v-else>byonas writes a .netdev and a .network for the bond and one per port, and has networkd load them two seconds after you save.</p>
+            <p class="muted">The addresses below belong to the bond; the ports get none of their own. The bond takes the MAC address of its first port, so a fixed DHCP lease stays.</p>
+            <p class="muted">For two minutes the change waits: keep it from this page, or from the new address. Otherwise the old settings come back.</p>
+          </template>
+          <p v-else-if="writer === 'ifupdown'">
             byonas rewrites this port's stanzas in <span class="mono">{{ file }}</span>, the rest of the file stays as it is. Two seconds
             after you save, ifdown takes the port down by the old stanzas and ifup brings it up by the new ones.
           </p>
@@ -106,6 +164,27 @@ async function save() {
           </template>
           <p v-else>byonas writes the port's file of systemd-networkd, and has networkd load it two seconds after you save.</p>
           <p class="muted">For two minutes the change waits: keep it from this page, or from the new address. Otherwise the old settings come back.</p>
+        </template>
+        <template v-if="isBond">
+          <HelpSection title="Bond">
+            <label v-if="newBond" class="field">
+              Name
+              <input v-model="bond.name" class="mono" required pattern="[A-Za-z0-9_.\-]{1,15}" spellcheck="false" />
+            </label>
+            <fieldset class="field bond-ports">
+              <legend>Ports</legend>
+              <label v-for="p in portChoices" :key="p.name" class="check" :title="p.blocked || undefined">
+                <input v-model="bond.ports" type="checkbox" :value="p.name" :disabled="!!p.blocked" />
+                <span class="mono">{{ p.name }}</span>
+                <span class="muted small">{{ p.blocked || p.note }}</span>
+              </label>
+            </fieldset>
+            <template #help>
+              <p>The first port ticked gives the bond its MAC address. Ports already in use lose their own addresses: the bond has them.</p>
+              <p class="muted">byonas only bonds ports set up by the same network stack.</p>
+            </template>
+          </HelpSection>
+          <ChoicePicker v-model="bond.mode" :topic="BOND_MODES" label="Mode" :name="`mode-${c.interface}`" />
         </template>
         <ChoicePicker v-model="form.v4" :topic="NET_V4" label="IPv4" :name="`v4-${c.interface}`" />
         <HelpSection v-if="form.v4 === 'static'" title="IPv4 address">
@@ -172,6 +251,7 @@ async function save() {
         <div class="form-row">
           <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : 'Save and try' }}</button>
           <button type="button" class="ghost" @click="dialog?.close()">Cancel</button>
+          <button v-if="isBond && !newBond" type="button" class="danger push-right" :disabled="busy" @click="unbond">Take the bond apart</button>
         </div>
       </HelpForm>
     </form>

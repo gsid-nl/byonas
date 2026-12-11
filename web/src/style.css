@@ -2287,3 +2287,20 @@ td.empty {
 .callout--stack p {
   margin: 0;
 }
+
+/* The ports of a bond, one per line. */
+.bond-ports {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bond-ports legend {
+  margin-bottom: 0.35rem;
+}
+
+.form-row .push-right {
+  margin-left: auto;
+}
