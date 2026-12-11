@@ -61,7 +61,7 @@ func TestNetworkdBond(t *testing.T) {
 	if !strings.Contains(read("10-byonas-bond0.network"), "Name=bond0\n\n[Network]\nDHCP=ipv4\n") || !strings.Contains(read("10-byonas-enp0s7.network"), "[Network]\nBond=bond0\n") {
 		t.Errorf("network files:\n%s\n%s", read("10-byonas-bond0.network"), read("10-byonas-enp0s7.network"))
 	}
-	if !strings.Contains(strings.Join(f.calls, "\n"), "\nip link delete bond0 2>/dev/null; networkctl reload && networkctl reconfigure enp0s6 enp0s7\n") {
+	if !strings.Contains(strings.Join(f.calls, "\n"), "\nip link delete bond0 2>/dev/null && sleep 1; networkctl reload && networkctl reconfigure enp0s6 enp0s7 && { ip link show bond0") {
 		t.Errorf("calls:\n%s", strings.Join(f.calls, "\n"))
 	}
 	os.RemoveAll(m.dir()) // as confirmed
@@ -151,7 +151,7 @@ func TestNetplanBond(t *testing.T) {
 	if why != "" || c.Kind != "bond" || c.Bond.Mode != "active-backup" || c.IPv4.Mode != "dhcp" {
 		t.Errorf("read back: %+v %q", c, why)
 	}
-	if !strings.Contains(strings.Join(f.calls, "\n"), "\nip link delete bond0 2>/dev/null; netplan generate && networkctl reload && networkctl reconfigure enp0s6 enp0s7\n") {
+	if !strings.Contains(strings.Join(f.calls, "\n"), "\nip link delete bond0 2>/dev/null && sleep 1; netplan generate && networkctl reload && networkctl reconfigure enp0s6 enp0s7 && {") {
 		t.Errorf("calls:\n%s", strings.Join(f.calls, "\n"))
 	}
 }

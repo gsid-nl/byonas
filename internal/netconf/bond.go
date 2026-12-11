@@ -311,6 +311,17 @@ func bare(port string) Config {
 	return Config{Interface: port, IPv4: Family{Mode: "off", Addresses: []string{}}, IPv6: Family{Mode: "auto", Addresses: []string{}}, DNS: []string{}}
 }
 
+// reloadBond is the shell that has networkd make the bond name again and
+// take its ports in. The old bond goes first: the kernel does not change
+// the mode of a bond with ports. networkd needs a moment to let go of the
+// deleted device, else it does not make it again: so a pause, and one more
+// try when the bond is not there.
+func reloadBond(name, before, ports string) string {
+	load := before + "networkctl reload && networkctl reconfigure " + ports
+	return "ip link delete " + name + " 2>/dev/null && sleep 1; " + load +
+		" && { ip link show " + name + " >/dev/null 2>&1 || { sleep 2; " + load + " && ip link show " + name + " >/dev/null; }; }"
+}
+
 // up raises the ports again: a port taken out of a bond stays down.
 func up(lists ...[]Config) []string {
 	var out []string
@@ -378,9 +389,8 @@ func (m *Manager) networkdBondPlan(cur *Config, c Config, mode string, ports, le
 		files = append(files, f)
 	}
 	all := strings.Join(names(ports, leaving), " ")
-	return plan{iface: name, files: files,
-		apply:   "ip link delete " + name + " 2>/dev/null; networkctl reload && networkctl reconfigure " + all,
-		restore: append(append([]string{"ip link delete " + name + " 2>/dev/null"}, up(ports, leaving)...), "networkctl reload", "networkctl reconfigure "+all)}, nil
+	return plan{iface: name, files: files, apply: reloadBond(name, "", all),
+		restore: append(append([]string{"ip link delete " + name + " 2>/dev/null && sleep 1"}, up(ports, leaving)...), "networkctl reload", "networkctl reconfigure "+all)}, nil
 }
 
 // networkdUnbondPlan removes the bond's files; the first port gets its
@@ -490,9 +500,8 @@ func (m *Manager) netplanBondPlan(ctx context.Context, cur *Config, c Config, mo
 		return plan{}, err
 	}
 	all := strings.Join(names(ports, leaving), " ")
-	return plan{iface: name, files: []planFile{{path: f.path, data: data, mode: 0o600}},
-		apply:   "ip link delete " + name + " 2>/dev/null; netplan generate && networkctl reload && networkctl reconfigure " + all,
-		restore: append(append([]string{"ip link delete " + name + " 2>/dev/null"}, up(ports, leaving)...), "netplan generate", "networkctl reload", "networkctl reconfigure "+all)}, nil
+	return plan{iface: name, files: []planFile{{path: f.path, data: data, mode: 0o600}}, apply: reloadBond(name, "netplan generate && ", all),
+		restore: append(append([]string{"ip link delete " + name + " 2>/dev/null && sleep 1"}, up(ports, leaving)...), "netplan generate", "networkctl reload", "networkctl reconfigure "+all)}, nil
 }
 
 // netplanUnbondPlan takes the bond out of bonds; the first port's entry
