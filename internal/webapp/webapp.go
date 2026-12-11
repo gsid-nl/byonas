@@ -87,6 +87,9 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/pools", a.requireSession(a.pools))
 	// Each change takes its arguments from the JSON body, with the name of
 	// what it changes from the path. byonasd checks them all again.
+	mux.HandleFunc("POST /api/pools", a.requireSession(act[storage.CreatePoolArgs](a, "pools.create", nil)))
+	mux.HandleFunc("POST /api/pools/{pool}/grow", a.requireSession(act(a, "pools.grow",
+		func(v *storage.GrowArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("POST /api/pools/{pool}/scrub", a.requireSession(act(a, "pools.scrub",
 		func(v *storage.ScrubArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("GET /api/disks", a.requireSession(a.disks))

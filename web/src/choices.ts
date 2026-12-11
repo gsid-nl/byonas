@@ -24,7 +24,7 @@ export const LAYOUTS: Topic = {
   title: 'Pool layouts',
   intro:
     'How disks are joined decides how many may fail, how much space is left for data and how the pool can grow. ' +
-    'A pool keeps its layout: changing it later means moving the data to a new pool.',
+    'A pool keeps its layout: changing it later means moving the data to a new pool. It can grow, though; how depends on the layout.',
   choices: [
     {
       value: 'stripe',
@@ -85,18 +85,6 @@ export const LAYOUTS: Topic = {
       cons: ['Three disks of parity', 'Worth it only from about 8 disks'],
       best: 'Wide groups of large disks where a rebuild takes days.',
     },
-    {
-      value: 'draid',
-      name: 'dRAID',
-      summary: 'RAID-Z with spare space built into every disk.',
-      pros: ['A rebuild writes to all disks at once: much faster than RAID-Z', 'Made for many disks'],
-      cons: [
-        'Fixed stripe width wastes space on small files',
-        'Cannot grow by single disks',
-        'Overkill below about 20 disks',
-      ],
-      best: 'Large arrays with tens of disks.',
-    },
   ],
   note: 'Whatever the layout: a pool is not a backup. Redundancy keeps it running when a disk fails; it does not undo a deletion or survive a fire.',
 }
@@ -115,33 +103,6 @@ export function layoutKind(vdevs: Vdev[]): string {
     }),
   )
   return kinds.size === 1 ? [...kinds][0] : ''
-}
-
-// dataDisks counts the disks (or files) that hold a pool's data.
-export function dataDisks(vdevs: Vdev[]): number {
-  const leaves = (v: Vdev): number => (v.children?.length ? v.children.reduce((n, c) => n + leaves(c), 0) : 1)
-  return vdevs.filter((v) => !['logs', 'cache', 'spares'].includes(v.type)).reduce((n, v) => n + leaves(v), 0)
-}
-
-// layoutFacts says what each layout would give with n disks of the same
-// size: how many may fail and how much is usable.
-export function layoutFacts(n: number): Record<string, string[]> {
-  const of = (k: number) => `Space: ${k} of ${n} disks`
-  const facts: Record<string, string[]> = {}
-  facts.stripe = ['None may fail', of(n)]
-  facts.mirror =
-    n >= 2
-      ? n % 2 === 0
-        ? [n === 2 ? '1 may fail' : `1 per pair may fail (${n / 2} pairs)`, of(n / 2)]
-        : [`Needs an even number of disks for pairs`, n === 3 ? 'or one three-way mirror: 2 may fail, space 1 of 3' : '']
-      : ['Needs at least 2 disks']
-  const raidz = (p: number) => (n >= p + 2 ? [`${p} may fail`, of(n - p)] : [`Needs at least ${p + 2} disks`])
-  facts.raidz1 = raidz(1)
-  facts.raidz2 = raidz(2)
-  facts.raidz3 = raidz(3)
-  facts.draid = n >= 10 ? ['As RAID-Z, plus spare space'] : ['Pointless with so few disks']
-  for (const k in facts) facts[k] = facts[k].filter(Boolean)
-  return facts
 }
 
 export const COMPRESSION: Topic = {
@@ -299,34 +260,116 @@ export const SELFTEST: Topic = {
   ],
 }
 
-export const NOZFS: Topic = {
-  title: 'ZFS or classic RAID',
-  intro: 'byonas works with ZFS pools; Linux RAID (mdadm) with ext4 or XFS is shown, not managed.',
-  choices: [
-    {
-      value: 'zfs',
-      name: 'ZFS',
-      summary: 'RAID, file system and volume manager in one.',
-      pros: [
-        'A checksum on every block: damage is found and repaired from the other copy',
-        'Snapshots, compression and datasets with their own settings',
-        'Scrubs check every block regularly',
-      ],
+// How a pool can grow, for a pool of the given layout (a layoutKind value)
+// whose groups have width disks each.
+export function growTopic(kind: string, width: number): Topic {
+  const all: Record<string, Choice> = {
+    disk: {
+      value: 'disk',
+      name: 'Add a disk',
+      summary: 'One more disk next to the others, without redundancy.',
+      pros: ['All of its space is added', 'Quick: nothing is copied'],
       cons: [
-        'A kernel module outside Linux itself (DKMS on Debian), rebuilt at kernel updates',
-        'Likes memory for its cache, though it gives it back',
+        'Still none may fail, and now one more disk can take the whole pool with it',
+        'Data already there stays where it is; new data spreads over the new disk',
       ],
-      best: 'A NAS holding data that matters.',
+      best: 'Scratch space that needs room.',
     },
-    {
-      value: 'mdadm',
-      name: 'mdadm with ext4 or XFS',
-      summary: 'Linux software RAID with a classic file system on top.',
-      pros: ['Part of Linux itself, simple and well known', 'Can grow one disk at a time, and change RAID level'],
+    attach:
+      kind === 'mirror'
+        ? {
+            value: 'attach',
+            name: 'Widen a mirror',
+            summary: 'One more disk in an existing mirror.',
+            pros: ['One more disk of that mirror may fail', 'Reads get faster'],
+            cons: ['Adds no space', 'The new disk must be at least as large as the others'],
+            best: 'Extra safety for data that matters most.',
+          }
+        : {
+            value: 'attach',
+            name: 'Make a disk a mirror',
+            summary: 'Attach a second disk to one of the disks in the pool.',
+            pros: ['That disk may then fail without losing data', 'ZFS copies the data to the new disk in the background'],
+            cons: ['Adds no space', 'The new disk must be at least as large'],
+            best: 'Making a single-disk pool safe.',
+          },
+    pair: {
+      value: 'pair',
+      name: 'Add a mirror pair',
+      summary: `${width} new disks as a mirror next to the existing ones.`,
+      pros: ['Adds the space of one disk', 'More mirrors share the work: faster'],
       cons: [
-        'No checksums: silently damaged data is not noticed, and a rebuild copies it',
-        'No snapshots or compression without extra layers (LVM)',
+        `Needs ${width} disks at once`,
+        'If all disks of any one mirror fail, the whole pool is lost',
+        'Data already there is not moved; new data goes mostly to the new pair',
+      ],
+      best: 'Pools of mirrors: this is how they grow.',
+    },
+    expand: {
+      value: 'expand',
+      name: 'Expand RAID-Z by one disk',
+      summary: 'Attach a disk to a RAID-Z group (OpenZFS 2.3).',
+      pros: ['Grows the pool one disk at a time', 'As many disks may fail as before'],
+      cons: [
+        'Takes hours: all data is spread out again, and the pool is slower meanwhile',
+        'Data written before keeps its old share of parity until it is rewritten, so the gain is a little less than a disk',
+        'Cannot be undone',
+      ],
+      best: 'Growing a RAID-Z pool without buying a whole new group.',
+    },
+    group: {
+      value: 'group',
+      name: 'Add a RAID-Z group',
+      summary: `${width} new disks as a second group like the first.`,
+      pros: ['Adds the new group\'s space minus its parity', 'Two groups work side by side: faster'],
+      cons: [
+        `Needs ${width} disks at once`,
+        'Parity again for the new group',
+        'If either group loses more disks than its parity allows, the whole pool is lost',
       ],
     },
-  ],
+    cache: {
+      value: 'cache',
+      name: 'Add a cache disk',
+      summary: 'A fast SSD that keeps often-read data (L2ARC).',
+      pros: ['Reads that no longer fit in memory can come from the SSD', 'Can be removed any time; losing it loses nothing'],
+      cons: [
+        'Uses some memory for its index, memory that would otherwise cache data itself',
+        'Seldom helps on a home NAS: memory does most of the work, and media is read once',
+      ],
+      best: 'Many people reading the same data that does not fit in memory.',
+    },
+    log: {
+      value: 'log',
+      name: 'Add a log disk',
+      summary: 'A fast SSD for writes that must be safe at once (SLOG).',
+      pros: ['Speeds up synchronous writes: NFS, databases, VMs'],
+      cons: [
+        'No help for ordinary writes, such as copying files over SMB',
+        'Wants an SSD with power-loss protection; choose two disks to mirror it, so a crash cannot lose the last seconds of writes',
+      ],
+      best: 'NFS shares or VMs on spinning disks.',
+    },
+    spare: {
+      value: 'spare',
+      name: 'Add a hot spare',
+      summary: 'A disk that waits until another one fails.',
+      pros: ['ZFS starts the rebuild onto it as soon as a disk fails, without waiting for you'],
+      cons: ['The disk stands idle until then', 'With RAID-Z, the same disk is often better spent on more parity (RAID-Z2)'],
+      best: 'Pools nobody can look after quickly.',
+    },
+  }
+  const ways =
+    kind === 'stripe'
+      ? ['attach', 'disk', 'cache', 'log']
+      : kind === 'mirror'
+        ? ['pair', 'attach', 'spare', 'cache', 'log']
+        : kind.startsWith('raidz')
+          ? ['expand', 'group', 'spare', 'cache', 'log']
+          : ['spare', 'cache', 'log']
+  return {
+    title: 'How to grow it',
+    intro: 'What a pool can take depends on its layout. The disks you add are erased.',
+    choices: ways.map((w) => all[w]),
+  }
 }

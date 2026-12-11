@@ -15,10 +15,28 @@ import (
 
 // fakeZFS has pool tank with tank/media and a volume tank/vol, and the
 // snapshot tank/media@one. It records every change asked of it.
-type fakeZFS struct{ did []string }
+type fakeZFS struct {
+	did   []string
+	pools []zfs.Pool // tank when nil
+}
 
 func (f *fakeZFS) ListPools(context.Context) ([]zfs.Pool, error) {
+	if f.pools != nil {
+		return f.pools, nil
+	}
 	return []zfs.Pool{{Name: "tank"}}, nil
+}
+func (f *fakeZFS) CreatePool(_ context.Context, name string, props, fsProps map[string]string, vdevs []string) error {
+	f.did = append(f.did, fmt.Sprintf("create pool %s %v %v %v", name, props, fsProps, vdevs))
+	return nil
+}
+func (f *fakeZFS) AddVdevs(_ context.Context, pool string, vdevs []string) error {
+	f.did = append(f.did, fmt.Sprintf("add %s %v", pool, vdevs))
+	return nil
+}
+func (f *fakeZFS) Attach(_ context.Context, pool, target, device string) error {
+	f.did = append(f.did, fmt.Sprintf("attach %s %s %s", pool, target, device))
+	return nil
 }
 func (f *fakeZFS) ListDatasets(context.Context) ([]zfs.Dataset, error) {
 	return []zfs.Dataset{{Name: "tank", Type: "filesystem"}, {Name: "tank/media", Type: "filesystem"}, {Name: "tank/vol", Type: "volume"}}, nil

@@ -35,6 +35,8 @@ type Disk struct {
 	// Transport is how it is connected: sata, sas, nvme, usb, virtio, ...
 	Transport  string `json:"transport,omitempty"`
 	Rotational bool   `json:"rotational"` // a spinning disk, not an SSD
+	// Partitions counts the partitions on the disk, used or not.
+	Partitions int    `json:"partitions,omitempty"`
 	UsedBy     []Use  `json:"used_by"`
 	SMART      *SMART `json:"smart,omitempty"`
 }
@@ -100,6 +102,11 @@ func parseLsblk(out []byte) ([]Disk, error) {
 			Name: b.Name, Path: b.Path, ID: str(b.IDLink), Model: str(b.Model), Serial: str(b.Serial),
 			Size: b.Size, Transport: str(b.Tran), Rotational: b.Rota, UsedBy: []Use{},
 		}
+		for _, c := range b.Children {
+			if c.Type == "part" {
+				d.Partitions++
+			}
+		}
 		addUses(&d, b, b.Name)
 		disks = append(disks, d)
 	}
@@ -125,8 +132,9 @@ func addUses(d *Disk, b rawBlock, device string) {
 	}
 	mounted := false
 	for _, m := range b.Mountpoints {
-		// byonasd runs with PrivateTmp: its own /tmp and /var/tmp are bind
-		// mounts from the system disk that nobody else sees.
+		// /tmp and /var/tmp are scratch space of the system, not a use of a
+		// disk worth naming (and a service with PrivateTmp sees them as bind
+		// mounts from the system disk).
 		if mp := str(m); mp != "" && mp != "[SWAP]" && mp != "/tmp" && mp != "/var/tmp" {
 			d.UsedBy = append(d.UsedBy, Use{Kind: "mount", Name: mp, Device: device})
 			mounted = true
@@ -222,6 +230,17 @@ func NewReader() *Reader {
 
 // List returns every disk with its uses and SMART health.
 func (r *Reader) List(ctx context.Context) ([]Disk, error) {
+	disks, err := Uses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r.addSMART(ctx, disks)
+	return disks, nil
+}
+
+// Uses returns every disk with what it is used for, read now, without
+// SMART: what to check just before a disk is given to a pool.
+func Uses(ctx context.Context) ([]Disk, error) {
 	out, err := run(ctx, "lsblk", "--json", "--bytes", "--tree", "-o", lsblkColumns)
 	if err != nil {
 		return nil, err
@@ -230,12 +249,18 @@ func (r *Reader) List(ctx context.Context) ([]Disk, error) {
 	if err != nil {
 		return nil, err
 	}
-	if pools, err := zfs.ListPools(ctx); err == nil {
-		addPoolRoles(disks, pools, resolveLink)
+	pools, err := zfs.ListPools(ctx)
+	var missing *rpc.Error
+	if err != nil && !(errors.As(err, &missing) && missing.Code == rpc.CodeUnavailable) {
+		return nil, err // a disk's pool role must not go unnoticed
 	}
-	r.addSMART(ctx, disks)
+	addPoolRoles(disks, pools, resolveLink)
 	return disks, nil
 }
+
+// Free reports whether nothing uses the disk: no pool (imported or not),
+// array, mount, swap or file system on it or its partitions.
+func (d Disk) Free() bool { return len(d.UsedBy) == 0 }
 
 // Forget drops the SMART reading of a disk, so the next List reads it again
 // (after starting a self-test, say).

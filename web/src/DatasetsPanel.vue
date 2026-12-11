@@ -15,8 +15,9 @@ import {
 } from './api'
 import { ago, bytes, parseSchedule, schedule, SNAPSHOT_KINDS, type SnapshotKind } from './format'
 import Icon from './Icon.vue'
-import ChoiceHelp from './ChoiceHelp.vue'
-import { ATIME, COMPRESSION as COMPRESSION_HELP, QUOTA, SNAPSHOTS } from './choices'
+import ChoicePicker from './ChoicePicker.vue'
+import ChoiceDetail from './ChoiceDetail.vue'
+import { ATIME, COMPRESSION, QUOTA, SNAPSHOTS } from './choices'
 
 // Datasets are where data lives: one per kind of data (media, photos,
 // backups), each with its own quota, compression and snapshots. A snapshot is
@@ -24,7 +25,6 @@ import { ATIME, COMPRESSION as COMPRESSION_HELP, QUOTA, SNAPSHOTS } from './choi
 
 const emit = defineEmits<{ unauthorized: [] }>()
 
-const COMPRESSION = ['on', 'off', 'lz4', 'zstd', 'gzip', 'zle']
 // A sensible default: a day of hourlies, two weeks of dailies, two months of
 // weeklies and a year of monthlies.
 const STANDARD = 'hourly=24,daily=14,weekly=8,monthly=12'
@@ -41,7 +41,9 @@ const creating = ref(false)
 const newParent = ref('')
 const newName = ref('')
 const newCompression = ref('')
+const newAtime = ref('')
 const newQuota = ref('')
+const newSchedule = ref('')
 
 // Detail of the open dataset.
 const editQuota = ref('')
@@ -60,6 +62,18 @@ const snapsOf = (name: string) => snapshots.value.filter((s) => s.dataset === na
 const childrenOf = (name: string) => datasets.value.filter((d) => d.name.startsWith(name + '/'))
 const depth = (name: string) => name.split('/').length - 1
 const leaf = (name: string) => name.split('/').pop()
+const parentOf = (d: Dataset) => datasets.value.find((p) => p.name === d.name.slice(0, d.name.lastIndexOf('/')))
+const newParentDs = computed(() => datasets.value.find((d) => d.name === newParent.value))
+
+// The option "as the parent", explained as the value it would inherit; a
+// pool's root dataset has no parent to follow.
+function inherit(parent: Dataset | undefined, prop: 'compression' | 'atime' | 'schedule') {
+  if (!parent) return undefined
+  return { label: 'As the parent', value: prop === 'schedule' ? scheduleKind(parent) : parent[prop].value }
+}
+
+// What a quota means, for the quota field as it is filled in.
+const quotaChoice = (gib: string) => QUOTA.choices[Number(gib) > 0 ? 1 : 0]
 
 function fail(e: unknown) {
   if (e instanceof Unauthorized) emit('unauthorized')
@@ -107,8 +121,9 @@ function toggle(d: Dataset) {
   }
   open.value = d.name
   editQuota.value = d.quota ? String(+(d.quota / GiB).toFixed(2)) : ''
-  editCompression.value = d.compression.source === 'local' ? d.compression.value : ''
-  editAtime.value = d.atime.source === 'local' ? d.atime.value : ''
+  const root = !d.name.includes('/')
+  editCompression.value = d.compression.source === 'local' || root ? d.compression.value : ''
+  editAtime.value = d.atime.source === 'local' || root ? d.atime.value : ''
   snapName.value = stamp()
   snapRecursive.value = false
   confirmName.value = ''
@@ -116,7 +131,7 @@ function toggle(d: Dataset) {
   const s = d.schedule
   const parsed = parseSchedule(s.value)
   keep.value = { hourly: 0, daily: 0, weekly: 0, monthly: 0, ...parsed }
-  if (s.source !== 'local') editSchedule.value = ''
+  if (s.source !== 'local') editSchedule.value = root ? 'off' : ''
   else if (s.value === 'off') editSchedule.value = 'off'
   else if (schedule(s.value) === schedule(STANDARD)) editSchedule.value = 'standard'
   else editSchedule.value = 'custom'
@@ -151,12 +166,19 @@ function startCreate() {
   newParent.value = filesystems.value[0]?.name ?? ''
   newName.value = ''
   newCompression.value = ''
+  newAtime.value = ''
   newQuota.value = ''
+  newSchedule.value = ''
 }
 
 const create = () =>
   run(async () => {
-    const props: DatasetProps = { compression: newCompression.value, quota: quotaBytes(newQuota.value) }
+    const props: DatasetProps = {
+      compression: newCompression.value,
+      atime: newAtime.value,
+      quota: quotaBytes(newQuota.value),
+      snapshots: newSchedule.value === 'standard' ? STANDARD : newSchedule.value,
+    }
     await createDataset(`${newParent.value}/${newName.value.trim()}`, props)
     creating.value = false
   })
@@ -186,11 +208,6 @@ function scheduleKind(d: Dataset): string {
   return schedule(v) === schedule(STANDARD) ? 'standard' : 'custom'
 }
 
-function inheritLabel(d: Dataset, prop: 'compression' | 'atime'): string {
-  const p = d[prop]
-  return p.source === 'local' ? 'inherit' : `inherit (${p.value})`
-}
-
 onMounted(load)
 defineExpose({ load })
 </script>
@@ -207,29 +224,39 @@ defineExpose({ load })
       </div>
     </header>
 
-    <form v-if="creating" class="card__body card__inset form-row" @submit.prevent="create">
-      <label class="field">
-        In
-        <select v-model="newParent">
-          <option v-for="f in filesystems" :key="f.name" :value="f.name">{{ f.name }}</option>
-        </select>
-      </label>
-      <label class="field">
-        Name
-        <input v-model="newName" required pattern="[A-Za-z0-9_.:\-]+" placeholder="for example: photos" />
-      </label>
-      <label class="field">
-        Compression
-        <select v-model="newCompression">
-          <option value="">inherit</option>
-          <option v-for="c in COMPRESSION" :key="c" :value="c">{{ c }}</option>
-        </select>
-      </label>
-      <label class="field">
-        Quota (GiB)
-        <input v-model="newQuota" type="number" min="0" step="any" placeholder="none" />
-      </label>
-      <button type="submit" class="primary" :disabled="busy">Create</button>
+    <form v-if="creating" class="card__body card__inset form-stack" @submit.prevent="create">
+      <div class="form-row">
+        <label class="field">
+          In
+          <select v-model="newParent">
+            <option v-for="f in filesystems" :key="f.name" :value="f.name">{{ f.name }}</option>
+          </select>
+        </label>
+        <label class="field field--grow">
+          Name
+          <input v-model="newName" required pattern="[A-Za-z0-9_.:\-]+" placeholder="for example: photos" />
+        </label>
+      </div>
+      <ChoicePicker v-model="newCompression" :topic="COMPRESSION" label="Compression" name="new-compression" :inherit="inherit(newParentDs, 'compression')" />
+      <ChoicePicker v-model="newAtime" :topic="ATIME" label="Access times" name="new-atime" :inherit="inherit(newParentDs, 'atime')" />
+      <div class="picker">
+        <label class="field">
+          Quota (GiB)
+          <input v-model="newQuota" type="number" min="0" step="any" placeholder="none" />
+        </label>
+        <ChoiceDetail :choice="quotaChoice(newQuota)" summary />
+      </div>
+      <ChoicePicker
+        v-model="newSchedule"
+        :topic="SNAPSHOTS"
+        label="Automatic snapshots"
+        name="new-snapshots"
+        :only="['standard', 'off']"
+        :inherit="inherit(newParentDs, 'schedule')"
+      />
+      <div class="form-row">
+        <button type="submit" class="primary" :disabled="busy">Create dataset</button>
+      </div>
     </form>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -279,64 +306,40 @@ defineExpose({ load })
                 <div class="detail__grid">
                   <section>
                     <h3 class="eyebrow">Settings</h3>
-                    <form class="form-row" @submit.prevent="save(current)">
-                      <label class="field">
-                        Quota (GiB)
-                        <input v-model="editQuota" type="number" min="0" step="any" placeholder="none" />
-                      </label>
-                      <label class="field">
-                        Compression
-                        <select v-model="editCompression">
-                          <option value="">{{ inheritLabel(current, 'compression') }}</option>
-                          <option v-for="c in COMPRESSION" :key="c" :value="c">{{ c }}</option>
-                        </select>
-                      </label>
-                      <label class="field">
-                        Access times
-                        <select v-model="editAtime">
-                          <option value="">{{ inheritLabel(current, 'atime') }}</option>
-                          <option value="on">on</option>
-                          <option value="off">off</option>
-                        </select>
-                      </label>
-                      <button type="submit" :disabled="busy">Save</button>
+                    <form class="form-stack" @submit.prevent="save(current)">
+                      <ChoicePicker v-model="editCompression" :topic="COMPRESSION" label="Compression" name="compression" :inherit="inherit(parentOf(current), 'compression')" />
+                      <ChoicePicker v-model="editAtime" :topic="ATIME" label="Access times" name="atime" :inherit="inherit(parentOf(current), 'atime')" />
+                      <div class="picker">
+                        <label class="field">
+                          Quota (GiB)
+                          <input v-model="editQuota" type="number" min="0" step="any" placeholder="none" />
+                        </label>
+                        <ChoiceDetail :choice="quotaChoice(editQuota)" summary />
+                      </div>
+                      <div class="form-row">
+                        <button type="submit" :disabled="busy">Save settings</button>
+                      </div>
                     </form>
-                    <details class="help">
-                      <summary>Which to choose?</summary>
-                      <ChoiceHelp :topic="COMPRESSION_HELP" :current="current.compression.value.split('-')[0]" heading />
-                      <ChoiceHelp :topic="ATIME" :current="current.atime.value" heading />
-                      <ChoiceHelp :topic="QUOTA" :current="current.quota ? 'quota' : 'none'" heading />
-                    </details>
                   </section>
 
                   <section>
                     <h3 class="eyebrow">Automatic snapshots</h3>
-                    <form class="form-row" @submit.prevent="saveSchedule(current)">
-                      <label class="field field--grow">
-                        Schedule
-                        <select v-model="editSchedule">
-                          <option value="">{{ current.name.includes('/') ? `as the parent (${inheritedSchedule(current)})` : 'none' }}</option>
-                          <option value="standard">standard: {{ schedule(STANDARD) }}</option>
-                          <option value="custom">custom</option>
-                          <option value="off">off, also for the datasets inside</option>
-                        </select>
-                      </label>
-                      <button type="submit" :disabled="busy">Save</button>
+                    <form class="form-stack" @submit.prevent="saveSchedule(current)">
+                      <ChoicePicker v-model="editSchedule" :topic="SNAPSHOTS" label="Schedule" name="schedule" :inherit="inherit(parentOf(current), 'schedule')" />
+                      <div v-if="editSchedule === 'custom'" class="form-row">
+                        <label v-for="k in SNAPSHOT_KINDS" :key="k" class="field keep">
+                          Keep {{ k }}
+                          <input v-model.number="keep[k]" type="number" min="0" max="1000" step="1" />
+                        </label>
+                      </div>
+                      <p class="muted small">
+                        Taken every hour, for this dataset and the ones inside it<template v-if="inheritedSchedule(current) !== 'off'"> (now: {{ inheritedSchedule(current) }})</template>. Past the number to keep, the oldest automatic snapshot goes; snapshots
+                        taken by hand are never removed.
+                      </p>
+                      <div class="form-row">
+                        <button type="submit" :disabled="busy">Save schedule</button>
+                      </div>
                     </form>
-                    <div v-if="editSchedule === 'custom'" class="form-row">
-                      <label v-for="k in SNAPSHOT_KINDS" :key="k" class="field keep">
-                        Keep {{ k }}
-                        <input v-model.number="keep[k]" type="number" min="0" max="1000" step="1" />
-                      </label>
-                    </div>
-                    <p class="muted small">
-                      Taken every hour, for this dataset and the ones inside it. Past the number to keep, the oldest
-                      automatic snapshot goes; snapshots taken by hand are never removed.
-                    </p>
-                    <details class="help">
-                      <summary>Which to choose?</summary>
-                      <ChoiceHelp :topic="SNAPSHOTS" :current="scheduleKind(current)" />
-                    </details>
                   </section>
 
                   <section>

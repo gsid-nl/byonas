@@ -105,6 +105,16 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 		}
 		return struct{}{}, nil
 	})
+	srv.Handle("pools.grow", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a storage.GrowArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		if a.Pool != "tank" || a.How != "cache" {
+			return nil, rpc.BadRequest("got %s", raw)
+		}
+		return struct{}{}, nil
+	})
 	srv.Handle("stacks.check", func(_ context.Context, raw json.RawMessage) (any, error) {
 		return struct{}{}, rpc.DecodeArgs(raw, &struct{}{})
 	})

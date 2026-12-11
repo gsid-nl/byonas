@@ -6,8 +6,8 @@ import Icon from './Icon.vue'
 import UsageBar from './UsageBar.vue'
 import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
-import ChoiceHelp from './ChoiceHelp.vue'
-import { dataDisks, layoutFacts, layoutKind, LAYOUTS, NOZFS } from './choices'
+import PoolCreate from './PoolCreate.vue'
+import PoolGrow from './PoolGrow.vue'
 
 // Pools in detail: layout, errors and scrubs. A scrub reads every block and
 // checks it against its checksum, repairing from the other copies: the
@@ -19,6 +19,8 @@ const pools = ref<ZPool[] | null>(null)
 const disks = ref<Disk[]>([])
 const error = ref('')
 const busy = ref('')
+const creating = ref(false)
+const growing = ref('')
 
 let timer: number | undefined
 
@@ -62,12 +64,24 @@ function scanText(s?: Scan): string {
   return `${what} finished ${ago(s.end)}, ${found}.`
 }
 
-onMounted(() => {
-  load()
-  // Only to name the disks in each pool's layout; the page works without.
+// The disks name each pool's members and offer the free ones for a new or
+// a bigger pool; the page works without them.
+function loadDisks() {
   getDisks()
     .then((d) => (disks.value = d))
     .catch(() => {})
+}
+
+function changed() {
+  creating.value = false
+  growing.value = ''
+  load()
+  loadDisks()
+}
+
+onMounted(() => {
+  load()
+  loadDisks()
   timer = window.setInterval(load, 15_000)
 })
 onBeforeUnmount(() => window.clearInterval(timer))
@@ -82,23 +96,27 @@ onBeforeUnmount(() => window.clearInterval(timer))
         folders inside a pool, each with its own settings and snapshots, sharing the pool's space.
       </p>
     </div>
+    <div class="actions">
+      <button type="button" :disabled="creating" @click="creating = true"><Icon name="plus" />New pool</button>
+    </div>
   </header>
 
+  <PoolCreate v-if="creating" :disks="disks" @done="changed" @cancel="creating = false" @unauthorized="emit('unauthorized')" />
+
   <p v-if="error" class="error" role="alert">{{ error }}</p>
-  <section v-if="pools && !pools.length" class="card">
-    <p class="empty">There are no ZFS pools on this machine.</p>
-    <div class="card__body">
-      <ChoiceHelp :topic="NOZFS" heading />
-    </div>
-  </section>
+  <p v-if="pools && !pools.length && !creating" class="card empty">There are no ZFS pools on this machine yet: New pool makes one.</p>
 
   <div v-if="pools?.length" class="grid grid--pools">
     <article v-for="p in pools" :key="p.name" class="card">
       <header class="card__head">
         <h2>{{ p.name }}</h2>
         <span :class="['badge', p.health === 'ONLINE' ? 'ok' : 'bad']">{{ p.health }}</span>
-        <span class="actions muted small">{{ bytes(p.free) }} free</span>
+        <span class="actions">
+          <span class="muted small">{{ bytes(p.free) }} free</span>
+          <button v-if="growing !== p.name" type="button" class="compact" @click="growing = p.name"><Icon name="plus" />Add disks</button>
+        </span>
       </header>
+      <PoolGrow v-if="growing === p.name" :pool="p" :disks="disks" @done="changed" @cancel="growing = ''" @unauthorized="emit('unauthorized')" />
       <div class="card__body">
         <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
         <p v-if="p.layout">{{ p.layout }}</p>
@@ -126,11 +144,6 @@ onBeforeUnmount(() => window.clearInterval(timer))
           <h3 class="eyebrow">Made of</h3>
           <VdevTree :vdevs="p.vdevs" :disks="disks" />
         </div>
-
-        <details class="help">
-          <summary>Compare layouts</summary>
-          <ChoiceHelp :topic="LAYOUTS" :current="layoutKind(p.vdevs)" current-label="this pool" :facts="layoutFacts(dataDisks(p.vdevs))" />
-        </details>
       </div>
     </article>
   </div>

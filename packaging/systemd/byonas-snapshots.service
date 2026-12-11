@@ -11,4 +11,5 @@ ExecStart=/usr/sbin/byonasd -snapshot-run
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=yes
-PrivateTmp=yes
+# No PrivateTmp: ZFS work belongs in the system's own mount namespace (see
+# byonasd.service).

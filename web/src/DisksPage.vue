@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getDisks, startSelfTest, Unauthorized, type Disk, type DiskUse } from './api'
-import { ago, bytes, hours } from './format'
-import ChoiceHelp from './ChoiceHelp.vue'
+import { ago, bytes, diskKind, hours } from './format'
+import ChoicePicker from './ChoicePicker.vue'
 import { SELFTEST } from './choices'
 
 // Every physical disk: what it is, what it is used for, and what it says
@@ -14,6 +14,9 @@ const emit = defineEmits<{ unauthorized: [] }>()
 const disks = ref<Disk[] | null>(null)
 const error = ref('')
 const busy = ref('')
+// The disk whose self-test is being chosen, and which test.
+const testing = ref('')
+const testKind = ref('short')
 
 let timer: number | undefined
 
@@ -32,6 +35,7 @@ async function load() {
 }
 
 async function test(d: Disk, kind: 'short' | 'long') {
+  testing.value = ''
   busy.value = d.name
   error.value = ''
   try {
@@ -42,15 +46,6 @@ async function test(d: Disk, kind: 'short' | 'long') {
   } finally {
     busy.value = ''
   }
-}
-
-function kind(d: Disk): string {
-  const t = d.transport
-  const what = d.rotational ? 'hard disk' : 'SSD'
-  if (t === 'nvme') return 'NVMe SSD'
-  if (t === 'sata' || t === 'sas' || t === 'usb') return `${t.toUpperCase()} ${what}`
-  if (t === 'virtio') return 'virtual disk'
-  return what
 }
 
 function useText(u: DiskUse): string {
@@ -118,7 +113,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
       <header class="card__head">
         <h2>{{ d.name }}</h2>
         <span :class="['badge', health(d).cls]">{{ health(d).text }}</span>
-        <span class="actions muted small">{{ bytes(d.size) }} {{ kind(d) }}</span>
+        <span class="actions muted small">{{ bytes(d.size) }} {{ diskKind(d) }}</span>
       </header>
       <div class="card__body">
         <p v-if="d.model || d.serial" class="muted small">
@@ -160,15 +155,17 @@ onBeforeUnmount(() => window.clearInterval(timer))
 
           <div v-if="d.smart.can_test" class="scrub">
             <span v-if="d.smart.testing">Self-test running: {{ d.smart.testing }}% to go.</span>
-            <details v-else class="help">
-              <summary>Short or long?</summary>
-              <ChoiceHelp :topic="SELFTEST" :facts="testFacts(d)" />
-            </details>
-            <span v-if="!d.smart.testing" class="actions">
-              <button type="button" class="compact" :disabled="busy === d.name" :title="minutes(d.smart.short_minutes)" @click="test(d, 'short')">Short test</button>
-              <button type="button" class="compact" :disabled="busy === d.name" :title="minutes(d.smart.long_minutes)" @click="test(d, 'long')">Long test</button>
+            <span v-if="!d.smart.testing && testing !== d.name" class="actions">
+              <button type="button" class="compact" :disabled="busy === d.name" @click="(testing = d.name), (testKind = 'short')">Self-test…</button>
             </span>
           </div>
+          <form v-if="testing === d.name" class="form-stack" @submit.prevent="test(d, testKind as 'short' | 'long')">
+            <ChoicePicker v-model="testKind" :topic="SELFTEST" label="Which test" :name="`test-${d.name}`" cards :facts="testFacts(d)" />
+            <div class="form-row">
+              <button type="submit" class="primary" :disabled="busy === d.name">Start {{ testKind }} test</button>
+              <button type="button" class="ghost" @click="testing = ''">Cancel</button>
+            </div>
+          </form>
           <p v-if="d.smart.standby" class="muted small">Asleep now; these are the values from {{ ago(d.smart.read) }}.</p>
         </template>
         <p v-else-if="d.smart?.standby" class="muted">Asleep; byonas does not wake it up just to read its health.</p>

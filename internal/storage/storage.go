@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -30,6 +31,9 @@ type ZFS interface {
 	SetProps(ctx context.Context, name string, props map[string]string) error
 	Destroy(ctx context.Context, name string, recursive bool) error
 	TakeSnapshot(ctx context.Context, dataset, name string, recursive bool) error
+	CreatePool(ctx context.Context, name string, props, fsProps map[string]string, vdevs []string) error
+	AddVdevs(ctx context.Context, pool string, vdevs []string) error
+	Attach(ctx context.Context, pool, target, device string) error
 }
 
 type system struct{}
@@ -55,15 +59,27 @@ func (system) TakeSnapshot(ctx context.Context, dataset, name string, recursive 
 	return zfs.TakeSnapshot(ctx, dataset, name, recursive)
 }
 
+func (system) CreatePool(ctx context.Context, name string, props, fsProps map[string]string, vdevs []string) error {
+	return zfs.CreatePool(ctx, name, props, fsProps, vdevs)
+}
+func (system) AddVdevs(ctx context.Context, pool string, vdevs []string) error {
+	return zfs.AddVdevs(ctx, pool, vdevs)
+}
+func (system) Attach(ctx context.Context, pool, target, device string) error {
+	return zfs.Attach(ctx, pool, target, device)
+}
+
 // Actions are the storage actions, for rpc.Server.Handle.
 type Actions struct {
 	Log *slog.Logger
 	ZFS ZFS
+	// Disks lists the disks with their uses, read at the moment of asking.
+	Disks func(ctx context.Context) ([]disks.Disk, error)
 }
 
 // New returns Actions backed by the zpool and zfs commands.
 func New(log *slog.Logger) *Actions {
-	return &Actions{Log: log, ZFS: system{}}
+	return &Actions{Log: log, ZFS: system{}, Disks: disks.Uses}
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {

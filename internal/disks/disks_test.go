@@ -65,6 +65,12 @@ func TestParseLsblk(t *testing.T) {
 	if d := disks[2]; d.Name != "sda" || d.ID != "ata-QEMU_HARDDISK_BYOSATA1" || d.Transport != "sata" || !d.Rotational || d.Size != 2<<30 || d.Serial != "BYOSATA1" {
 		t.Errorf("sda: %+v", d)
 	}
+	for _, d := range disks {
+		parts := map[string]int{"sda": 2, "sdb": 2, "vda": 3, "nvme0n1": 2}[d.Name]
+		if d.Partitions != parts || d.Free() != (d.Name == "nvme1n1") {
+			t.Errorf("%s: %d partitions, free %v", d.Name, d.Partitions, d.Free())
+		}
+	}
 }
 
 // lsblk of a few hand-made cases: an mdadm mirror, LUKS with LVM inside,

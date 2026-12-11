@@ -65,3 +65,13 @@ export function hours(h: number): string {
   if (h < 24 * 120) return `${Math.round(h / 24)} days`
   return `${(h / 8760).toFixed(1)} years`
 }
+
+// diskKind says what a disk is: "SATA hard disk", "NVMe SSD".
+export function diskKind(d: { transport?: string; rotational: boolean }): string {
+  const t = d.transport
+  const what = d.rotational ? 'hard disk' : 'SSD'
+  if (t === 'nvme') return 'NVMe SSD'
+  if (t === 'sata' || t === 'sas' || t === 'usb') return `${t.toUpperCase()} ${what}`
+  if (t === 'virtio') return 'virtual disk'
+  return what
+}

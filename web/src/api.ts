@@ -137,6 +137,17 @@ export const passkeyRegisterFinish = (ceremony: string, name: string, credential
 export const deletePasskey = (id: string) => request<void>('DELETE', `/api/passkeys/${encodeURIComponent(id)}`)
 
 export const getPools = () => request<ZPool[]>('GET', '/api/pools')
+export interface NewPool {
+  name: string
+  layout: string
+  disks: string[]
+  compression: string
+  atime: string
+  snapshots: string
+}
+export const createPool = (p: NewPool) => request<void>('POST', '/api/pools', p)
+export const growPool = (pool: string, how: string, disks: string[], target = '') =>
+  request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/grow`, { how, disks, target })
 export const scrub = (pool: string, stop = false) =>
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/scrub`, { stop })
 
@@ -235,6 +246,7 @@ export interface Disk {
   size: number
   transport?: string
   rotational: boolean
+  partitions?: number
   used_by: DiskUse[]
   smart?: Smart
 }

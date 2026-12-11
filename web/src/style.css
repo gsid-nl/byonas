@@ -1195,78 +1195,111 @@ td.empty {
   text-align: center;
 }
 
-/* The options of a setting, each with what it is good and bad at. */
-.help > summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.9rem;
-  font-weight: 550;
-  color: var(--accent);
-  list-style: none;
-  cursor: pointer;
-}
-
-.help > summary::-webkit-details-marker {
-  display: none;
-}
-
-.help > summary::before {
-  content: '?';
-  display: inline-grid;
-  place-items: center;
-  width: 1.1rem;
-  height: 1.1rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-}
-
-.help[open] > summary {
-  margin-bottom: 0.75rem;
-}
-
-.help > .choice-help + .choice-help {
-  margin-top: 1.25rem;
-}
-
-.choice-help {
+/* Picking an option, with what the picked one is good and bad at. */
+.picker {
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
-}
-
-.choice-help .eyebrow {
+  min-width: 0;
   margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-.choices {
-  display: grid;
-  gap: 0.75rem;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+.picker legend {
+  float: left; /* lets the flex gap apply to the legend too */
+  width: 100%;
+  font-size: 0.9rem;
+  font-weight: 550;
 }
 
-.choice {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.8rem 0.9rem;
-  background: var(--surface);
+.picker__pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 0.15rem;
+  padding: 0.18rem;
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 
-.choice header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+.picker__option {
+  position: relative;
 }
 
-.choice--current {
+.picker__pills .picker__option {
+  padding: 0.3rem 0.75rem;
+  font-size: 0.9rem;
+  font-weight: 550;
+  color: var(--muted);
+  border-radius: calc(var(--radius) - 0.18rem);
+  cursor: pointer;
+}
+
+.picker__pills .picker__option:hover {
+  color: var(--text);
+}
+
+.picker__pills .picker__option--on {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 2px var(--shadow);
+}
+
+.picker__cards {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+}
+
+.picker__cards .picker__option {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.7rem 0.85rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.picker__cards .picker__option:hover {
+  border-color: var(--muted);
+}
+
+.picker__cards .picker__option--on,
+.picker__cards .picker__option--on:hover {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.picker__cards .picker__name {
+  font-weight: 650;
+}
+
+.picker__option:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.picker__option--off,
+.picker__option--off:hover {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.choice-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
 }
 
 .choice__facts {
@@ -1284,7 +1317,7 @@ td.empty {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.86rem;
+  font-size: 0.88rem;
 }
 
 .pros-cons li {
@@ -1308,8 +1341,30 @@ td.empty {
   color: var(--warn);
 }
 
-.choice__best {
-  margin-top: auto;
-  padding-top: 0.4rem;
-  border-top: 1px solid var(--border);
+/* A form that is a column of choices. */
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.disk-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.disk-pick label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.disk-pick label:has(:checked) {
+  border-color: var(--accent);
 }

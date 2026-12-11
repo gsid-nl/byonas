@@ -19,7 +19,9 @@ on the [GSID blog](https://gsid.nl/en/blog).
 
 - **byonasd** runs as root and listens only on a unix socket (`/run/byonas/byonasd.sock`, mode
   0660, group `byonas`). It knows a fixed list of named actions, each with typed, validated
-  arguments; anything else is refused. Every call is logged with the uid that made it.
+  arguments; anything else is refused. Every call is logged with the uid that made it. It
+  shares the system's mount namespace (no PrivateTmp): a pool or dataset it creates is mounted
+  for everyone.
 - **byonas-web** runs as the unprivileged user `byonas`, serves the Vue app and a small JSON
   API, and asks byonasd for everything that needs root. It serves HTTPS on port 8443: with your
   own certificate (set in `/etc/default/byonas-web`, renewals are picked up by themselves), or
@@ -31,6 +33,14 @@ on the [GSID blog](https://gsid.nl/en/blog).
   login you can add passkeys (Passkeys tab), on an address the certificate covers or on
   localhost. Every passkey login asks byonasd again whether the account may log in, so locking
   or expiring the Linux account, or taking it out of the group, stops its passkeys too.
+- **Pools** are made and grown only on free disks: no pool (also not an exported one), array,
+  file system, mount or swap on the disk or its partitions, checked again by byonasd just
+  before `zpool` runs. Disks go to `zpool` by their `/dev/disk/by-id` name, with `-f` (an old,
+  unused partition table is erased) and `ashift=12`. A pool grows in
+  the ways its layout allows: another mirror pair, a disk attached to a mirror or a single
+  disk, RAID-Z expansion (OpenZFS 2.3) or another RAID-Z group, and cache, log or spare devices.
+  Every choice in these forms, and in the dataset forms, shows what the chosen option is good
+  and bad at.
 - **Apps** are Docker Compose stacks, one folder per app in `/opt/stacks` with its compose
   file, the layout Dockge uses: a machine that ran Dockge needs no migration, and byonas adds
   no files of its own. What runs is read from the Docker socket; start, stop, restart, update
