@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/login"
@@ -112,6 +113,9 @@ var reads = []string{
 	"network.status", "netconf.list", "wireguard.list",
 	"alerts.status", "shares.list", "smb.list",
 	"stacks.list", "stacks.logs", "stacks.compose",
+	// byonas's own certificate: its files in /etc/byonas and a TXT record
+	// at the DNS provider, nothing of the system.
+	"certs.status", "certs.set", "certs.renew",
 }
 
 // register is the complete list of what byonasd will do. Adding an action is
@@ -157,6 +161,11 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	// A change still pending after a restart had its rollback timer die
 	// with the old boot: take it back.
 	go nc.Recover(context.Background())
+	acme := certs.NewManager(log)
+	srv.Handle("certs.status", acme.HandleStatus)
+	srv.Handle("certs.set", acme.HandleSet)
+	srv.Handle("certs.renew", acme.HandleRenew)
+	go acme.Run(context.Background())
 	wg := wireguard.NewManager(log)
 	srv.Handle("wireguard.list", wg.HandleList)
 	srv.Handle("wireguard.set", wg.HandleSet)

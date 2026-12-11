@@ -1,6 +1,7 @@
 package tlsconf
 
 import (
+	"crypto/tls"
 	"io"
 	"log/slog"
 	"os"
@@ -98,5 +99,27 @@ func TestCovers(t *testing.T) {
 	}
 	if Covers(cfg, "nas.example.org") || Covers(cfg, "127.0.0.1") {
 		t.Fatal("covered a name or address it should not")
+	}
+}
+
+func TestManaged(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	dir, self := t.TempDir(), t.TempDir()
+	cfg, covers, err := Managed(log, dir, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: "localhost"}); err != nil || c == nil || covers("localhost") {
+		t.Fatalf("before byonasd has one: %v %v", c, err)
+	}
+	cfg, covers, _ = Managed(log, dir, self) // a fresh reloader: files are looked at on first use
+	certPEM, keyPEM, err := generate(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "fullchain.pem"), certPEM, 0o644)
+	os.WriteFile(filepath.Join(dir, "privkey.pem"), keyPEM, 0o600)
+	if !covers("localhost") || covers("127.0.0.1") {
+		t.Error("the managed certificate is not used")
 	}
 }

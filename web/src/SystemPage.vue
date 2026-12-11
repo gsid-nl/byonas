@@ -22,6 +22,7 @@ import HelpForm from './HelpForm.vue'
 import Icon from './Icon.vue'
 import NetworkCard from './NetworkCard.vue'
 import VpnCard from './VpnCard.vue'
+import CertCard from './CertCard.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
 import { useTab } from './nav'
@@ -55,7 +56,7 @@ async function loadUpdates() {
   }
 }
 // While apt runs, follow it.
-const tab = useTab('system', ['updates', 'services', 'network', 'vpn'] as const)
+const tab = useTab('system', ['updates', 'services', 'network', 'vpn', 'https'] as const)
 const failed = computed(() => services.value?.filter((s) => s.active === 'failed').length ?? 0)
 
 const updatesLive = useLive(loadUpdates, () => (updates.value?.job?.running ? 2_000 : 60_000))
@@ -166,6 +167,7 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
       { id: 'services', label: 'Services', count: failed, warn: true },
       { id: 'network', label: 'Network' },
       { id: 'vpn', label: 'VPN' },
+      { id: 'https', label: 'HTTPS' },
     ]"
   />
 
@@ -315,4 +317,5 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
 
   <NetworkCard v-else-if="tab === 'network' && network" :network="network" @unauthorized="emit('unauthorized')" @changed="load" />
   <VpnCard v-else-if="tab === 'vpn'" @unauthorized="emit('unauthorized')" />
+  <CertCard v-else-if="tab === 'https'" @unauthorized="emit('unauthorized')" />
 </template>

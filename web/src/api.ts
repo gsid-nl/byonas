@@ -696,6 +696,37 @@ export const unbondNetwork = (name: string) => request<NetTry>('DELETE', `/api/n
 export const confirmNetwork = (token: string) => request<void>('POST', '/api/network/confirm', { token })
 export const undoNetwork = () => request<void>('POST', '/api/network/undo', {})
 
+// The HTTPS certificate byonasd gets from Let's Encrypt (DNS-01); the API
+// password stays on the NAS.
+export interface CertStatus {
+  host: string
+  email?: string
+  provider: string
+  staging: boolean
+  auth_id?: string
+  sub_auth_id?: string
+  has_password: boolean
+  cert?: { names: string[]; issuer: string; not_before: number; not_after: number }
+  last?: { at: number; ok: boolean; message: string; log: string[] }
+  running: boolean
+  next?: number
+  resolves: string[]
+  here: boolean
+  dir: string
+}
+
+export interface CertInput {
+  host: string
+  email: string
+  provider: string
+  staging: boolean
+  cloudns: { auth_id?: string; sub_auth_id?: string; password?: string }
+}
+
+export const getCerts = () => request<CertStatus>('GET', '/api/certs')
+export const setCerts = (c: CertInput) => request<void>('PUT', '/api/certs', c)
+export const renewCert = () => request<void>('POST', '/api/certs/renew', {})
+
 // WireGuard tunnels as a client, in /etc/wireguard; the private key stays
 // on the NAS.
 export interface WgPeer {

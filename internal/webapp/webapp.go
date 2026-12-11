@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
@@ -135,6 +136,9 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	// new address, where its cookie does not go. The token, handed out
 	// with the change, is the proof.
 	mux.HandleFunc("POST /api/network/confirm", act(a, "netconf.confirm", func(*netconf.TokenArgs, *http.Request) {}))
+	mux.HandleFunc("GET /api/certs", a.requireSession(a.certs))
+	mux.HandleFunc("PUT /api/certs", a.requireSession(act[certs.SetArgs](a, "certs.set", nil)))
+	mux.HandleFunc("POST /api/certs/renew", a.requireSession(act[struct{}](a, "certs.renew", nil)))
 	mux.HandleFunc("GET /api/wireguard", a.requireSession(a.wireguard))
 	mux.HandleFunc("PUT /api/wireguard/{name}", a.requireSession(act(a, "wireguard.set",
 		func(v *wireguard.SetArgs, r *http.Request) { v.Name = r.PathValue("name") })))
@@ -224,6 +228,10 @@ func (a *app) overview(w http.ResponseWriter, r *http.Request) {
 	var hw hardware.Info
 	if a.daemon.Call(ctx, "hardware.info", nil, &hw) == nil {
 		in.Hardware = &hw
+	}
+	var cert certs.Status
+	if a.daemon.Call(ctx, "certs.status", nil, &cert) == nil {
+		in.Cert = &cert
 	}
 	writeJSON(w, http.StatusOK, overview.Build(in))
 }

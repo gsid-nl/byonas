@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -32,10 +33,12 @@ func main() {
 	certFile := flag.String("tls-cert", "", "certificate file (full chain, PEM); must be readable by user byonas")
 	keyFile := flag.String("tls-key", "", "private key file (PEM) for -tls-cert")
 	stateDir := flag.String("state-dir", "/var/lib/byonas", "where byonas-web keeps passkeys, sessions and its self-signed certificate")
+	acmeDir := flag.String("acme-dir", "/etc/byonas/acme", "where byonasd puts the certificate it gets from Let's Encrypt; served once it is there")
+	redirect := flag.String("redirect", "", "also serve plain HTTP on this address, such as :80, that only sends browsers to HTTPS")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	tlsConfig, err := tlsFor(log, *listen, *certFile, *keyFile, *stateDir)
+	tlsConfig, covers, err := tlsFor(log, *listen, *certFile, *keyFile, *stateDir, *acmeDir)
 	if err != nil {
 		log.Error("no certificate", "err", err)
 		os.Exit(1)
@@ -49,6 +52,8 @@ func main() {
 	switch {
 	case *certFile != "":
 		opts.PasskeyHost = func(host string) bool { return tlsconf.Covers(tlsConfig, host) }
+	case covers != nil:
+		opts.PasskeyHost = covers
 	case tlsConfig == nil:
 		// Plain HTTP on loopback: browsers treat http://localhost as secure.
 		opts.PasskeyHost = func(host string) bool { return host == "localhost" }
@@ -76,6 +81,9 @@ func main() {
 		srv.Shutdown(shutdown)
 	}()
 
+	if *redirect != "" && tlsConfig != nil {
+		go serveRedirect(ctx, log, *redirect, *listen)
+	}
 	if tlsConfig != nil {
 		log.Info("serving https", "listen", *listen, "socket", *socket)
 		err = srv.ListenAndServeTLS("", "")
@@ -90,18 +98,51 @@ func main() {
 }
 
 // tlsFor decides how to serve: the configured files, plain HTTP on loopback,
-// or a self-signed certificate.
-func tlsFor(log *slog.Logger, listen, certFile, keyFile, stateDir string) (*tls.Config, error) {
+// or the Let's Encrypt certificate of byonasd with a self-signed one until
+// it is there. covers is set in that last case.
+func tlsFor(log *slog.Logger, listen, certFile, keyFile, stateDir, acmeDir string) (cfg *tls.Config, covers func(string) bool, err error) {
 	switch {
 	case certFile != "" || keyFile != "":
 		if certFile == "" || keyFile == "" {
-			return nil, errors.New("give both -tls-cert and -tls-key")
+			return nil, nil, errors.New("give both -tls-cert and -tls-key")
 		}
-		return tlsconf.Files(log, certFile, keyFile)
+		cfg, err = tlsconf.Files(log, certFile, keyFile)
+		return cfg, nil, err
 	case isLoopback(listen):
-		return nil, nil
+		return nil, nil, nil
 	default:
-		return tlsconf.SelfSigned(log, filepath.Join(stateDir, "tls"))
+		return tlsconf.Managed(log, acmeDir, filepath.Join(stateDir, "tls"))
+	}
+}
+
+// serveRedirect answers plain HTTP on addr by sending the browser to the
+// same page over HTTPS, on the port of listen.
+func serveRedirect(ctx context.Context, log *slog.Logger, addr, listen string) {
+	_, port, _ := net.SplitHostPort(listen)
+	srv := &http.Server{
+		Addr:              addr,
+		ReadHeaderTimeout: 10 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			host := r.Host
+			if h, _, err := net.SplitHostPort(r.Host); err == nil {
+				host = h
+			}
+			if strings.Contains(host, ":") {
+				host = "[" + host + "]"
+			}
+			if port != "443" {
+				host += ":" + port
+			}
+			http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusMovedPermanently)
+		}),
+	}
+	go func() {
+		<-ctx.Done()
+		srv.Close()
+	}()
+	log.Info("redirecting plain http to https", "listen", addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Error("the redirect stopped", "err", err)
 	}
 }
 

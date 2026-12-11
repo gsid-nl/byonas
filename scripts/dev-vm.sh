@@ -186,7 +186,7 @@ cmd_deploy() {
 	scp -i "$VM_DIR/id_ed25519" -P "$SSH_PORT" \
 		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
 		"$deb" dev@127.0.0.1:/tmp/
-	vm_ssh "sudo apt-get install -y --reinstall /tmp/$(basename "$deb") && systemctl --no-pager status byonasd byonas-web | grep -E '^[^ ]|Active:'"
+	vm_ssh "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --reinstall /tmp/$(basename "$deb") && systemctl --no-pager status byonasd byonas-web | grep -E '^[^ ]|Active:'"
 	# The pool script, so a VM made before a change to it catches up.
 	vm_ssh 'sudo tee /usr/local/sbin/byonas-devpool >/dev/null && sudo /usr/local/sbin/byonas-devpool' <"$REPO/scripts/dev-vm-pools.sh"
 }

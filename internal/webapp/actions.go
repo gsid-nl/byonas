@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
@@ -173,6 +174,13 @@ func (a *app) netconfUnbond(w http.ResponseWriter, r *http.Request) {
 	var res netconf.SetResult
 	if a.call(w, r, "netconf.unbond", netconf.NameArgs{Name: r.PathValue("name")}, &res) {
 		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func (a *app) certs(w http.ResponseWriter, r *http.Request) {
+	var st certs.Status
+	if a.call(w, r, "certs.status", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
 	}
 }
 

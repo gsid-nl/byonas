@@ -196,3 +196,31 @@ func Covers(cfg *tls.Config, host string) bool {
 	}
 	return cert.Leaf.VerifyHostname(host) == nil
 }
+
+// Managed serves the certificate byonasd gets from Let's Encrypt, in dir,
+// once it is there, and the self-signed one in selfDir until then. covers
+// says whether the managed certificate is valid for a host: only then does
+// byonas-web offer passkeys.
+func Managed(log *slog.Logger, dir, selfDir string) (cfg *tls.Config, covers func(host string) bool, err error) {
+	self, err := SelfSigned(log, selfDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	r := &reloader{log: log, certFile: filepath.Join(dir, "fullchain.pem"), keyFile: filepath.Join(dir, "privkey.pem"), now: time.Now}
+	managed := func(h *tls.ClientHelloInfo) *tls.Certificate {
+		c, _ := r.get(h)
+		return c
+	}
+	cfg = base()
+	cfg.GetCertificate = func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if c := managed(h); c != nil {
+			return c, nil
+		}
+		return &self.Certificates[0], nil
+	}
+	covers = func(host string) bool {
+		c := managed(&tls.ClientHelloInfo{ServerName: host})
+		return net.ParseIP(host) == nil && c != nil && c.Leaf != nil && c.Leaf.VerifyHostname(host) == nil
+	}
+	return cfg, covers, nil
+}

@@ -10,9 +10,11 @@ package overview
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
@@ -100,6 +102,8 @@ type Input struct {
 	Alerts *alerts.Status
 	// Hardware is the processor and graphics chips; nil when unknown.
 	Hardware *hardware.Info
+	// Cert is the Let's Encrypt certificate; nil when unknown.
+	Cert *certs.Status
 }
 
 // Build makes the overview.
@@ -124,6 +128,11 @@ func Build(in Input) Overview {
 	o.addStacks(in.Stacks, in.StacksErr)
 	o.addArrays(in.Arrays, in.ArraysErr)
 	o.addFilesystems(in.Filesystems, in.FilesystemsErr)
+	if in.Cert != nil {
+		attention, notes := certNotes(now, in.Cert)
+		o.Attention = append(o.Attention, attention...)
+		o.Notes = append(o.Notes, notes...)
+	}
 	if in.Alerts != nil {
 		o.Notes = append(o.Notes, in.Alerts.Notes()...)
 	}
@@ -327,4 +336,32 @@ func percentUp(part, whole uint64) int {
 		return 0
 	}
 	return int((part*100 + whole - 1) / whole)
+}
+
+// certNotes says how long the HTTPS certificate is still valid, and warns
+// when byonasd fails to renew it in time.
+func certNotes(now time.Time, c *certs.Status) (attention, notes []string) {
+	if c.Host == "" {
+		return nil, nil
+	}
+	failed := ""
+	if c.Last != nil && !c.Last.OK && !c.Running {
+		failed = " Renewing failed: " + c.Last.Message + "; byonasd tries again within a day."
+	}
+	if c.Cert == nil || !slices.Contains(c.Cert.Names, c.Host) {
+		if failed != "" {
+			notes = append(notes, "There is no certificate for "+c.Host+" yet."+failed)
+		}
+		return nil, notes
+	}
+	days := int(time.Unix(c.Cert.NotAfter, 0).Sub(now).Hours() / 24)
+	switch {
+	case days < 0:
+		attention = append(attention, "The HTTPS certificate for "+c.Host+" has expired: browsers refuse the page by that name and passkeys stop working."+failed)
+	case days < 7:
+		attention = append(attention, fmt.Sprintf("The HTTPS certificate for %s ends in %d days.%s", c.Host, days, failed))
+	default:
+		notes = append(notes, fmt.Sprintf("The HTTPS certificate for %s is valid for %d more days.%s", c.Host, days, failed))
+	}
+	return attention, notes
 }

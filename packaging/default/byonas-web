@@ -9,6 +9,13 @@
 #
 #   BYONAS_WEB_ARGS="-tls-cert /etc/byonas/tls/fullchain.pem -tls-key /etc/byonas/tls/privkey.pem"
 #
+# Once byonasd has a certificate from Let's Encrypt (System, HTTPS), byonas-web
+# serves it by itself, from /etc/byonas/acme.
+#
+# On the standard ports, with plain HTTP sent on to HTTPS:
+#
+#   BYONAS_WEB_ARGS="-listen :443 -redirect :80"
+#
 # Local only, plain HTTP (reach it over an SSH tunnel):
 #
 #   BYONAS_WEB_ARGS="-listen 127.0.0.1:8090"
