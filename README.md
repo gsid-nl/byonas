@@ -34,6 +34,11 @@ Needs Go 1.27, Node 24 and dpkg-deb.
 For development, run `make dev-daemon` and `make dev-web` in two terminals and open
 http://127.0.0.1:8090. byonasd then runs as you: reading pools works, changing them does not.
 
+Anything that changes storage is tried in a VM, never on a real NAS:
+`scripts/dev-vm.sh create` builds a Debian 13 VM with QEMU (no libvirt, no root) and a ZFS
+pool `devpool` on four files. `scripts/dev-vm.sh deploy` installs the current build there, and
+`scripts/dev-vm.sh tunnel` puts its byonas-web on http://127.0.0.1:8091.
+
 ## License
 
 Apache-2.0, see [LICENSE](LICENSE).

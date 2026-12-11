@@ -1,0 +1,232 @@
+#!/bin/sh
+# A Debian 13 VM for developing byonas, with a ZFS pool on files, so that
+# destroying a dataset or rolling back a snapshot never touches real data.
+#
+#   scripts/dev-vm.sh create    download Debian 13, build the VM, wait until the pool is up
+#   scripts/dev-vm.sh start     start it again (after stop or a host reboot)
+#   scripts/dev-vm.sh wait      wait until SSH answers and the pool is imported
+#   scripts/dev-vm.sh deploy    make deb, install it in the VM
+#   scripts/dev-vm.sh tunnel    forward byonas-web to http://127.0.0.1:8091
+#   scripts/dev-vm.sh ssh [cmd] log in (user dev, passwordless sudo)
+#   scripts/dev-vm.sh status    running or not, and the pool
+#   scripts/dev-vm.sh stop      shut it down
+#   scripts/dev-vm.sh destroy   stop and delete the VM (the downloaded image stays)
+#
+# Needs qemu-system-x86_64, qemu-img, genisoimage, ssh and access to /dev/kvm.
+# Plain QEMU with user networking: no libvirt, no root. The VM is only
+# reachable from this machine, on 127.0.0.1:$SSH_PORT.
+set -eu
+
+VM_DIR=${BYONAS_VM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/byonas-dev-vm}
+CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/byonas
+SSH_PORT=${BYONAS_VM_SSH_PORT:-2299}
+WEB_PORT=${BYONAS_VM_WEB_PORT:-8091}
+MEMORY=${BYONAS_VM_MEMORY:-3072}
+CPUS=${BYONAS_VM_CPUS:-4}
+
+IMAGE_URL=https://cloud.debian.org/images/cloud/trixie/latest
+IMAGE=debian-13-genericcloud-amd64.qcow2
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+
+die() {
+	echo "dev-vm: $*" >&2
+	exit 1
+}
+
+vm_ssh() {
+	ssh -i "$VM_DIR/id_ed25519" -p "$SSH_PORT" \
+		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+		-o ConnectTimeout=5 dev@127.0.0.1 "$@"
+}
+
+running() {
+	[ -f "$VM_DIR/qemu.pid" ] && kill -0 "$(cat "$VM_DIR/qemu.pid")" 2>/dev/null
+}
+
+fetch_image() {
+	mkdir -p "$CACHE_DIR"
+	if [ ! -f "$CACHE_DIR/$IMAGE" ]; then
+		echo "Downloading $IMAGE (about 400 MB)"
+		curl -fL --progress-bar -o "$CACHE_DIR/$IMAGE.part" "$IMAGE_URL/$IMAGE"
+		mv "$CACHE_DIR/$IMAGE.part" "$CACHE_DIR/$IMAGE"
+	fi
+	echo "Checking the image against Debian's SHA512SUMS"
+	sum=$(curl -fsSL "$IMAGE_URL/SHA512SUMS" | awk -v f="$IMAGE" '$2 == f {print $1}')
+	[ -n "$sum" ] || die "no checksum for $IMAGE in SHA512SUMS"
+	if ! echo "$sum  $CACHE_DIR/$IMAGE" | sha512sum -c --quiet -; then
+		# latest/ moves on; a cached image from an older build no longer matches.
+		rm -f "$CACHE_DIR/$IMAGE"
+		die "checksum mismatch: the cached image is removed, run create again"
+	fi
+}
+
+write_seed() {
+	key=$(cat "$VM_DIR/id_ed25519.pub")
+	cat >"$VM_DIR/meta-data" <<EOF
+instance-id: byonas-dev
+local-hostname: byonas-dev
+EOF
+	cat >"$VM_DIR/user-data" <<EOF
+#cloud-config
+users:
+  - name: dev
+    groups: [sudo]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - $key
+write_files:
+  - path: /usr/local/sbin/byonas-provision
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      # First boot: contrib for ZFS, upgrade, ZFS through DKMS. cloud-init
+      # reboots afterwards, into the kernel the module was built for.
+      set -eux
+      export DEBIAN_FRONTEND=noninteractive
+      if [ -f /etc/apt/sources.list.d/debian.sources ]; then
+        sed -i 's/^Components: main\$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources
+      else
+        sed -i 's/ main\$/ main contrib/' /etc/apt/sources.list
+      fi
+      apt-get update
+      apt-get -y full-upgrade
+      apt-get -y install linux-headers-cloud-amd64 zfs-dkms zfsutils-linux smartmontools
+      systemctl enable byonas-devpool.service
+  - path: /usr/local/sbin/byonas-devpool
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      # Every boot: import devpool, or create it the first time. Four files
+      # of 2 GiB in raidz1, with two datasets and a snapshot to work with.
+      set -eu
+      dir=/var/lib/devpool
+      zpool list devpool >/dev/null 2>&1 && exit 0
+      if [ -f \$dir/disk1 ]; then
+        exec zpool import -d \$dir devpool
+      fi
+      mkdir -p \$dir
+      for i in 1 2 3 4; do truncate -s 2G \$dir/disk\$i; done
+      zpool create -o ashift=12 devpool raidz1 \$dir/disk1 \$dir/disk2 \$dir/disk3 \$dir/disk4
+      zfs create devpool/media
+      zfs create devpool/photos
+      zfs snapshot devpool/photos@first
+  - path: /etc/systemd/system/byonas-devpool.service
+    content: |
+      [Unit]
+      Description=byonas development pool on files
+      After=zfs-import.target
+      Before=byonasd.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/byonas-devpool
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [/usr/local/sbin/byonas-provision]
+power_state:
+  mode: reboot
+  message: rebooting into the upgraded kernel
+  condition: true
+EOF
+	genisoimage -quiet -output "$VM_DIR/seed.iso" -volid cidata -joliet -rock \
+		"$VM_DIR/user-data" "$VM_DIR/meta-data"
+}
+
+cmd_create() {
+	[ ! -e "$VM_DIR/disk.qcow2" ] || die "$VM_DIR already holds a VM; destroy it first"
+	[ -w /dev/kvm ] || die "no write access to /dev/kvm"
+	fetch_image
+	mkdir -p "$VM_DIR"
+	ssh-keygen -q -t ed25519 -N '' -C byonas-dev -f "$VM_DIR/id_ed25519"
+	qemu-img create -q -f qcow2 -F qcow2 -b "$CACHE_DIR/$IMAGE" "$VM_DIR/disk.qcow2" 20G
+	write_seed
+	cmd_start
+	echo "First boot installs ZFS through DKMS and reboots: about 10 minutes."
+	cmd_wait
+}
+
+cmd_start() {
+	running && die "already running"
+	[ -f "$VM_DIR/disk.qcow2" ] || die "no VM yet; run create"
+	qemu-system-x86_64 \
+		-name byonas-dev \
+		-machine q35,accel=kvm -cpu host -smp "$CPUS" -m "$MEMORY" \
+		-drive file="$VM_DIR/disk.qcow2",if=virtio,discard=unmap \
+		-drive file="$VM_DIR/seed.iso",if=virtio,format=raw,readonly=on \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22 \
+		-device virtio-net-pci,netdev=net0 \
+		-display none -serial file:"$VM_DIR/console.log" \
+		-daemonize -pidfile "$VM_DIR/qemu.pid"
+	echo "Started; console output in $VM_DIR/console.log"
+}
+
+cmd_wait() {
+	# 20 minutes: a first boot with a slow mirror takes a while.
+	i=0
+	until vm_ssh 'zpool list -H -o name devpool' >/dev/null 2>&1; do
+		running || die "the VM stopped; see $VM_DIR/console.log"
+		i=$((i + 1))
+		[ "$i" -le 120 ] || die "no pool after 20 minutes; see $VM_DIR/console.log, or ssh in and read /var/log/cloud-init-output.log"
+		sleep 10
+	done
+	vm_ssh 'zpool list devpool; zfs list -r -t all devpool'
+}
+
+cmd_deploy() {
+	running || die "not running"
+	make -C "$REPO" deb
+	deb=$(ls -t "$REPO"/build/byonas_*.deb | head -n1)
+	scp -i "$VM_DIR/id_ed25519" -P "$SSH_PORT" \
+		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+		"$deb" dev@127.0.0.1:/tmp/
+	vm_ssh "sudo apt-get install -y --reinstall /tmp/$(basename "$deb") && systemctl --no-pager status byonasd byonas-web | grep -E '^[^ ]|Active:'"
+}
+
+cmd_tunnel() {
+	running || die "not running"
+	echo "byonas-web on http://127.0.0.1:$WEB_PORT (Ctrl-C to close)"
+	vm_ssh -N -L "127.0.0.1:$WEB_PORT:127.0.0.1:8090"
+}
+
+cmd_status() {
+	if ! running; then
+		echo "stopped"
+		return
+	fi
+	echo "running (ssh on 127.0.0.1:$SSH_PORT)"
+	vm_ssh 'zpool list devpool' 2>/dev/null || echo "pool not (yet) available"
+}
+
+cmd_stop() {
+	running || {
+		echo "not running"
+		return
+	}
+	vm_ssh 'sudo systemctl poweroff --no-block' 2>/dev/null || kill "$(cat "$VM_DIR/qemu.pid")"
+}
+
+cmd_destroy() {
+	if running; then kill "$(cat "$VM_DIR/qemu.pid")"; fi
+	rm -rf "$VM_DIR"
+	echo "Removed $VM_DIR"
+}
+
+case ${1:-} in
+create | start | wait | deploy | tunnel | status | stop | destroy)
+	c=$1
+	shift
+	"cmd_$c" "$@"
+	;;
+ssh)
+	shift
+	running || die "not running"
+	vm_ssh "$@"
+	;;
+*)
+	sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+	exit 2
+	;;
+esac
