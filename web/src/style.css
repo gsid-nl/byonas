@@ -111,9 +111,31 @@ body {
   margin: 0 0 1.5rem;
 }
 
-.pools h2 {
+.block {
+  margin-bottom: 1.5rem;
+}
+
+.block h2,
+.notes h2 {
   font-size: 1.1rem;
   margin: 0 0 0.5rem;
+}
+
+.notes {
+  margin-bottom: 1.25rem;
+}
+
+.notes ul {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+}
+
+.sub {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 table {

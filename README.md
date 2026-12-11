@@ -7,6 +7,10 @@ byonas does not ship an operating system. You install Debian yourself, on hardwa
 and add byonas as a package. Take it away and you still have a normal Debian machine with
 normal ZFS pools and normal compose files.
 
+ZFS is recommended, not required. byonas manages ZFS pools, datasets and snapshots; on a
+machine without ZFS it still watches mdadm arrays and filesystems and tells you when something
+needs attention.
+
 Status: early development. The first screen (is my data safe?) works; nothing to install on a
 real NAS yet. The plan is in [docs/plan.md](docs/plan.md); the build is written up step by step
 on the [GSID blog](https://gsid.nl/en/blog).

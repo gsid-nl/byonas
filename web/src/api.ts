@@ -1,5 +1,6 @@
 // Types and calls for byonas-web's /api. The shapes mirror the Go structs in
-// internal/overview, internal/system and internal/zfs.
+// internal/overview, internal/system, internal/zfs, internal/mdraid
+// and internal/mounts.
 
 export interface SystemInfo {
   hostname: string
@@ -17,11 +18,36 @@ export interface Pool {
   used_percent: number
 }
 
+export interface RaidArray {
+  name: string
+  level: string
+  active: boolean
+  disks: number
+  working: number
+  failed: number
+  sync?: string
+  progress?: number
+  state: 'ok' | 'degraded' | 'inactive'
+}
+
+export interface Filesystem {
+  mount: string
+  device: string
+  type: string
+  size: number
+  used: number
+  free: number
+  used_percent: number
+}
+
 export interface Overview {
   safe: boolean
   attention: string[]
+  notes: string[]
   system: SystemInfo
   pools: Pool[]
+  arrays: RaidArray[]
+  filesystems: Filesystem[]
 }
 
 export class ApiError extends Error {}

@@ -1,27 +1,37 @@
 // Package overview builds the first screen of byonas, which answers one
-// question: is my data safe? It turns raw state into that answer plus the
-// list of things that need attention.
+// question: is my data safe? It turns raw state into that answer, the list of
+// things that need attention, and notes that are good to know but not a
+// problem.
+//
+// ZFS is recommended, not required. Without it the overview watches mdadm
+// arrays and plain filesystems, and says what ZFS would add.
 package overview
 
 import (
 	"errors"
 	"fmt"
 
+	"github.com/gsid-nl/byonas/internal/mdraid"
+	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
-// FullPercent is where a pool starts to need attention. ZFS slows down and
-// fragments as a pool fills up, and a full pool cannot take snapshots.
+// FullPercent is where a pool or filesystem starts to need attention. ZFS
+// slows down and fragments as a pool fills up, a full pool cannot take
+// snapshots, and any full filesystem stops services that write to it.
 const FullPercent = 80
 
 // Overview is what /api/overview returns.
 type Overview struct {
-	Safe      bool        `json:"safe"`
-	Attention []string    `json:"attention"`
-	System    system.Info `json:"system"`
-	Pools     []Pool      `json:"pools"`
+	Safe        bool         `json:"safe"`
+	Attention   []string     `json:"attention"`
+	Notes       []string     `json:"notes"`
+	System      system.Info  `json:"system"`
+	Pools       []Pool       `json:"pools"`
+	Arrays      []Array      `json:"arrays"`
+	Filesystems []Filesystem `json:"filesystems"`
 }
 
 // Pool is a zfs.Pool with the share in use worked out.
@@ -30,28 +40,63 @@ type Pool struct {
 	UsedPercent int `json:"used_percent"`
 }
 
-// Build makes the overview. poolsErr is the error from reading the pools, if
-// any: the overview still renders, with that error as something to look at.
-func Build(info system.Info, pools []zfs.Pool, poolsErr error) Overview {
-	o := Overview{System: info, Attention: []string{}, Pools: []Pool{}}
+// Array is an mdraid.Array with its state in a word: ok, degraded, inactive.
+type Array struct {
+	mdraid.Array
+	State string `json:"state"`
+}
 
-	switch {
-	case poolsErr != nil:
-		var rpcErr *rpc.Error
-		if errors.As(poolsErr, &rpcErr) && rpcErr.Code == rpc.CodeUnavailable {
-			o.Attention = append(o.Attention, "ZFS is not available on this machine: "+rpcErr.Message+".")
-		} else {
-			o.Attention = append(o.Attention, "The pools could not be read: "+poolsErr.Error())
-		}
-	case len(pools) == 0:
-		o.Attention = append(o.Attention, "There are no ZFS pools.")
+// Filesystem is a mounts.Filesystem with the share in use worked out.
+type Filesystem struct {
+	mounts.Filesystem
+	UsedPercent int `json:"used_percent"`
+}
+
+// Input is everything the overview is built from. Each Err is the error from
+// reading that part, if any: the overview still renders, with the error as
+// something to look at.
+type Input struct {
+	System         system.Info
+	Pools          []zfs.Pool
+	PoolsErr       error
+	Arrays         []mdraid.Array
+	ArraysErr      error
+	Filesystems    []mounts.Filesystem
+	FilesystemsErr error
+}
+
+// Build makes the overview.
+func Build(in Input) Overview {
+	o := Overview{
+		System:      in.System,
+		Attention:   []string{},
+		Notes:       []string{},
+		Pools:       []Pool{},
+		Arrays:      []Array{},
+		Filesystems: []Filesystem{},
 	}
+	o.addPools(in.Pools, in.PoolsErr)
+	o.addArrays(in.Arrays, in.ArraysErr)
+	o.addFilesystems(in.Filesystems, in.FilesystemsErr)
+	o.Safe = len(o.Attention) == 0
+	return o
+}
 
+func (o *Overview) addPools(pools []zfs.Pool, err error) {
+	var rpcErr *rpc.Error
+	switch {
+	case errors.As(err, &rpcErr) && rpcErr.Code == rpc.CodeUnavailable:
+		// A choice, not a fault: say what is missing and move on.
+		o.Notes = append(o.Notes, "ZFS is not installed. Nothing checks your files for silent corruption, and there are no snapshots to go back to.")
+		return
+	case err != nil:
+		o.Attention = append(o.Attention, "The ZFS pools could not be read: "+err.Error())
+		return
+	case len(pools) == 0:
+		o.Notes = append(o.Notes, "ZFS is installed, but there are no pools yet.")
+	}
 	for _, p := range pools {
-		v := Pool{Pool: p}
-		if p.Size > 0 {
-			v.UsedPercent = int(p.Alloc * 100 / p.Size)
-		}
+		v := Pool{Pool: p, UsedPercent: percent(p.Alloc, p.Size)}
 		if p.Health != "ONLINE" {
 			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s is %s.", p.Name, p.Health))
 		}
@@ -60,7 +105,62 @@ func Build(info system.Info, pools []zfs.Pool, poolsErr error) Overview {
 		}
 		o.Pools = append(o.Pools, v)
 	}
+}
 
-	o.Safe = len(o.Attention) == 0
-	return o
+func (o *Overview) addArrays(arrays []mdraid.Array, err error) {
+	if err != nil {
+		o.Attention = append(o.Attention, "The RAID arrays could not be read: "+err.Error())
+		return
+	}
+	for _, a := range arrays {
+		v := Array{Array: a, State: "ok"}
+		switch {
+		case !a.Active:
+			v.State = "inactive"
+			o.Attention = append(o.Attention, fmt.Sprintf("Array %s is not running.", a.Name))
+		case a.Degraded():
+			v.State = "degraded"
+			msg := fmt.Sprintf("Array %s is degraded: %d of %d disks working", a.Name, a.Working, a.Disks)
+			if a.Sync == "recovery" {
+				msg += fmt.Sprintf(", rebuilding (%.1f%%)", a.Progress)
+			}
+			o.Attention = append(o.Attention, msg+".")
+		case a.Failed > 0:
+			// Still complete, but a failed member is waiting to be replaced.
+			o.Attention = append(o.Attention, fmt.Sprintf("Array %s has a failed disk.", a.Name))
+		case a.Sync != "":
+			o.Notes = append(o.Notes, fmt.Sprintf("Array %s: %s at %.1f%%.", a.Name, a.Sync, a.Progress))
+		}
+		o.Arrays = append(o.Arrays, v)
+	}
+}
+
+func (o *Overview) addFilesystems(fss []mounts.Filesystem, err error) {
+	if err != nil {
+		o.Attention = append(o.Attention, "The filesystems could not be read: "+err.Error())
+		return
+	}
+	for _, fs := range fss {
+		// Like df, so the numbers match: the share of what users can ever
+		// use (blocks reserved for root count as not available), rounded up.
+		v := Filesystem{Filesystem: fs, UsedPercent: percentUp(fs.Used, fs.Used+fs.Free)}
+		if v.UsedPercent >= FullPercent {
+			o.Attention = append(o.Attention, fmt.Sprintf("Filesystem %s is %d%% full.", fs.Mount, v.UsedPercent))
+		}
+		o.Filesystems = append(o.Filesystems, v)
+	}
+}
+
+func percent(part, whole uint64) int {
+	if whole == 0 {
+		return 0
+	}
+	return int(part * 100 / whole)
+}
+
+func percentUp(part, whole uint64) int {
+	if whole == 0 {
+		return 0
+	}
+	return int((part*100 + whole - 1) / whole)
 }

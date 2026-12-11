@@ -13,6 +13,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/mdraid"
+	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/system"
@@ -35,6 +37,12 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 	})
 	srv.Handle("pools.list", func(context.Context, json.RawMessage) (any, error) {
 		return pools, nil
+	})
+	srv.Handle("arrays.list", func(context.Context, json.RawMessage) (any, error) {
+		return []mdraid.Array{{Name: "md0", Active: true, Disks: 2, Working: 1}}, nil
+	})
+	srv.Handle("filesystems.list", func(context.Context, json.RawMessage) (any, error) {
+		return []mounts.Filesystem{{Mount: "/", Type: "ext4", Size: 100, Used: 10, Free: 90}}, nil
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -61,7 +69,8 @@ func TestOverview(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &o); err != nil {
 		t.Fatal(err)
 	}
-	if o.System.Hostname != "nas" || o.Safe || len(o.Pools) != 1 || o.Pools[0].UsedPercent != 90 {
+	if o.System.Hostname != "nas" || o.Safe || len(o.Pools) != 1 || o.Pools[0].UsedPercent != 90 ||
+		len(o.Arrays) != 1 || o.Arrays[0].State != "degraded" || len(o.Filesystems) != 1 || len(o.Attention) != 2 {
 		t.Fatalf("unexpected overview: %+v", o)
 	}
 }

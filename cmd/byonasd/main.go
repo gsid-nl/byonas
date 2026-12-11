@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/mdraid"
+	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -65,6 +67,18 @@ func register(srv *rpc.Server) {
 			return nil, err
 		}
 		return zfs.ListPools(ctx)
+	})
+	srv.Handle("arrays.list", func(ctx context.Context, args json.RawMessage) (any, error) {
+		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return mdraid.List()
+	})
+	srv.Handle("filesystems.list", func(ctx context.Context, args json.RawMessage) (any, error) {
+		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return mounts.List()
 	})
 }
 

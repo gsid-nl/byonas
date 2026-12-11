@@ -15,7 +15,6 @@ import (
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/system"
-	"github.com/gsid-nl/byonas/internal/zfs"
 	"github.com/gsid-nl/byonas/web"
 )
 
@@ -61,9 +60,11 @@ func (a *app) overview(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "byonasd is not answering. Is the byonasd service running?"})
 		return
 	}
-	var pools []zfs.Pool
-	poolsErr := a.daemon.Call(ctx, "pools.list", nil, &pools)
-	writeJSON(w, http.StatusOK, overview.Build(info, pools, poolsErr))
+	in := overview.Input{System: info}
+	in.PoolsErr = a.daemon.Call(ctx, "pools.list", nil, &in.Pools)
+	in.ArraysErr = a.daemon.Call(ctx, "arrays.list", nil, &in.Arrays)
+	in.FilesystemsErr = a.daemon.Call(ctx, "filesystems.list", nil, &in.Filesystems)
+	writeJSON(w, http.StatusOK, overview.Build(in))
 }
 
 // spa serves the built app. Paths that are not a file get index.html, so the

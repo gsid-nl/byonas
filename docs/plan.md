@@ -20,13 +20,15 @@ feature is weighed against that job first; the first screen answers "is my data 
   list of actions. The web side never runs as root and never builds shell commands.
 - **One package.** A single `.deb` with two binaries and the frontend embedded. No PHP, no Node
   and no separate web server on the NAS.
+- **ZFS is recommended, not required.** byonas runs on any Debian storage layout. ZFS is the
+  layout it manages; without it, byonas still watches what is there.
 
 ## v1 scope
 
 | Area | What v1 does |
 |---|---|
-| Overview | CPU, memory, temperatures, pool health, disk health, running apps, open alerts |
-| Storage | Pools (status, capacity, scrub), datasets (create, quota, key properties), snapshots (list, create, delete, schedule) |
+| Overview | CPU, memory, temperatures, pool, array and filesystem health, disk health, running apps, open alerts |
+| Storage | ZFS: pools (status, capacity, scrub), datasets (create, quota, key properties), snapshots (list, create, delete, schedule). Without ZFS: mdadm arrays and filesystems, read-only |
 | Disks | SMART status and test results per disk, which pool and vdev a disk belongs to |
 | Apps | Compose stacks in `/opt/stacks`: list, start, stop, pull and update, logs, edit compose |
 | Shares | NFS exports |
@@ -36,12 +38,26 @@ feature is weighed against that job first; the first screen answers "is my data 
 
 Not in v1: an installer or own distribution, VMs, SMB, multiple NAS hosts, OS release upgrades.
 
+## Storage without ZFS
+
+Decided on 2026-12-11. Plenty of Debian NAS machines run mdadm with ext4 or xfs, or btrfs, and ZFS
+on Debian means DKMS from contrib, which is reason enough for some people to skip it. So:
+
+- Without ZFS, byonas shows mdadm arrays (from `/proc/mdstat`) and the data filesystems (ext4,
+  xfs, btrfs, f2fs; from `/proc/self/mountinfo` and `statfs`), with the same 80% fullness rule
+  as pools.
+- A missing ZFS is a note on the overview, saying what is missing (checksums that catch silent
+  corruption, snapshots), not something that needs attention. A degraded or inactive array, or
+  a nearly full filesystem, does need attention.
+- Managing pools, datasets and snapshots stays ZFS-only in v1. btrfs management comes later if
+  people ask for it.
+
 ## Architecture
 
 - **byonasd**: runs as root, listens on a unix socket only, JSON requests. Every action is a
   named function with validated arguments (pool and dataset names checked against what exists).
-  Reads come from `zpool`/`zfs -Hp`, `smartctl --json`, `lsblk --json`, the Docker socket and
-  systemd over D-Bus.
+  Reads come from `zpool`/`zfs -Hp`, `/proc/mdstat`, `/proc/self/mountinfo`, `smartctl --json`,
+  `lsblk --json`, the Docker socket and systemd over D-Bus.
 - **byonas-web**: runs as user `byonas`, serves HTTPS and the embedded Vue app, handles login and
   sessions, and asks byonasd for everything privileged.
 - **Frontend**: Vue 3 with Vite, the same stack as Misiv.
