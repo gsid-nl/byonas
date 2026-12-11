@@ -81,6 +81,39 @@ export interface Overview {
   arrays: RaidArray[]
   filesystems: Filesystem[]
   apps?: { total: number; running: number }
+  hardware?: Hardware
+}
+
+export interface Hardware {
+  cpu: {
+    model: string
+    cores: number
+    threads: number
+    usage?: number // percent busy over the last seconds
+    load: [number, number, number]
+    mhz?: number
+    max_mhz?: number
+    temp?: number // °C
+    high?: number // where it gets too hot
+    sensor?: string
+  }
+  gpus: Gpu[]
+}
+
+export interface Gpu {
+  name: string
+  vendor: string
+  driver: string
+  slot: string
+  render?: string // /dev/dri/renderD128, what apps use it through
+  virtual?: boolean
+  usage?: number
+  mem_used?: number
+  mem_total?: number
+  temp?: number
+  power?: number // watts
+  mhz?: number
+  max_mhz?: number
 }
 
 export class ApiError extends Error {}

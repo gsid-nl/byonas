@@ -2,14 +2,16 @@ package overview
 
 import (
 	"errors"
-	"github.com/gsid-nl/byonas/internal/stacks"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -106,5 +108,16 @@ func TestBuildApps(t *testing.T) {
 	o = Build(Input{StacksErr: rpc.Unavailable("Docker is not installed or not running")})
 	if o.Apps != nil || len(o.Attention) != 0 {
 		t.Fatalf("without Docker: apps %+v, attention %q", o.Apps, o.Attention)
+	}
+}
+
+func TestHotProcessor(t *testing.T) {
+	temp := func(c float64) *hardware.Info { return &hardware.Info{CPU: hardware.CPU{Temp: &c, High: 95}} }
+	hot := func(o Overview) bool { return strings.Contains(strings.Join(o.Notes, "\n"), "The processor runs at") }
+	if o := Build(Input{Hardware: temp(92)}); !hot(o) || !strings.Contains(strings.Join(o.Notes, "\n"), "92 °C") || o.Hardware == nil {
+		t.Errorf("hot: %q", o.Notes)
+	}
+	if o := Build(Input{Hardware: temp(70)}); hot(o) {
+		t.Errorf("fine: %q", o.Notes)
 	}
 }

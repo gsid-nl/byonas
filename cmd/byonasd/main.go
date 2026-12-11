@@ -20,6 +20,7 @@ import (
 
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
@@ -77,7 +78,10 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker) error {
 	}
 
 	srv := rpc.NewServer(log, 2*time.Minute)
-	register(log, srv, logins)
+	// The processor's use is the share busy between two samples.
+	hw := hardware.NewReader()
+	go hw.Run(ctx, 5*time.Second)
+	register(log, srv, logins, hw)
 
 	log.Info("listening", "socket", socket)
 	return srv.Serve(ctx, ln)
@@ -85,7 +89,7 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker) error {
 
 // register is the complete list of what byonasd will do. Adding an action is
 // a deliberate change to this function, never something a request can cause.
-func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
+func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hardware.Reader) {
 	srv.Handle("auth.login", logins.Handle)
 	srv.Handle("auth.account", logins.HandleAccount)
 	storageActions := storage.New(log)
@@ -156,6 +160,12 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 			return nil, err
 		}
 		return system.Read(), nil
+	})
+	srv.Handle("hardware.info", func(ctx context.Context, args json.RawMessage) (any, error) {
+		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return hw.Read(ctx), nil
 	})
 	srv.Handle("pools.list", func(ctx context.Context, args json.RawMessage) (any, error) {
 		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {

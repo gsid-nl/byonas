@@ -1,0 +1,180 @@
+package hardware
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func write(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for p, v := range files {
+		full := filepath.Join(root, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(v), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+const cpuinfo = `processor	: 0
+model name	: Intel(R) Core(TM) i3-N305
+physical id	: 0
+core id		: 0
+cpu MHz		: 1000.000
+
+processor	: 1
+model name	: Intel(R) Core(TM) i3-N305
+physical id	: 0
+core id		: 0
+cpu MHz		: 3000.000
+
+processor	: 2
+model name	: Intel(R) Core(TM) i3-N305
+physical id	: 0
+core id		: 1
+cpu MHz		: 2000.000
+`
+
+func TestCPU(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"proc/cpuinfo": cpuinfo,
+		"proc/loadavg": "0.52 0.61 0.70 2/345 6789\n",
+		"proc/stat":    "cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 2 3\n",
+		"sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq": "800000\n",
+		"sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq": "3800000\n",
+		"sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq": "1200000\n",
+		"sys/devices/system/cpu/cpu1/cpufreq/cpuinfo_max_freq": "3800000\n",
+		"sys/class/hwmon/hwmon0/name":                          "acpitz\n",
+		"sys/class/hwmon/hwmon0/temp1_input":                   "27800\n",
+		"sys/class/hwmon/hwmon1/name":                          "coretemp\n",
+		"sys/class/hwmon/hwmon1/temp1_label":                   "Package id 0\n",
+		"sys/class/hwmon/hwmon1/temp1_input":                   "55000\n",
+		"sys/class/hwmon/hwmon1/temp1_crit":                    "105000\n",
+		"sys/class/hwmon/hwmon1/temp1_max":                     "100000\n",
+		"sys/class/hwmon/hwmon1/temp2_label":                   "Core 0\n",
+		"sys/class/hwmon/hwmon1/temp2_input":                   "61000\n",
+	})
+	r := &Reader{Root: root, run: noRun}
+	r.Sample()
+	write(t, root, map[string]string{"proc/stat": "cpu  130 0 130 740 100 0 0 0 0 0\n"})
+	r.Sample()
+	c := r.Read(context.Background()).CPU
+	if c.Model != "Intel(R) Core(TM) i3-N305" || c.Cores != 2 || c.Threads != 3 || c.Load != [3]float64{0.52, 0.61, 0.70} {
+		t.Errorf("cpu %+v", c)
+	}
+	if c.Usage == nil || *c.Usage != 60 {
+		t.Errorf("usage %v", c.Usage)
+	}
+	if c.MHz != 1000 || c.MaxMHz != 3800 {
+		t.Errorf("clock %d of %d", c.MHz, c.MaxMHz)
+	}
+	if c.Temp == nil || *c.Temp != 55 || c.High != 100 || c.Sensor != "coretemp Package id 0" {
+		t.Errorf("temp %v, high %v, sensor %q", c.Temp, c.High, c.Sensor)
+	}
+
+	// An AMD processor: Tctl, and AMD's limit; no cpufreq, so cpuinfo's
+	// clock.
+	root = t.TempDir()
+	write(t, root, map[string]string{
+		"proc/cpuinfo":                       cpuinfo,
+		"sys/class/hwmon/hwmon3/name":        "k10temp\n",
+		"sys/class/hwmon/hwmon3/temp1_label": "Tctl\n",
+		"sys/class/hwmon/hwmon3/temp1_input": "61500\n",
+		"sys/class/hwmon/hwmon3/temp3_label": "Tccd1\n",
+		"sys/class/hwmon/hwmon3/temp3_input": "50000\n",
+	})
+	c = (&Reader{Root: root, run: noRun}).Read(context.Background()).CPU
+	if c.Temp == nil || *c.Temp != 61.5 || c.High != 95 || c.Sensor != "k10temp Tctl" || c.MHz != 2000 || c.Usage != nil {
+		t.Errorf("amd %+v", c)
+	}
+}
+
+func noRun(context.Context, string, ...string) ([]byte, error) { return nil, os.ErrNotExist }
+
+const pciIDs = `# pci.ids
+1002  Advanced Micro Devices, Inc. [AMD/ATI]
+	164e  Raphael
+10de  NVIDIA Corporation
+	2d04  GB206 [GeForce RTX 5060 Ti]
+8086  Intel Corporation
+	46a6  Alder Lake-P GT2 [Iris Xe Graphics]
+		1028 0b19  Latitude
+C 00  Unclassified device
+	00  Non-VGA unclassified device
+`
+
+func TestGPUs(t *testing.T) {
+	root := t.TempDir()
+	amd := "sys/devices/pci0000:00/0000:03:00.0"
+	nv := "sys/devices/pci0000:00/0000:01:00.0"
+	write(t, root, map[string]string{
+		"usr/share/misc/pci.ids":                pciIDs,
+		amd + "/vendor":                         "0x1002\n",
+		amd + "/device":                         "0x164e\n",
+		amd + "/gpu_busy_percent":               "12\n",
+		amd + "/mem_info_vram_used":             "536870912\n",
+		amd + "/mem_info_vram_total":            "2147483648\n",
+		amd + "/hwmon/hwmon5/temp1_label":       "edge\n",
+		amd + "/hwmon/hwmon5/temp1_input":       "45000\n",
+		amd + "/hwmon/hwmon5/power1_average":    "12500000\n",
+		amd + "/drm/renderD128/dev":             "226:128\n",
+		nv + "/vendor":                          "0x10de\n",
+		nv + "/device":                          "0x2d04\n",
+		nv + "/drm/renderD129/dev":              "226:129\n",
+		"sys/bus/pci/drivers/amdgpu/bind":       "",
+		"sys/bus/pci/drivers/nvidia/bind":       "",
+		"sys/class/drm/card9/device/uevent":     "", // the firmware framebuffer: no vendor
+		"sys/class/drm/card0-HDMI-A-1/status":   "connected\n",
+		"sys/class/drm/renderD128/dev":          "226:128\n",
+		"sys/class/drm/version":                 "drm 1.1.0\n",
+		"sys/class/drm/card1/dev":               "226:1\n",
+		"sys/class/drm/card0/dev":               "226:0\n",
+		"sys/class/drm/card0/gt_cur_freq_mhz":   "300\n",
+		"sys/class/drm/card1/gt_cur_freq_mhz":   "300\n",
+		"sys/class/drm/card0/uevent":            "",
+		"sys/class/drm/card1/uevent":            "",
+		"sys/class/drm/card9/uevent":            "",
+		"sys/class/drm/card0-HDMI-A-1/uevent":   "",
+		"sys/class/drm/card1/power/runtime_use": "",
+	})
+	link := func(target, name string) {
+		if err := os.Symlink(filepath.Join(root, target), filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(amd, "sys/class/drm/card0/device")
+	link(nv, "sys/class/drm/card1/device")
+	link("sys/bus/pci/drivers/amdgpu", amd+"/driver")
+	link("sys/bus/pci/drivers/nvidia", nv+"/driver")
+	smi := func(_ context.Context, name string, args ...string) ([]byte, error) {
+		return []byte("00000000:01:00.0, NVIDIA GeForce RTX 5060 Ti, 3, 512, 16311, 41, [N/A], 210, 3090\n"), nil
+	}
+	gpus := (&Reader{Root: root, run: smi}).Read(context.Background()).GPUs
+	if len(gpus) != 2 {
+		t.Fatalf("gpus %+v", gpus)
+	}
+	a, n := gpus[0], gpus[1]
+	if a.Name != "AMD Raphael" || a.Vendor != "AMD" || a.Driver != "amdgpu" || a.Slot != "0000:03:00.0" || a.Render != "/dev/dri/renderD128" {
+		t.Errorf("amd %+v", a)
+	}
+	if a.Usage == nil || *a.Usage != 12 || a.MemUsed != 512<<20 || a.MemTotal != 2<<30 || a.Temp == nil || *a.Temp != 45 || a.Power == nil || *a.Power != 12.5 {
+		t.Errorf("amd numbers %+v", a)
+	}
+	if n.Name != "NVIDIA GeForce RTX 5060 Ti" || n.Driver != "nvidia" || n.Render != "/dev/dri/renderD129" || n.Usage == nil || *n.Usage != 3 ||
+		n.MemTotal != 16311<<20 || n.Power != nil || n.MHz != 210 || n.MaxMHz != 3090 {
+		t.Errorf("nvidia %+v", n)
+	}
+
+	names := parsePCIIDs([]byte(pciIDs))
+	if v, d := names.name("0x8086", "0x46a6"); v != "Intel" || d != "Intel Iris Xe Graphics (Alder Lake-P GT2)" {
+		t.Errorf("intel %q %q", v, d)
+	}
+	if _, ok := names["00:00"]; ok {
+		t.Error("read the classes as devices")
+	}
+}

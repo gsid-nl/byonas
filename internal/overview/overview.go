@@ -14,6 +14,7 @@ import (
 
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -44,6 +45,8 @@ type Overview struct {
 	Filesystems []Filesystem `json:"filesystems"`
 	// Apps counts the compose stacks; nil without Docker.
 	Apps *Apps `json:"apps,omitempty"`
+	// Hardware is the processor and graphics chips; nil when unknown.
+	Hardware *hardware.Info `json:"hardware,omitempty"`
 }
 
 // Apps is how many apps there are and how many run.
@@ -95,6 +98,8 @@ type Input struct {
 	StacksErr      error
 	// Alerts is the mail setup; nil when unknown.
 	Alerts *alerts.Status
+	// Hardware is the processor and graphics chips; nil when unknown.
+	Hardware *hardware.Info
 }
 
 // Build makes the overview.
@@ -122,6 +127,7 @@ func Build(in Input) Overview {
 	if in.Alerts != nil {
 		o.Notes = append(o.Notes, in.Alerts.Notes()...)
 	}
+	o.addHardware(in.Hardware)
 	o.Safe = len(o.Attention) == 0
 	return o
 }
@@ -285,6 +291,18 @@ func (o *Overview) addFilesystems(fss []mounts.Filesystem, err error) {
 			o.Attention = append(o.Attention, fmt.Sprintf("Filesystem %s is %d%% full.", fs.Mount, v.UsedPercent))
 		}
 		o.Filesystems = append(o.Filesystems, v)
+	}
+}
+
+// addHardware notes a processor close to its limit: it slows itself down
+// there, and a machine that runs that hot for long can crash.
+func (o *Overview) addHardware(hw *hardware.Info) {
+	o.Hardware = hw
+	if hw == nil || hw.CPU.Temp == nil || hw.CPU.High == 0 {
+		return
+	}
+	if t := *hw.CPU.Temp; t >= hw.CPU.High-5 {
+		o.Notes = append(o.Notes, fmt.Sprintf("The processor runs at %.0f °C, close to its limit of %.0f °C: check the fans and the airflow.", t, hw.CPU.High))
 	}
 }
 

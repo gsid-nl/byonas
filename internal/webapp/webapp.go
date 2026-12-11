@@ -15,6 +15,7 @@ import (
 
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
@@ -199,6 +200,10 @@ func (a *app) overview(w http.ResponseWriter, r *http.Request) {
 	var al alerts.Status
 	if a.daemon.Call(ctx, "alerts.status", nil, &al) == nil {
 		in.Alerts = &al
+	}
+	var hw hardware.Info
+	if a.daemon.Call(ctx, "hardware.info", nil, &hw) == nil {
+		in.Hardware = &hw
 	}
 	writeJSON(w, http.StatusOK, overview.Build(in))
 }
