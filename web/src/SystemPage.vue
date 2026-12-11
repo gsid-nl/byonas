@@ -22,6 +22,8 @@ import HelpForm from './HelpForm.vue'
 import Icon from './Icon.vue'
 import NetworkCard from './NetworkCard.vue'
 import { useLive } from './live'
+import SubTabs from './SubTabs.vue'
+import { useTab } from './nav'
 
 // The machine itself: apt updates, the services a NAS depends on, and the
 // network. apt runs in a systemd unit of its own, so the page follows it
@@ -52,6 +54,9 @@ async function loadUpdates() {
   }
 }
 // While apt runs, follow it.
+const tab = useTab('system', ['updates', 'services', 'network'] as const)
+const failed = computed(() => services.value?.filter((s) => s.active === 'failed').length ?? 0)
+
 const updatesLive = useLive(loadUpdates, () => (updates.value?.job?.running ? 2_000 : 60_000))
 
 async function load() {
@@ -152,9 +157,19 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
     </div>
   </header>
 
+  <SubTabs
+    page="system"
+    :current="tab"
+    :tabs="[
+      { id: 'updates', label: 'Updates', count: updates?.packages.length, warn: security.length > 0 },
+      { id: 'services', label: 'Services', count: failed, warn: true },
+      { id: 'network', label: 'Network' },
+    ]"
+  />
+
   <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-  <section v-if="updates" class="card">
+  <section v-if="tab === 'updates' && updates" class="card">
     <header class="card__head">
       <h2>Updates</h2>
       <div class="actions">
@@ -245,7 +260,7 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
     </div>
   </section>
 
-  <section v-if="services" class="card">
+  <section v-else-if="tab === 'services' && services" class="card">
     <header class="card__head">
       <h2>Services</h2>
     </header>
@@ -296,5 +311,5 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
     </div>
   </section>
 
-  <NetworkCard v-if="network" :network="network" @unauthorized="emit('unauthorized')" @changed="load" />
+  <NetworkCard v-else-if="tab === 'network' && network" :network="network" @unauthorized="emit('unauthorized')" @changed="load" />
 </template>

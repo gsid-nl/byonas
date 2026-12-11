@@ -9,6 +9,8 @@ import VdevTree from './VdevTree.vue'
 import PoolCreate from './PoolCreate.vue'
 import PoolGrow from './PoolGrow.vue'
 import { useLive } from './live'
+import SubTabs from './SubTabs.vue'
+import { useTab } from './nav'
 
 // Pools in detail: layout, errors and scrubs. A scrub reads every block and
 // checks it against its checksum, repairing from the other copies: the
@@ -79,6 +81,8 @@ function changed() {
   loadDisks()
 }
 
+const tab = useTab('storage', ['pools', 'datasets'] as const)
+
 // Every 5 s: a scrub or resilver moves along.
 useLive(load, 5_000)
 onMounted(loadDisks)
@@ -93,57 +97,72 @@ onMounted(loadDisks)
         folders inside a pool, each with its own settings and snapshots, sharing the pool's space.
       </p>
     </div>
-    <div class="actions">
+    <div v-if="tab === 'pools'" class="actions">
       <button type="button" :disabled="creating" @click="creating = true"><Icon name="plus" />New pool</button>
     </div>
   </header>
 
-  <PoolCreate v-if="creating" :disks="disks" @done="changed" @cancel="creating = false" @unauthorized="emit('unauthorized')" />
+  <SubTabs
+    page="storage"
+    :current="tab"
+    :tabs="[
+      { id: 'pools', label: 'Pools', count: pools?.length },
+      { id: 'datasets', label: 'Datasets and snapshots' },
+    ]"
+  />
 
   <p v-if="error" class="error" role="alert">{{ error }}</p>
-  <p v-if="pools && !pools.length && !creating" class="card empty">There are no ZFS pools on this machine yet: New pool makes one.</p>
 
-  <div v-if="pools?.length" class="grid grid--pools">
-    <article v-for="p in pools" :key="p.name" class="card">
-      <header class="card__head">
-        <h2>{{ p.name }}</h2>
-        <span :class="['badge', p.health === 'ONLINE' ? 'ok' : 'bad']">{{ p.health }}</span>
-        <span class="actions">
-          <span class="muted small">{{ bytes(p.free) }} free</span>
-          <button v-if="growing !== p.name" type="button" class="compact" @click="growing = p.name"><Icon name="plus" />Add disks</button>
-        </span>
-      </header>
-      <PoolGrow v-if="growing === p.name" :pool="p" :disks="disks" @done="changed" @cancel="growing = ''" @unauthorized="emit('unauthorized')" />
-      <div class="card__body">
-        <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
-        <p v-if="p.layout">{{ p.layout }}</p>
+  <template v-if="tab === 'pools'">
+    <PoolCreate v-if="creating" :disks="disks" @done="changed" @cancel="creating = false" @unauthorized="emit('unauthorized')" />
 
-        <p v-if="p.message" class="callout callout--warn">{{ p.message }} <span v-if="p.action">{{ p.action }}</span></p>
-        <p v-if="p.errors" class="error">Permanent data errors: <code>zpool status -v {{ p.name }}</code> lists the damaged files.</p>
+    <p v-if="pools && !pools.length && !creating" class="card empty">There are no ZFS pools on this machine yet: New pool makes one.</p>
 
-        <div class="scrub">
-          <span>{{ scanText(p.scan) }}</span>
-          <button
-            v-if="running(p.scan) && p.scan?.function === 'SCRUB'"
-            type="button"
-            class="compact"
-            :disabled="busy === p.name"
-            @click="toggleScrub(p, true)"
-          >
-            Stop scrub
-          </button>
-          <button v-else-if="!running(p.scan)" type="button" class="compact" :disabled="busy === p.name" @click="toggleScrub(p, false)">
-            <Icon name="check" />Scrub now
-          </button>
+    <div v-if="pools?.length" class="grid grid--pools">
+      <article v-for="p in pools" :key="p.name" class="card">
+        <header class="card__head">
+          <h2>{{ p.name }}</h2>
+          <span :class="['badge', p.health === 'ONLINE' ? 'ok' : 'bad']">{{ p.health }}</span>
+          <span class="actions">
+            <span class="muted small">{{ bytes(p.free) }} free</span>
+            <button v-if="growing !== p.name" type="button" class="compact" @click="growing = p.name"><Icon name="plus" />Add disks</button>
+          </span>
+        </header>
+        <PoolGrow v-if="growing === p.name" :pool="p" :disks="disks" @done="changed" @cancel="growing = ''" @unauthorized="emit('unauthorized')" />
+        <div class="card__body">
+          <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
+          <p v-if="p.layout">{{ p.layout }}</p>
+
+          <p v-if="p.message" class="callout callout--warn">{{ p.message }} <span v-if="p.action">{{ p.action }}</span></p>
+          <p v-if="p.errors" class="error">Permanent data errors: <code>zpool status -v {{ p.name }}</code> lists the damaged files.</p>
+
+          <div class="scrub">
+            <span>{{ scanText(p.scan) }}</span>
+            <button
+              v-if="running(p.scan) && p.scan?.function === 'SCRUB'"
+              type="button"
+              class="compact"
+              :disabled="busy === p.name"
+              @click="toggleScrub(p, true)"
+            >
+              Stop scrub
+            </button>
+            <button v-else-if="!running(p.scan)" type="button" class="compact" :disabled="busy === p.name" @click="toggleScrub(p, false)">
+              <Icon name="check" />Scrub now
+            </button>
+          </div>
+
+          <div>
+            <h3 class="eyebrow">Made of</h3>
+            <VdevTree :vdevs="p.vdevs" :disks="disks" />
+          </div>
         </div>
+      </article>
+    </div>
+  </template>
 
-        <div>
-          <h3 class="eyebrow">Made of</h3>
-          <VdevTree :vdevs="p.vdevs" :disks="disks" />
-        </div>
-      </div>
-    </article>
-  </div>
-
-  <DatasetsPanel v-if="pools?.length" @unauthorized="emit('unauthorized')" />
+  <template v-else>
+    <DatasetsPanel v-if="pools?.length" @unauthorized="emit('unauthorized')" />
+    <p v-else-if="pools" class="card empty">Datasets live in a pool, and there is none yet: Pools, New pool makes one.</p>
+  </template>
 </template>

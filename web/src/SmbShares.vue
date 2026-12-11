@@ -23,6 +23,9 @@ import { useLive } from './live'
 // of the accounts that use them. byonas changes only sections it fully
 // understands; [global] and the rest stay as they are.
 
+// part picks the shares or the Samba passwords: the Shares page shows them
+// in tabs of their own.
+defineProps<{ part: 'shares' | 'passwords' }>()
 const emit = defineEmits<{ unauthorized: [] }>()
 
 const status = ref<SmbStatus | null>(null)
@@ -264,7 +267,7 @@ defineExpose({ load })
 </script>
 
 <template>
-  <section class="card">
+  <section v-if="part === 'shares'" class="card">
     <header class="card__head">
       <div>
         <h2>SMB</h2>
@@ -321,7 +324,7 @@ defineExpose({ load })
     <p v-else-if="status?.installed" class="empty">No SMB shares yet: New share picks a folder and who may open it.</p>
   </section>
 
-  <section v-if="editing" class="card">
+  <section v-if="part === 'shares' && editing" class="card">
     <header class="card__head">
       <h2>{{ editing.isNew ? 'New SMB share' : `SMB share ${editing.name}` }}</h2>
       <div class="actions">
@@ -390,7 +393,7 @@ defineExpose({ load })
           </label>
           <template #help>
             <p>Tick the accounts that may open the share. A group (@family) lets in every account in that Linux group, now and later.</p>
-            <p class="muted">An account without a Samba password cannot log in yet: give it one under Samba passwords below.</p>
+            <p class="muted">An account without a Samba password cannot log in yet: give it one under the Samba passwords tab.</p>
           </template>
         </HelpSection>
         <ChoicePicker v-model="editing.tm" :topic="SMB_TIME_MACHINE" label="Kind" name="smb-tm" :disabled="tmOff" />
@@ -431,7 +434,7 @@ defineExpose({ load })
     </form>
   </section>
 
-  <section v-if="status?.installed" class="card">
+  <section v-if="part === 'passwords' && status?.installed" class="card">
     <header class="card__head">
       <div>
         <h2>Samba passwords</h2>

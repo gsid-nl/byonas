@@ -7,6 +7,8 @@ import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
 import { useLive } from './live'
+import SubTabs from './SubTabs.vue'
+import { useTab } from './nav'
 
 // Alerts: what is wrong now, where the mail about it goes, and who sends
 // it. ZFS (zed), smartd and mdadm mail root; byonas sets up msmtp to send
@@ -120,6 +122,8 @@ const SENDERS: Record<string, string> = {
   mdadm: 'RAID arrays (mdadm)',
 }
 
+const tab = useTab('alerts', ['open', 'mail', 'senders'] as const)
+
 useLive(load, 15_000)
 </script>
 
@@ -134,9 +138,19 @@ useLive(load, 15_000)
     </div>
   </header>
 
+  <SubTabs
+    page="alerts"
+    :current="tab"
+    :tabs="[
+      { id: 'open', label: 'Open alerts', count: (overview?.attention.length ?? 0) + (overview?.notes.length ?? 0), warn: !!overview?.attention.length },
+      { id: 'mail', label: 'Mail' },
+      { id: 'senders', label: 'Who mails', count: status?.senders.length },
+    ]"
+  />
+
   <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-  <section v-if="overview" class="card">
+  <section v-if="tab === 'open' && overview" class="card">
     <header class="card__head">
       <h2>Open alerts</h2>
     </header>
@@ -150,7 +164,7 @@ useLive(load, 15_000)
     </div>
   </section>
 
-  <section v-if="status" class="card">
+  <section v-else-if="tab === 'mail' && status" class="card">
     <header class="card__head">
       <h2>Mail</h2>
     </header>
@@ -245,7 +259,7 @@ useLive(load, 15_000)
     </div>
   </section>
 
-  <section v-if="status?.senders.length" class="card">
+  <section v-else-if="tab === 'senders' && status?.senders.length" class="card">
     <header class="card__head">
       <h2>Who mails</h2>
     </header>
@@ -269,4 +283,5 @@ useLive(load, 15_000)
       </li>
     </ul>
   </section>
+  <p v-else-if="tab === 'senders' && status" class="card empty">Nothing on this machine has mailed yet.</p>
 </template>

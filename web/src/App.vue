@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { confirmNetwork, getSession, logout, Unauthorized } from './api'
 import LoginForm from './LoginForm.vue'
 import OverviewPage from './OverviewPage.vue'
@@ -16,13 +16,13 @@ import Icon from './Icon.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
 import NotesMenu from './NotesMenu.vue'
 import UserMenu from './UserMenu.vue'
+import { go, route } from './nav'
 
 // undefined while the session is being checked, null when logged out.
 const user = ref<string | null | undefined>(undefined)
 const name = ref('') // the full name, when the account has one
 const error = ref('')
 type Page = 'overview' | 'storage' | 'disks' | 'shares' | 'apps' | 'alerts' | 'system' | 'profile' | 'passkeys'
-const page = ref<Page>('overview')
 const tabs: { id: Page; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'storage', label: 'Storage' },
@@ -32,6 +32,9 @@ const tabs: { id: Page; label: string }[] = [
   { id: 'alerts', label: 'Alerts' },
   { id: 'system', label: 'System' },
 ]
+const PAGES: Page[] = [...tabs.map((t) => t.id), 'profile', 'passkeys']
+// The page in the URL hash; the overview when it names none.
+const page = computed<Page>(() => (PAGES.includes(route.value.page as Page) ? (route.value.page as Page) : 'overview'))
 
 async function check() {
   try {
@@ -46,7 +49,6 @@ async function check() {
 
 function loggedIn(who: string) {
   user.value = who
-  page.value = 'overview'
   check() // for the full name
 }
 
@@ -104,15 +106,15 @@ onMounted(() => {
           type="button"
           class="tab"
           :aria-current="page === t.id ? 'page' : undefined"
-          @click="page = t.id"
+          @click="go(t.id)"
         >
           {{ t.label }}
         </button>
       </nav>
       <div class="topbar__end">
         <ThemeSwitch />
-        <NotesMenu @overview="page = 'overview'" @unauthorized="user = null" />
-        <UserMenu :user="user" :name="name" @go="(p) => (page = p)" @logout="doLogout" />
+        <NotesMenu @overview="go('overview')" @unauthorized="user = null" />
+        <UserMenu :user="user" :name="name" @go="go" @logout="doLogout" />
       </div>
     </header>
     <main class="page">
