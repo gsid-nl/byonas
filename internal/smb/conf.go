@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -21,6 +22,15 @@ type Share struct {
 	Users      []string `json:"users"`
 	ReadOnly   bool     `json:"read_only"`
 	Browseable bool     `json:"browseable"`
+	// Group: new files and folders belong to this group and its members
+	// may change them (force group, create mask 0664, directory mask
+	// 0775). Empty: files belong to whoever writes them.
+	Group string `json:"group"`
+	// TimeMachine: Macs may back up here (vfs objects catia fruit
+	// streams_xattr, fruit:time machine); TimeMachineMax caps the space
+	// the backups take, such as 500G.
+	TimeMachine    bool   `json:"time_machine"`
+	TimeMachineMax string `json:"time_machine_max"`
 	// Editable: byonas understands every line of the section, so it can
 	// write it again without losing anything; Why says why not.
 	Editable bool   `json:"editable"`
@@ -148,6 +158,28 @@ func (s section) share() Share {
 				refuse("its valid users use quotes or %")
 			}
 			sh.Users = strings.FieldsFunc(p.value, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
+		case "forcegroup":
+			sh.Group = p.value
+		case "createmask", "directorymask":
+			want := map[string]int64{"createmask": 0o664, "directorymask": 0o775}[k]
+			if v, err := strconv.ParseInt(p.value, 8, 32); err != nil || v != want {
+				refuse(fmt.Sprintf("%s = %s is not what byonas writes (%04o)", p.key, p.value, want))
+			}
+		case "vfsobjects":
+			if strings.Join(strings.Fields(p.value), " ") != fruitObjects {
+				refuse(fmt.Sprintf("vfs objects = %s is not what byonas writes for Time Machine", p.value))
+			}
+		case "fruit:timemachine":
+			b, ok := parseBool(p.value)
+			if !ok || !b {
+				refuse(fmt.Sprintf("%s = %s is not what byonas writes", p.key, p.value))
+			}
+			sh.TimeMachine = true
+		case "fruit:timemachinemaxsize":
+			if !maxSize.MatchString(p.value) {
+				refuse(fmt.Sprintf("%s = %s is not a size byonas writes, such as 500G", p.key, p.value))
+			}
+			sh.TimeMachineMax = p.value
 		case "readonly", "writeable", "browseable":
 			b, ok := parseBool(p.value)
 			if !ok {
@@ -168,8 +200,21 @@ func (s section) share() Share {
 	if sh.Path == "" && !sh.Special {
 		refuse("it has no path")
 	}
+	// Settings byonas only writes together.
+	if (sh.Group != "") != seen["createmask"] || seen["createmask"] != seen["directorymask"] {
+		refuse("it sets force group, create mask and directory mask apart; byonas writes them together")
+	}
+	if sh.TimeMachine != seen["vfsobjects"] || sh.TimeMachineMax != "" && !sh.TimeMachine {
+		refuse("it sets vfs objects or Time Machine settings apart; byonas writes them together")
+	}
 	return sh
 }
+
+// fruitObjects are the modules Time Machine needs, in the order Samba's
+// vfs_fruit manual gives them.
+const fruitObjects = "catia fruit streams_xattr"
+
+var maxSize = regexp.MustCompile(`^[1-9][0-9]{0,5}[MGT]$`)
 
 func yesNo(b bool) string {
 	if b {
@@ -191,6 +236,18 @@ func format(sh Share) []string {
 	}
 	add("read only", yesNo(sh.ReadOnly))
 	add("browseable", yesNo(sh.Browseable))
+	if sh.Group != "" {
+		add("force group", sh.Group)
+		add("create mask", "0664")
+		add("directory mask", "0775")
+	}
+	if sh.TimeMachine {
+		add("vfs objects", fruitObjects)
+		add("fruit:time machine", "yes")
+		if sh.TimeMachineMax != "" {
+			add("fruit:time machine max size", sh.TimeMachineMax)
+		}
+	}
 	return lines
 }
 

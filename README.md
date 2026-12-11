@@ -73,11 +73,15 @@ on the [GSID blog](https://gsid.nl/en/blog).
   shared. The NFS server itself is `nfs-kernel-server`, a suggested package: install it to share.
 - **SMB shares** live in `/etc/samba/smb.conf`, as without byonas. byonas changes only the
   section of the share you change, and only sections it understands completely (path, comment,
-  valid users, read only, browseable, no comments inside); `[global]`, `[homes]`, printers and
-  sections with other settings are shown and left alone. Before a change goes in, `testparm`
+  valid users, read only, browseable, and the group and Time Machine settings below, no comments
+  inside); `[global]`, `[homes]`, printers and sections with other settings are shown and left
+  alone. Before a change goes in, `testparm`
   checks the new file; then smbd reads it again. Samba keeps its own passwords: byonas sets or
   removes them (`smbpasswd`) for regular accounts (uid 1000 and up), and does not create Linux
-  accounts. Samba itself is `samba`, a suggested package.
+  accounts. A share can give new files to a group whose members may all change them (force
+  group with create mask 0664 and directory mask 0775), or take Time Machine backups from Macs
+  (`vfs objects = catia fruit streams_xattr`, `fruit:time machine`, an optional maximum size;
+  needs `samba-vfs-modules`). Samba itself is `samba`; both are suggested packages.
 - **Alerts** go by mail, the way Debian already sends them: zed (ZFS events, and scrub
   results), smartd and mdadm mail root. byonas sets up msmtp (`msmtp-mta` and `bsd-mailx`,
   suggested packages) to deliver that: the mail server and login go into the default account

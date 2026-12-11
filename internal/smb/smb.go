@@ -31,21 +31,34 @@ type User struct {
 	Disabled bool `json:"disabled,omitempty"`
 }
 
+// Group is a group whose files a share can be given: the users group, or
+// one made for people (gid 1000 and up).
+type Group struct {
+	Name    string   `json:"name"`
+	Members []string `json:"members"`
+}
+
 // Status is what smb.list returns.
 type Status struct {
 	// Installed: Samba is (testparm exists); Running: smbd runs.
-	Installed bool    `json:"installed"`
-	Running   bool    `json:"running"`
-	Shares    []Share `json:"shares"`
-	Users     []User  `json:"users"`
+	Installed bool `json:"installed"`
+	Running   bool `json:"running"`
+	// Fruit: the vfs module Time Machine needs is there
+	// (samba-vfs-modules).
+	Fruit  bool    `json:"fruit"`
+	Shares []Share `json:"shares"`
+	Users  []User  `json:"users"`
+	Groups []Group `json:"groups"`
 }
 
 // Manager reads and changes smb.conf and the Samba passwords.
 type Manager struct {
-	File     string // /etc/samba/smb.conf
-	Passwd   string // /etc/passwd
-	Testparm string // /usr/bin/testparm: Samba counts as installed when it exists
-	Log      *slog.Logger
+	File      string // /etc/samba/smb.conf
+	Passwd    string // /etc/passwd
+	Testparm  string // /usr/bin/testparm: Samba counts as installed when it exists
+	GroupFile string // /etc/group
+	Fruit     string // glob of the fruit vfs module
+	Log       *slog.Logger
 
 	mu sync.Mutex
 	// run runs a command with stdin and returns its output (stdout and
@@ -55,7 +68,7 @@ type Manager struct {
 
 // NewManager returns the Manager of this machine's Samba.
 func NewManager(log *slog.Logger) *Manager {
-	return &Manager{File: "/etc/samba/smb.conf", Passwd: "/etc/passwd", Testparm: "/usr/bin/testparm", Log: log, run: run}
+	return &Manager{File: "/etc/samba/smb.conf", Passwd: "/etc/passwd", Testparm: "/usr/bin/testparm", GroupFile: "/etc/group", Fruit: "/usr/lib/*/samba/vfs/fruit.so", Log: log, run: run}
 }
 
 var errNotInstalled = rpc.Unavailable("Samba is not installed: apt install samba")
@@ -116,7 +129,7 @@ func (m *Manager) read() ([]string, []section, []Share, error) {
 func (m *Manager) List(ctx context.Context) (Status, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	st := Status{Shares: []Share{}, Users: []User{}}
+	st := Status{Shares: []Share{}, Users: []User{}, Groups: []Group{}}
 	if _, err := os.Stat(m.Testparm); err != nil {
 		return st, nil
 	}
@@ -142,7 +155,62 @@ func (m *Manager) List(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	if st.Groups, err = m.groups(); err != nil {
+		return Status{}, err
+	}
+	st.Fruit = m.hasFruit()
 	return st, nil
+}
+
+func (m *Manager) hasFruit() bool {
+	found, _ := filepath.Glob(m.Fruit)
+	return len(found) > 0
+}
+
+// groups reads the groups a share's files can be given: users (gid 100)
+// and those from gid 1000 up to 60000, with their members, also those
+// for whom it is the primary group. An account's own private group is
+// left out.
+func (m *Manager) groups() ([]Group, error) {
+	b, err := os.ReadFile(m.GroupFile)
+	if err != nil {
+		return nil, err
+	}
+	primary := map[string][]string{} // gid: accounts
+	if p, err := os.ReadFile(m.Passwd); err == nil {
+		for l := range strings.SplitSeq(string(p), "\n") {
+			if f := strings.Split(l, ":"); len(f) >= 7 {
+				primary[f[3]] = append(primary[f[3]], f[0])
+			}
+		}
+	}
+	list := []Group{}
+	for l := range strings.SplitSeq(string(b), "\n") {
+		f := strings.Split(l, ":")
+		if len(f) < 4 {
+			continue
+		}
+		gid, err := strconv.Atoi(f[2])
+		if err != nil || gid != 100 && (gid < 1000 || gid >= 60000) {
+			continue
+		}
+		g := Group{Name: f[0], Members: slices.Clone(primary[f[2]])}
+		for _, u := range strings.Split(f[3], ",") {
+			if u != "" && !slices.Contains(g.Members, u) {
+				g.Members = append(g.Members, u)
+			}
+		}
+		if g.Members == nil {
+			g.Members = []string{}
+		}
+		// The private group adduser makes for every account is no group of
+		// people.
+		if len(g.Members) == 1 && g.Members[0] == g.Name {
+			continue
+		}
+		list = append(list, g)
+	}
+	return list, nil
 }
 
 // linuxUsers reads the regular accounts of passwd: uid 1000 up to 60000.
@@ -231,6 +299,25 @@ var (
 	userName  = regexp.MustCompile(`^@?[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
 )
 
+func (m *Manager) checkShare(sh Share) error {
+	if err := checkShare(sh); err != nil {
+		return err
+	}
+	if sh.TimeMachine && !m.hasFruit() {
+		return rpc.BadRequest("Time Machine needs Samba's fruit module, which is not installed: apt install samba-vfs-modules")
+	}
+	if sh.Group != "" {
+		groups, err := m.groups()
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(groups, func(g Group) bool { return g.Name == sh.Group }) {
+			return rpc.BadRequest("%s is not a group byonas gives files to: users, or a group made for people (gid 1000 and up, not the own group of an account)", sh.Group)
+		}
+	}
+	return nil
+}
+
 func checkShare(sh Share) error {
 	switch {
 	case !shareName.MatchString(sh.Name) || strings.HasSuffix(sh.Name, " "):
@@ -248,6 +335,14 @@ func checkShare(sh Share) error {
 	}
 	if err := shares.CheckPath(sh.Path); err != nil {
 		return err
+	}
+	switch {
+	case sh.TimeMachine && sh.ReadOnly:
+		return rpc.BadRequest("Time Machine needs to write: a read-only share cannot take backups")
+	case sh.TimeMachineMax != "" && !sh.TimeMachine:
+		return rpc.BadRequest("a maximum size is for Time Machine")
+	case sh.TimeMachineMax != "" && !maxSize.MatchString(sh.TimeMachineMax):
+		return rpc.BadRequest("give the maximum size as a number with M, G or T, such as 500G")
 	}
 	for i, u := range sh.Users {
 		if !userName.MatchString(u) {
@@ -329,13 +424,16 @@ func lastLines(out []byte, n int) string {
 
 // SetArgs are the arguments of smb.set.
 type SetArgs struct {
-	New        bool     `json:"new"`
-	Name       string   `json:"name"`
-	Path       string   `json:"path"`
-	Comment    string   `json:"comment"`
-	Users      []string `json:"users"`
-	ReadOnly   bool     `json:"read_only"`
-	Browseable bool     `json:"browseable"`
+	New            bool     `json:"new"`
+	Name           string   `json:"name"`
+	Path           string   `json:"path"`
+	Comment        string   `json:"comment"`
+	Users          []string `json:"users"`
+	ReadOnly       bool     `json:"read_only"`
+	Browseable     bool     `json:"browseable"`
+	Group          string   `json:"group"`
+	TimeMachine    bool     `json:"time_machine"`
+	TimeMachineMax string   `json:"time_machine_max"`
 }
 
 // NameArgs are the arguments of smb.delete.
@@ -374,17 +472,20 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	sh := Share{Name: strings.TrimSpace(a.Name), Path: a.Path, Comment: strings.TrimSpace(a.Comment), Users: a.Users, ReadOnly: a.ReadOnly, Browseable: a.Browseable}
+	sh := Share{
+		Name: strings.TrimSpace(a.Name), Path: a.Path, Comment: strings.TrimSpace(a.Comment), Users: a.Users, ReadOnly: a.ReadOnly, Browseable: a.Browseable,
+		Group: a.Group, TimeMachine: a.TimeMachine, TimeMachineMax: strings.TrimSpace(a.TimeMachineMax),
+	}
 	if sh.Users == nil {
 		sh.Users = []string{}
 	}
-	if err := checkShare(sh); err != nil {
+	if err := m.checkShare(sh); err != nil {
 		return nil, err
 	}
 	if err := m.change(ctx, sh.Name, a.New, format(sh)); err != nil {
 		return nil, err
 	}
-	m.Log.Info("smb share set", "name", sh.Name, "path", sh.Path, "users", sh.Users, "read_only", sh.ReadOnly)
+	m.Log.Info("smb share set", "name", sh.Name, "path", sh.Path, "users", sh.Users, "read_only", sh.ReadOnly, "group", sh.Group, "time_machine", sh.TimeMachine)
 	return struct{}{}, nil
 }
 

@@ -697,3 +697,56 @@ export const SMB_VISIBLE: Topic = {
     },
   ],
 }
+
+export const SMB_FILES: Topic = {
+  title: 'Files',
+  intro: 'Who owns what people save in the share, and so who may change it later.',
+  choices: [
+    {
+      value: 'owner',
+      name: 'Whoever saves them',
+      summary: 'A new file belongs to the account that saved it; the others can read it, not change it.',
+      pros: ['Nobody changes or deletes someone else\'s work by accident'],
+      cons: ['In a folder you share, the others cannot edit, rename or delete what you saved'],
+      best: 'Shares of one person, media that only one account adds to.',
+    },
+    {
+      value: 'group',
+      name: 'A group',
+      summary: 'New files and folders belong to one group, and everyone in it may change them.',
+      pros: ['A real shared folder: everyone in the group can edit, rename and delete everything'],
+      cons: [
+        'Deleting too: one person\'s mistake reaches everyone\'s files, so keep automatic snapshots on',
+        'Files that were there before keep their owner and rights',
+      ],
+      best: 'Family photos, a documents folder the household shares.',
+    },
+  ],
+  note: 'byonas writes force group with create mask 0664 and directory mask 0775. Files that were already there: give them to the group once, as root: chgrp -R group folder && chmod -R g+rwX folder.',
+}
+
+export const SMB_TIME_MACHINE: Topic = {
+  title: 'Time Machine',
+  intro: '',
+  choices: [
+    {
+      value: 'off',
+      name: 'Files',
+      summary: 'A share for files, the usual kind.',
+      pros: ['Works with every SMB client'],
+      cons: [],
+    },
+    {
+      value: 'on',
+      name: 'Time Machine',
+      summary: 'Macs back up here with Time Machine.',
+      pros: ['Every Mac in the house backs up to the NAS over the network, with snapshots underneath'],
+      cons: [
+        'Time Machine fills whatever space it gets: give it a maximum size',
+        'Keep it for backups: Time Machine writes one large bundle per Mac and expects nothing else there',
+      ],
+      best: 'One share for the Macs of the household, with a cap that leaves room for the rest.',
+    },
+  ],
+  note: 'Macs find the share by themselves when avahi-daemon runs on the NAS (apt install avahi-daemon). Without it, open the share once in the Finder (Go, Connect to Server) and it shows up in Time Machine\'s settings.',
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   deleteSmbShare,
   deleteSmbUser,
@@ -12,7 +12,7 @@ import {
   type SmbStatus,
   type SmbUser,
 } from './api'
-import { NFS_ACCESS, SMB_VISIBLE, SMB_WHO } from './choices'
+import { NFS_ACCESS, SMB_FILES, SMB_TIME_MACHINE, SMB_VISIBLE, SMB_WHO } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
@@ -39,6 +39,10 @@ interface Form {
   extra: string // other accounts and @groups, space separated
   access: string // rw, ro
   listed: string // shown, hidden
+  files: string // owner, group
+  group: string
+  tm: string // off, on
+  tmMax: string
 }
 const editing = ref<Form | null>(null)
 const formError = ref('')
@@ -77,7 +81,21 @@ const accountNames = computed(() => new Set(accounts.value.map((u) => u.name)))
 const withPassword = computed(() => new Set(accounts.value.filter((u) => u.samba && !u.disabled).map((u) => u.name)))
 
 function startNew() {
-  editing.value = { isNew: true, name: '', path: '', comment: '', who: 'all', picked: [], extra: '', access: 'rw', listed: 'shown' }
+  editing.value = {
+    isNew: true,
+    name: '',
+    path: '',
+    comment: '',
+    who: 'all',
+    picked: [],
+    extra: '',
+    access: 'rw',
+    listed: 'shown',
+    files: 'owner',
+    group: '',
+    tm: 'off',
+    tmMax: '',
+  }
   formError.value = ''
   loadFolders()
 }
@@ -93,6 +111,10 @@ function startEdit(s: SmbShare) {
     extra: s.users.filter((u) => !accountNames.value.has(u)).join(' '),
     access: s.read_only ? 'ro' : 'rw',
     listed: s.browseable ? 'shown' : 'hidden',
+    files: s.group ? 'group' : 'owner',
+    group: s.group,
+    tm: s.time_machine ? 'on' : 'off',
+    tmMax: s.time_machine_max,
   }
   formError.value = ''
   loadFolders()
@@ -120,6 +142,10 @@ async function save() {
     formError.value = 'Pick at least one account, or let every Samba account in.'
     return
   }
+  if (f.files === 'group' && !f.group) {
+    formError.value = 'Pick the group the files go to.'
+    return
+  }
   busy.value = 'save'
   try {
     await setSmbShare(f.name.trim(), {
@@ -127,8 +153,11 @@ async function save() {
       path: f.path,
       comment: f.comment,
       users,
-      read_only: f.access === 'ro',
+      read_only: f.tm === 'on' ? false : f.access === 'ro',
       browseable: f.listed === 'shown',
+      group: f.files === 'group' ? f.group : '',
+      time_machine: f.tm === 'on',
+      time_machine_max: f.tm === 'on' ? f.tmMax.trim().toUpperCase() : '',
     })
     editing.value = null
     await load()
@@ -205,6 +234,25 @@ function state(s: SmbShare): { text: string; cls: string; title: string } {
   return { text: 'Shared', cls: 'ok', title: 'In smb.conf, which smbd reads' }
 }
 
+const groups = computed(() => status.value?.groups ?? [])
+const tmOff = computed(() => (status.value?.fruit ? undefined : { on: 'Needs Samba\'s fruit module: apt install samba-vfs-modules' }))
+// Time Machine writes: picking it makes the share read and write.
+watch(
+  () => editing.value?.tm,
+  (tm) => {
+    if (tm === 'on' && editing.value) editing.value.access = 'rw'
+  },
+)
+const roOff = computed(() => (editing.value?.tm === 'on' ? { ro: 'Time Machine needs to write' } : undefined))
+
+function extras(s: SmbShare): string {
+  const parts = [s.read_only ? 'read only' : 'read and write']
+  if (!s.browseable) parts.push('not listed')
+  if (s.group) parts.push(`files to group ${s.group}`)
+  if (s.time_machine) parts.push(`Time Machine${s.time_machine_max ? `, up to ${s.time_machine_max}` : ''}`)
+  return parts.join(', ')
+}
+
 function who(s: SmbShare): string {
   if (s.name.toLowerCase() === 'homes') return 'each account, its own folder'
   return s.users.length ? s.users.join(', ') : 'every Samba account'
@@ -253,9 +301,7 @@ defineExpose({ load })
             </th>
             <td>
               {{ who(s) }}
-              <span class="muted small">
-                <br />{{ s.read_only ? 'read only' : 'read and write' }}<template v-if="!s.browseable">, not listed</template>
-              </span>
+              <span class="sub">{{ extras(s) }}</span>
               <span v-if="noPassword(s.users).length" class="sub warn-text">No Samba password yet: {{ noPassword(s.users).join(', ') }}</span>
             </td>
             <td>
@@ -346,7 +392,34 @@ defineExpose({ load })
             <p class="muted">An account without a Samba password cannot log in yet: give it one under Samba passwords below.</p>
           </template>
         </HelpSection>
-        <ChoicePicker v-model="editing.access" :topic="NFS_ACCESS" label="Access" name="smb-access" />
+        <ChoicePicker v-model="editing.tm" :topic="SMB_TIME_MACHINE" label="Kind" name="smb-tm" :disabled="tmOff" />
+        <HelpSection v-if="editing.tm === 'on'" title="Maximum size">
+          <label class="field">
+            Maximum size <span class="muted">(optional)</span>
+            <input v-model="editing.tmMax" class="mono" pattern="[1-9][0-9]{0,5}[MGTmgt]" placeholder="for example: 1T" spellcheck="false" />
+          </label>
+          <template #help>
+            <p>When the backups reach this size, Time Machine removes the oldest ones. A number with M, G or T: 500G, 2T.</p>
+            <p class="muted">Empty: Time Machine keeps going until the pool is full, and then nothing else on the pool can grow either. A quota on the dataset is another way to cap it.</p>
+          </template>
+        </HelpSection>
+        <ChoicePicker v-model="editing.access" :topic="NFS_ACCESS" label="Access" name="smb-access" :disabled="roOff" />
+        <ChoicePicker v-model="editing.files" :topic="SMB_FILES" label="Files" name="smb-files" />
+        <HelpSection v-if="editing.files === 'group'" title="Group">
+          <label class="field">
+            Group
+            <select v-model="editing.group" required>
+              <option value="" disabled>Pick a group</option>
+              <option v-for="g in groups" :key="g.name" :value="g.name">
+                {{ g.name }}{{ g.members.length ? ` (${g.members.join(', ')})` : '' }}
+              </option>
+            </select>
+          </label>
+          <template #help>
+            <p>New files and folders go to this group, and its members may change them. Name the same group under Who (as @group) to let exactly these people in.</p>
+            <p class="muted">The list holds users and the groups made for people (gid 1000 and up). Make one on the NAS, as root: <code>addgroup family</code>, then <code>adduser anna family</code> per member.</p>
+          </template>
+        </HelpSection>
         <ChoicePicker v-model="editing.listed" :topic="SMB_VISIBLE" label="Listed" name="smb-listed" />
 
         <pre v-if="formError" class="error console">{{ formError }}</pre>

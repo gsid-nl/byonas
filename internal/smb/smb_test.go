@@ -61,6 +61,23 @@ func TestShareReading(t *testing.T) {
 
 [plain]
    directory = /tank/plain
+
+[masks]
+   path = /tank/m
+   force group = family
+   create mask = 0644
+   directory mask = 0775
+
+[fruit]
+   path = /tank/f
+   vfs objects = fruit streams_xattr
+   fruit:time machine = yes
+
+[shared]
+   path = /tank/s
+   Force Group = users
+   create mask = 664
+   directory mask = 0775
 `
 	secs := parse(strings.Split(conf, "\n"))
 	got := map[string]Share{}
@@ -82,10 +99,15 @@ func TestShareReading(t *testing.T) {
 		"hand":     "comments",
 		"other":    "force group",
 		"twice":    "twice",
+		"masks":    "create mask = 0644",
+		"fruit":    "vfs objects",
 	} {
 		if s := got[name]; s.Editable || !strings.Contains(s.Why, why) {
 			t.Errorf("%s: editable %v, why %q; want read-only because of %q", name, s.Editable, s.Why, why)
 		}
+	}
+	if sh := got["shared"]; !sh.Editable || sh.Group != "users" {
+		t.Errorf("shared = %+v: force group with byonas's masks, written by hand", sh)
 	}
 	if got["other"].ReadOnly {
 		t.Error("other: Writeable = yes is not read only")
@@ -96,6 +118,9 @@ func TestFormatReadsBack(t *testing.T) {
 	for _, sh := range []Share{
 		{Name: "Media files", Path: "/tank/media", Comment: "Films", Users: []string{"a", "@b"}, ReadOnly: true, Browseable: false},
 		{Name: "x", Path: "/tank/x", Users: []string{}, ReadOnly: false, Browseable: true},
+		{Name: "Shared", Path: "/tank/shared", Users: []string{"@family"}, Browseable: true, Group: "family"},
+		{Name: "Backup", Path: "/tank/tm", Users: []string{"guido"}, Browseable: true, TimeMachine: true, TimeMachineMax: "500G"},
+		{Name: "Backup2", Path: "/tank/tm2", Users: []string{}, TimeMachine: true},
 	} {
 		secs := parse(format(sh))
 		got := secs[0].share()
@@ -174,9 +199,10 @@ func newTest(t *testing.T) (*Manager, *fakeRun, string) {
 		t.Fatal(err)
 	}
 	passwd := filepath.Join(dir, "passwd")
+	os.WriteFile(filepath.Join(dir, "group"), []byte("root:x:0:\nusers:x:100:\nguido:x:1000:\nfamily:x:1005:anna\n"), 0o644)
 	os.WriteFile(passwd, []byte("root:x:0:0:root:/root:/bin/bash\nguido:x:1000:1000:Guido Smit,,,:/home/guido:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\nanna:x:1001:1001::/home/anna:/bin/bash\n"), 0o644)
 	f := &fakeRun{}
-	m := &Manager{File: conf, Passwd: passwd, Testparm: conf, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), run: f.run}
+	m := &Manager{File: conf, Passwd: passwd, Testparm: conf, GroupFile: filepath.Join(dir, "group"), Fruit: filepath.Join(dir, "fruit*.so"), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), run: f.run}
 	return m, f, conf
 }
 
@@ -265,5 +291,41 @@ func TestUsers(t *testing.T) {
 	}
 	if err := call(t, m.HandleUnuser, UserArgs{User: "backup"}); err != nil || !slices.Contains(f.calls, "smbpasswd -x backup") {
 		t.Errorf("unuser backup: %v %v", err, f.calls)
+	}
+}
+
+func TestGroupAndTimeMachine(t *testing.T) {
+	m, _, conf := newTest(t)
+	groups, err := m.groups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Group{{Name: "users", Members: []string{}}, {Name: "family", Members: []string{"anna"}}}
+	if !reflect.DeepEqual(groups, want) {
+		t.Errorf("groups = %+v, want %+v", groups, want)
+	}
+	folder := t.TempDir()
+	for name, a := range map[string]SetArgs{
+		"group root":           {New: true, Name: "a", Path: folder, Group: "root"},
+		"private group":        {New: true, Name: "a", Path: folder, Group: "guido"},
+		"no such group":        {New: true, Name: "a", Path: folder, Group: "nope"},
+		"no fruit module":      {New: true, Name: "a", Path: folder, TimeMachine: true},
+		"read-only backups":    {New: true, Name: "a", Path: folder, TimeMachine: true, ReadOnly: true},
+		"size, no TimeMachine": {New: true, Name: "a", Path: folder, TimeMachineMax: "500G"},
+	} {
+		if err := call(t, m.HandleSet, a); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	os.WriteFile(filepath.Join(filepath.Dir(conf), "fruit.so"), nil, 0o644)
+	if err := call(t, m.HandleSet, SetArgs{New: true, Name: "Macs", Path: folder, TimeMachine: true, TimeMachineMax: "1T", Group: "family"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(conf)
+	if !strings.HasSuffix(string(b), "force group = family\n   create mask = 0664\n   directory mask = 0775\n   vfs objects = catia fruit streams_xattr\n   fruit:time machine = yes\n   fruit:time machine max size = 1T\n") {
+		t.Errorf("file:\n%s", b)
+	}
+	if err := call(t, m.HandleSet, SetArgs{New: true, Name: "b", Path: folder, TimeMachine: true, TimeMachineMax: "lots"}); err == nil {
+		t.Error("a size of lots was accepted")
 	}
 }

@@ -348,11 +348,19 @@ export interface SmbShare {
   users: string[] // accounts and @groups; empty: every account with a Samba password
   read_only: boolean
   browseable: boolean
+  group: string // new files belong to this group, which may change them
+  time_machine: boolean
+  time_machine_max: string // such as 500G; empty: no cap
   editable: boolean
   why?: string
   line: number
   missing?: boolean
   special?: boolean
+}
+
+export interface SmbGroup {
+  name: string
+  members: string[]
 }
 
 export interface SmbUser {
@@ -365,8 +373,10 @@ export interface SmbUser {
 export interface SmbStatus {
   installed: boolean
   running: boolean
+  fruit: boolean // the vfs module Time Machine needs (samba-vfs-modules)
   shares: SmbShare[]
   users: SmbUser[]
+  groups: SmbGroup[]
 }
 
 export interface SmbShareInput {
@@ -376,6 +386,9 @@ export interface SmbShareInput {
   users: string[]
   read_only: boolean
   browseable: boolean
+  group: string
+  time_machine: boolean
+  time_machine_max: string
 }
 
 export const getSmb = () => request<SmbStatus>('GET', '/api/smb')
