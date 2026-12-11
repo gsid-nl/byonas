@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/descope/virtualwebauthn v1.0.5
 	github.com/go-webauthn/webauthn v0.18.2
+	go.yaml.in/yaml/v3 v3.0.6
 )
 
 require (

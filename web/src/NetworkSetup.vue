@@ -241,6 +241,16 @@ async function undo() {
             byonas rewrites this port's stanzas in <span class="mono">{{ editing.file }}</span>, the rest of the file stays as it is. Two seconds
             after you save, ifdown takes the port down by the old stanzas and ifup brings it up by the new ones.
           </p>
+          <template v-else-if="editing.writer === 'netplan'">
+            <p>
+              byonas changes this port's entry in <span class="mono">{{ editing.file }}</span>: other entries, comments and their order stay,
+              the indentation may change. netplan generate checks the result first; two seconds after you save networkd loads it.
+            </p>
+            <p v-if="editing.file.includes('cloud-init')" class="muted">
+              cloud-init wrote this file. It writes it again only on a new instance, but to be sure it never does, put
+              <span class="mono">network: {config: disabled}</span> in /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg.
+            </p>
+          </template>
           <p v-else>byonas writes the port's file of systemd-networkd, and has networkd load it two seconds after you save.</p>
           <p class="muted">For two minutes the change waits: keep it from this page, or from the new address. Otherwise the old file comes back.</p>
         </template>

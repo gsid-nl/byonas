@@ -578,7 +578,7 @@ export interface NetConfig {
   editable: boolean
   why?: string
   new_file?: string
-  writer?: string // what byonas writes the change for: networkd or ifupdown
+  writer?: string // what byonas writes the change for: networkd, netplan or ifupdown
   ipv4: NetFamily
   ipv6: NetFamily
   dns: string[]

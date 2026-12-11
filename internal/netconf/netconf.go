@@ -1,5 +1,6 @@
 // Package netconf changes how interfaces get their addresses, in the files
-// of the network stack the machine already uses: systemd-networkd or ifupdown.
+// of the network stack the machine already uses: systemd-networkd, netplan
+// or ifupdown.
 // Every change goes in with a rollback armed: unless it is confirmed within
 // two minutes, from the browser that can still (or newly) reach the NAS,
 // the old files come back.
@@ -50,6 +51,7 @@ type Config struct {
 	// Writer is the stack byonas writes the change for: networkd or
 	// ifupdown.
 	Writer string   `json:"writer,omitempty"`
+	id     string   // of its netplan entry
 	IPv4   Family   `json:"ipv4"`
 	IPv6   Family   `json:"ipv6"`
 	DNS    []string `json:"dns"`
@@ -68,7 +70,10 @@ type Manager struct {
 	StateDir   string // /var/lib/byonas/network
 	Interfaces string // /etc/network/interfaces, of ifupdown
 	Ifup       string // /usr/sbin/ifup: there when ifupdown is installed
-	Log        *slog.Logger
+	// NetplanDirs: /lib, /etc and /run/netplan, each shadowing the one
+	// before; byonas changes files in the second.
+	NetplanDirs []string
+	Log         *slog.Logger
 	// Delay is how long after a change the network is reloaded, so that
 	// the answer reaches the browser first; Window how long a change
 	// waits for confirmation.
@@ -81,7 +86,8 @@ type Manager struct {
 
 // NewManager returns the Manager of this machine.
 func NewManager(log *slog.Logger) *Manager {
-	return &Manager{NetworkDir: "/etc/systemd/network", StateDir: "/var/lib/byonas/network", Interfaces: "/etc/network/interfaces", Ifup: "/usr/sbin/ifup", Log: log,
+	return &Manager{NetworkDir: "/etc/systemd/network", StateDir: "/var/lib/byonas/network", Interfaces: "/etc/network/interfaces", Ifup: "/usr/sbin/ifup",
+		NetplanDirs: []string{"/lib/netplan", "/etc/netplan", "/run/netplan"}, Log: log,
 		Delay: 2 * time.Second, Window: 2 * time.Minute, run: run, now: time.Now}
 }
 
@@ -196,8 +202,12 @@ func (m *Manager) config(l link) Config {
 	case l.noNetworkd:
 		c.Why = "nothing sets this interface up, and neither systemd-networkd nor ifupdown is there to do it"
 		return c
+	case strings.HasPrefix(file, "/run/systemd/network/10-netplan-") && strings.HasSuffix(file, ".network"):
+		// netplan generate names the file after the entry.
+		id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), "10-netplan-"), ".network")
+		return m.netplanConfig(l.Name, c.MAC, id)
 	case strings.HasPrefix(file, "/run/systemd/network/") && strings.Contains(filepath.Base(file), "netplan"):
-		c.Stack, c.File, c.Why = "netplan", file, "netplan writes this interface's networkd file; byonas does not change netplan yet"
+		c.Stack, c.File, c.Why = "netplan", file, "netplan writes this interface's networkd file under a name byonas does not know"
 		return c
 	case file == "" || l.Setup == "unmanaged":
 		own := filepath.Join(m.NetworkDir, "10-byonas-"+l.Name+".network")
@@ -399,9 +409,12 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 		return nil, rpc.BadRequest("byonas leaves %s alone: %s", c.Interface, cur.Why)
 	}
 	var p plan
-	if cur.Writer == "ifupdown" {
+	switch cur.Writer {
+	case "ifupdown":
 		p, err = m.ifupdownPlan(cur, c)
-	} else {
+	case "netplan":
+		p, err = m.netplanPlan(ctx, cur, c, cur.id)
+	default:
 		p, err = m.networkdPlan(cur, c)
 	}
 	if err != nil {

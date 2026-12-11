@@ -110,6 +110,7 @@ func writeKeepMode(file string, data []byte, mode os.FileMode) error {
 type plan struct {
 	iface, file string
 	data        []byte
+	mode        os.FileMode // of a new file; 0644 when 0
 	apply       string
 	restore     []string
 }
@@ -171,7 +172,11 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 	m.run(ctx, "systemctl", "stop", applyUnit+".timer", rollbackUnit+".timer")
 	m.run(ctx, "systemctl", "reset-failed", applyUnit+".service", rollbackUnit+".service")
 
-	if err := writeKeepMode(file, p.data, 0o644); err != nil {
+	mode := p.mode
+	if mode == 0 {
+		mode = 0o644
+	}
+	if err := writeKeepMode(file, p.data, mode); err != nil {
 		os.RemoveAll(dir)
 		return SetResult{}, err
 	}

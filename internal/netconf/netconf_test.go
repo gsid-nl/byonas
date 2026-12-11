@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const mac = "74:56:3c:52:e5:15"
@@ -389,5 +391,157 @@ func TestIfupdownChange(t *testing.T) {
 	os.WriteFile(m2.Ifup, nil, 0o755)
 	if c := m2.config(link{Name: "eno9", noNetworkd: true}); !c.Editable || c.Writer != "ifupdown" || c.NewFile != ifaces {
 		t.Errorf("new port: %+v", c)
+	}
+}
+
+const cloudInit = `# This file is generated from information provided by the datasource.  Changes
+# to it will not persist across an instance reboot.
+network:
+  version: 2
+  ethernets:
+    enp0s2:
+      match:
+        macaddress: "52:54:00:12:34:56"
+      dhcp4: true
+      dhcp6: true
+      set-name: "enp0s2"
+`
+
+const subiquity = `# This is the network config written by 'subiquity'
+network:
+  ethernets:
+    enp1s0:
+      addresses:
+      - 192.168.1.10/24
+      nameservers:
+        addresses:
+        - 192.168.1.1
+        search: [home.example]
+      routes:
+      - to: default
+        via: 192.168.1.1
+  version: 2
+`
+
+func entry(t *testing.T, text, id string) (*yaml.Node, *yaml.Node) {
+	t.Helper()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return &doc, ethernet(&doc, id)
+}
+
+func TestNetplanReading(t *testing.T) {
+	_, n := entry(t, cloudInit, "enp0s2")
+	if c, why := fromNetplan(n, "enp0s2"); why != "" || c.IPv4.Mode != "dhcp" || c.IPv6.Mode != "auto" {
+		t.Errorf("cloud-init: %+v, why %q", c, why)
+	}
+	_, n = entry(t, subiquity, "enp1s0")
+	want := Config{Interface: "enp1s0", IPv4: Family{Mode: "static", Addresses: []string{"192.168.1.10/24"}, Gateway: "192.168.1.1"},
+		IPv6: Family{Mode: "auto", Addresses: []string{}}, DNS: []string{"192.168.1.1"}}
+	if c, why := fromNetplan(n, "enp1s0"); why != "" || !reflect.DeepEqual(c, want) {
+		t.Errorf("subiquity: %+v, why %q", c, why)
+	}
+	for name, body := range map[string]string{
+		"metric":       "addresses: [10.0.0.2/24]\nroutes:\n- to: default\n  via: 10.0.0.1\n  metric: 50",
+		"other route":  "addresses: [10.0.0.2/24]\nroutes:\n- to: 10.1.0.0/16\n  via: 10.0.0.1",
+		"two gateways": "addresses: [10.0.0.2/24]\ngateway4: 10.0.0.1\nroutes:\n- to: default\n  via: 10.0.0.3",
+		"lifetime":     "addresses:\n- 10.0.0.2/24:\n    lifetime: 0",
+		"dhcp+addr":    "dhcp4: true\naddresses: [10.0.0.2/24]",
+		"v6 and ra":    "dhcp4: true\naddresses: [2001:db8::2/64]",
+		"bond key":     "dhcp4: true\nvirtual-function-count: 2",
+		"renderer":     "dhcp4: true\nrenderer: NetworkManager",
+	} {
+		lines := strings.ReplaceAll(body, "\n", "\n      ")
+		_, n := entry(t, "network:\n  ethernets:\n    eno1:\n      "+lines+"\n", "eno1")
+		_, why := fromNetplan(n, "eno1")
+		if name == "renderer" {
+			// The entry reads; netplanFile refuses it.
+			continue
+		}
+		if why == "" {
+			t.Errorf("%s: editable", name)
+		}
+	}
+}
+
+func TestNetplanWritesBack(t *testing.T) {
+	for _, c := range []Config{
+		{Interface: "x", IPv4: Family{Mode: "dhcp", Addresses: []string{}}, IPv6: Family{Mode: "auto", Addresses: []string{}}, DNS: []string{}, MTU: 9000},
+		{Interface: "x", IPv4: Family{Mode: "static", Addresses: []string{"192.168.1.20/24"}, Gateway: "192.168.1.1"},
+			IPv6: Family{Mode: "static", Addresses: []string{"2001:db8::20/64"}, Gateway: "fe80::1"}, DNS: []string{"9.9.9.9", "2001:db8::53"}},
+		{Interface: "x", IPv4: Family{Mode: "static", Addresses: []string{"10.0.0.2/24"}}, IPv6: Family{Mode: "off", Addresses: []string{}}, DNS: []string{}},
+	} {
+		for _, start := range []struct{ text, id string }{{cloudInit, "enp0s2"}, {subiquity, "enp1s0"}} {
+			doc, n := entry(t, start.text, start.id)
+			toNetplan(n, c)
+			b, err := encodeYAML(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, n2 := entry(t, string(b), start.id)
+			got, why := fromNetplan(n2, "x")
+			if why != "" || !reflect.DeepEqual(got, c) {
+				t.Errorf("read back:\n%s\ngot %+v (%s)\nwant %+v", b, got, why, c)
+			}
+			if !strings.HasPrefix(string(b), strings.SplitN(start.text, "\n", 2)[0]+"\n") {
+				t.Errorf("header comment lost:\n%s", b)
+			}
+			if start.id == "enp0s2" && !strings.Contains(string(b), "macaddress: \"52:54:00:12:34:56\"") {
+				t.Errorf("match lost:\n%s", b)
+			}
+			if start.id == "enp1s0" && !strings.Contains(string(b), "search: [home.example]") {
+				t.Errorf("search lost:\n%s", b)
+			}
+		}
+	}
+}
+
+func TestNetplanChange(t *testing.T) {
+	dir := t.TempDir()
+	dirs := []string{filepath.Join(dir, "lib"), filepath.Join(dir, "etc"), filepath.Join(dir, "run")}
+	for _, d := range dirs {
+		os.MkdirAll(d, 0o755)
+	}
+	file := filepath.Join(dirs[1], "50-cloud-init.yaml")
+	os.WriteFile(file, []byte(cloudInit), 0o600)
+	f := &fake{links: `{"Interfaces":[{"Name":"enp0s2","Type":"ether","AdministrativeState":"configured","NetworkFile":"/run/systemd/network/10-netplan-enp0s2.network","HardwareAddress":[82,84,0,18,52,86]}]}`}
+	m := &Manager{NetworkDir: filepath.Join(dir, "network"), StateDir: filepath.Join(dir, "state"), Interfaces: filepath.Join(dir, "interfaces"), NetplanDirs: dirs,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Delay: 2 * time.Second, Window: 2 * time.Minute, run: f.run,
+		now: func() time.Time { return time.Unix(1000, 0) }}
+	st, err := m.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := st.Configs[0]; c.Stack != "netplan" || c.Writer != "netplan" || !c.Editable || c.File != file {
+		t.Fatalf("config %+v", c)
+	}
+	raw, _ := json.Marshal(SetArgs{Interface: "enp0s2", IPv4: Family{Mode: "static", Addresses: []string{"10.0.2.20/24"}, Gateway: "10.0.2.2"}, IPv6: Family{Mode: "auto"}})
+	if _, err := m.HandleSet(context.Background(), raw); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(file)
+	if !strings.Contains(string(b), "addresses: [10.0.2.20/24]") || strings.Contains(string(b), "dhcp4") || !strings.Contains(string(b), "dhcp6: true") {
+		t.Errorf("file:\n%s", b)
+	}
+	joined := strings.Join(f.calls, "\n")
+	for _, want := range []string{"netplan generate --root-dir ", "\nnetplan generate && networkctl reload && networkctl reconfigure enp0s2\n"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("no %q in\n%s", want, joined)
+		}
+	}
+	m.undo(context.Background())
+
+	// A second file for the same entry, or the file shadowed from /run:
+	// byonas leaves it.
+	os.WriteFile(filepath.Join(dirs[1], "90-more.yaml"), []byte("network:\n  ethernets:\n    enp0s2:\n      mtu: 9000\n"), 0o600)
+	if c := m.netplanConfig("enp0s2", "", "enp0s2"); c.Editable {
+		t.Errorf("two files: %+v", c)
+	}
+	os.Remove(filepath.Join(dirs[1], "90-more.yaml"))
+	os.WriteFile(filepath.Join(dirs[2], "50-cloud-init.yaml"), []byte(cloudInit), 0o600)
+	if c := m.netplanConfig("enp0s2", "", "enp0s2"); c.Editable {
+		t.Errorf("shadowed by /run: %+v", c)
 	}
 }
