@@ -20,6 +20,7 @@ import {
 } from './api'
 import { NFS_ACCESS, SMB_FILES, SMB_TIME_MACHINE, SMB_VISIBLE, SMB_WHO } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
+import EditDialog from './EditDialog.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
@@ -427,14 +428,13 @@ defineExpose({ load })
     <p v-else-if="status?.installed" class="empty">No SMB shares yet: New share picks a folder and who may open it.</p>
   </section>
 
-  <section v-if="part === 'shares' && editing" class="card">
-    <header class="card__head">
-      <h2>{{ editing.isNew ? 'New SMB share' : `SMB share ${editing.name}` }}</h2>
-      <div class="actions">
-        <button type="button" class="ghost compact" @click="editing = null">Cancel</button>
-      </div>
-    </header>
-    <form class="card__body" @submit.prevent="save">
+  <EditDialog
+    v-if="part === 'shares' && editing"
+    :title="editing.isNew ? 'New SMB share' : `SMB share ${editing.name}`"
+    subtitle="/etc/samba/smb.conf"
+    @close="editing = null"
+  >
+    <form class="modal__body" @submit.prevent="save">
       <HelpForm>
         <template #intro>
           <p>A share lets other machines open a folder of the NAS over the network, with SMB: the way Windows shares files, and what macOS, phones and TVs speak too.</p>
@@ -532,10 +532,11 @@ defineExpose({ load })
         <pre v-if="formError" class="error console">{{ formError }}</pre>
         <div class="form-row">
           <button type="submit" class="primary" :disabled="busy === 'save'">{{ busy === 'save' ? 'Saving…' : editing.isNew ? 'Share' : 'Save' }}</button>
+          <button type="button" class="ghost" @click="editing = null">Cancel</button>
         </div>
       </HelpForm>
     </form>
-  </section>
+  </EditDialog>
 
   <section v-if="part === 'passwords' && status?.installed" class="card">
     <header class="card__head">

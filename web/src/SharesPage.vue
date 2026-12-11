@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { deleteShare, getDatasets, getShares, setShare, Unauthorized, type NfsClient, type NfsExport, type SharesStatus } from './api'
 import { NFS_ACCESS, NFS_SQUASH, NFS_WHO, NFS_WRITES, whoKind } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
+import EditDialog from './EditDialog.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
@@ -190,14 +191,8 @@ useLive(load, 15_000)
       <code>systemctl enable --now nfs-server</code>
     </p>
 
-    <section v-if="editing" class="card">
-      <header class="card__head">
-        <h2>{{ editing.isNew ? 'New NFS share' : `NFS share ${editing.path}` }}</h2>
-        <div class="actions">
-          <button type="button" class="ghost compact" @click="editing = null">Cancel</button>
-        </div>
-      </header>
-      <form class="card__body" @submit.prevent="save">
+    <EditDialog v-if="editing" :title="editing.isNew ? 'New NFS share' : `NFS share ${editing.path}`" subtitle="/etc/exports" @close="editing = null">
+      <form class="modal__body" @submit.prevent="save">
         <HelpForm>
           <template #intro>
             <p>A share lets other machines mount a folder of the NAS over the network, with NFS. Each client is a machine or network with its own rights.</p>
@@ -257,10 +252,11 @@ useLive(load, 15_000)
           <pre v-if="formError" class="error console">{{ formError }}</pre>
           <div class="form-row">
             <button type="submit" class="primary" :disabled="busy === 'save'">{{ busy === 'save' ? 'Saving…' : editing.isNew ? 'Share' : 'Save' }}</button>
+            <button type="button" class="ghost" @click="editing = null">Cancel</button>
           </div>
         </HelpForm>
       </form>
-    </section>
+    </EditDialog>
 
     <section v-if="status" class="card">
       <header class="card__head">
