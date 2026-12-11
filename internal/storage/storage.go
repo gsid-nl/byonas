@@ -25,7 +25,7 @@ var poolName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.:-]{0,254}$`)
 type ZFS interface {
 	ListPools(ctx context.Context) ([]zfs.Pool, error)
 	ListDatasets(ctx context.Context) ([]zfs.Dataset, error)
-	ListSnapshots(ctx context.Context) ([]zfs.Snapshot, error)
+	ListSnapshots(ctx context.Context, datasets ...string) ([]zfs.Snapshot, error)
 	Scrub(ctx context.Context, pool string, stop bool) error
 	CreateDataset(ctx context.Context, name string, props map[string]string) error
 	SetProps(ctx context.Context, name string, props map[string]string) error
@@ -40,8 +40,8 @@ type system struct{}
 
 func (system) ListPools(ctx context.Context) ([]zfs.Pool, error)       { return zfs.ListPools(ctx) }
 func (system) ListDatasets(ctx context.Context) ([]zfs.Dataset, error) { return zfs.ListDatasets(ctx) }
-func (system) ListSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
-	return zfs.ListSnapshots(ctx)
+func (system) ListSnapshots(ctx context.Context, datasets ...string) ([]zfs.Snapshot, error) {
+	return zfs.ListSnapshots(ctx, datasets...)
 }
 func (system) Scrub(ctx context.Context, pool string, stop bool) error {
 	return zfs.Scrub(ctx, pool, stop)
@@ -127,12 +127,24 @@ func (a *Actions) HandleListDatasets(ctx context.Context, raw json.RawMessage) (
 	return a.ZFS.ListDatasets(ctx)
 }
 
+// SnapshotsArgs are the arguments of snapshots.list: no datasets for all
+// snapshots, else those of the datasets named.
+type SnapshotsArgs struct {
+	Datasets []string `json:"datasets,omitempty"`
+}
+
 // HandleListSnapshots is snapshots.list.
 func (a *Actions) HandleListSnapshots(ctx context.Context, raw json.RawMessage) (any, error) {
-	if _, err := decode[struct{}](raw); err != nil {
+	args, err := decode[SnapshotsArgs](raw)
+	if err != nil {
 		return nil, err
 	}
-	return a.ZFS.ListSnapshots(ctx)
+	for _, d := range args.Datasets {
+		if d == "" || strings.HasPrefix(d, "-") || strings.ContainsAny(d, "@#\n") {
+			return nil, rpc.BadRequest("%q is not a dataset", d)
+		}
+	}
+	return a.ZFS.ListSnapshots(ctx, args.Datasets...)
 }
 
 // ScrubArgs are the arguments of pools.scrub.

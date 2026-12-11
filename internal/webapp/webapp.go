@@ -207,8 +207,10 @@ func (a *app) overview(w http.ResponseWriter, r *http.Request) {
 	in.StacksErr = a.daemon.Call(ctx, "stacks.list", nil, &in.Stacks)
 	if in.PoolsErr == nil && len(in.Pools) > 0 {
 		in.SnapshotsErr = a.daemon.Call(ctx, "datasets.list", nil, &in.Datasets)
-		if in.SnapshotsErr == nil {
-			in.SnapshotsErr = a.daemon.Call(ctx, "snapshots.list", nil, &in.Snapshots)
+		// Only the snapshots of datasets with a schedule matter here; all
+		// of them can be thousands, and take most of a minute to list.
+		if names := schedule.Scheduled(in.Datasets); in.SnapshotsErr == nil && len(names) > 0 {
+			in.SnapshotsErr = a.daemon.Call(ctx, "snapshots.list", storage.SnapshotsArgs{Datasets: names}, &in.Snapshots)
 		}
 		var st schedule.Status
 		if a.daemon.Call(ctx, "snapshots.status", nil, &st) == nil {

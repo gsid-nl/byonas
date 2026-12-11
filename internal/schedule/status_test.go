@@ -58,3 +58,10 @@ func TestCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestScheduled(t *testing.T) {
+	got := Scheduled([]zfs.Dataset{ds("tank", "-"), ds("tank/a", "hourly=24"), ds("tank/b", "off"), ds("tank/c", "weird")})
+	if len(got) != 1 || got[0] != "tank/a" {
+		t.Errorf("%v", got)
+	}
+}

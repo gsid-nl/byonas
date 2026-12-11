@@ -497,6 +497,15 @@ thead th,
   align-items: start;
 }
 
+.grid--hw {
+  margin-top: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+
+.grid--hw + .grid {
+  margin-top: 1.5rem;
+}
+
 .grid--pools {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
 }

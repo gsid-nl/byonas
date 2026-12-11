@@ -145,10 +145,15 @@ func parseDatasets(out []byte) ([]Dataset, error) {
 	return list, nil
 }
 
-// ListSnapshots returns every snapshot, per dataset, oldest first.
-func ListSnapshots(ctx context.Context) ([]Snapshot, error) {
-	out, err := run(ctx, "zfs", "list", "-j", "--json-int", "-t", "snapshot",
-		"-o", "name,used,referenced,creation")
+// ListSnapshots returns every snapshot, per dataset, oldest first; given
+// datasets, only theirs. On a pool with many snapshots and a cold cache the
+// whole list can take most of a minute.
+func ListSnapshots(ctx context.Context, datasets ...string) ([]Snapshot, error) {
+	args := []string{"list", "-j", "--json-int", "-t", "snapshot", "-o", "name,used,referenced,creation"}
+	if len(datasets) > 0 {
+		args = append(append(args, "-d", "1"), datasets...)
+	}
+	out, err := run(ctx, "zfs", args...)
 	if err != nil {
 		return nil, err
 	}

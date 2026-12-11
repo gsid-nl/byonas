@@ -75,6 +75,18 @@ var periods = map[string]time.Duration{
 	"monthly": 31 * 24 * time.Hour,
 }
 
+// Scheduled returns the datasets with a schedule byonas can read: the only
+// ones whose snapshots Check looks at.
+func Scheduled(datasets []zfs.Dataset) []string {
+	var names []string
+	for _, d := range datasets {
+		if sch, err := Parse(d.Schedule.Value); err == nil && len(sch) > 0 {
+			names = append(names, d.Name)
+		}
+	}
+	return names
+}
+
 // Check says what is wrong with automatic snapshots (attention) and what is
 // good to know (notes). status is nil when systemd could not be asked.
 func Check(now time.Time, datasets []zfs.Dataset, snaps []zfs.Snapshot, status *Status) (attention, notes []string) {

@@ -270,7 +270,9 @@ onBeforeUnmount(() => {
           </table>
         </div>
       </section>
+    </div>
 
+    <div class="grid grid--hw">
       <section v-if="overview.hardware" class="card">
         <header class="card__head"><h2>Processor</h2></header>
         <div class="card__body hw">
@@ -314,34 +316,6 @@ onBeforeUnmount(() => {
           <p v-if="!overview.hardware.gpus.length" class="muted small">
             No graphics chip found: apps that convert video, such as Jellyfin, do it on the processor.
           </p>
-        </div>
-      </section>
-
-      <section v-if="mem?.total" class="card">
-        <header class="card__head"><h2>Memory</h2></header>
-        <div class="card__body hw">
-          <p class="hw__name">
-            {{ bytes(mem.total) }}
-            <span class="sub">{{ bytes(mem.available + mem.zfs) }} free to use: free memory plus the caches the system gives back</span>
-          </p>
-          <div class="segbar" role="img" :aria-label="memParts.map((p) => `${p.name} ${bytes(p.value)}`).join(', ')">
-            <span v-for="p in memParts.filter((q) => q.value > 0)" :key="p.key" :style="{ flex: `${p.value} 0 0`, background: p.color }" />
-          </div>
-          <ul class="parts">
-            <li v-for="p in memParts" :key="p.key">
-              <span class="swatch" :style="{ background: p.color }" />
-              <span>{{ p.name }}<span v-if="p.note" class="sub">{{ p.note }}</span></span>
-              <span>{{ bytes(p.value) }}</span>
-              <span class="share">{{ share(p.value) }}</span>
-            </li>
-          </ul>
-          <p v-if="mem.swap_total" class="small">
-            Swap {{ bytes(mem.swap_used) }} of {{ bytes(mem.swap_total) }} in use
-            <span class="muted">: memory moved to disk when it runs short; a lot in use slows everything down.</span>
-          </p>
-          <div v-if="history" :class="{ 'is-loading': histLoading }">
-            <TimeChart label="Memory in use" :times="history.times" :series="memSeries" :format="bytes" :max="history.total" stacked />
-          </div>
         </div>
       </section>
 
@@ -396,6 +370,36 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <section v-if="mem?.total" class="card">
+        <header class="card__head"><h2>Memory</h2></header>
+        <div class="card__body hw">
+          <p class="hw__name">
+            {{ bytes(mem.total) }}
+            <span class="sub">{{ bytes(mem.available + mem.zfs) }} free to use: free memory plus the caches the system gives back</span>
+          </p>
+          <div class="segbar" role="img" :aria-label="memParts.map((p) => `${p.name} ${bytes(p.value)}`).join(', ')">
+            <span v-for="p in memParts.filter((q) => q.value > 0)" :key="p.key" :style="{ flex: `${p.value} 0 0`, background: p.color }" />
+          </div>
+          <ul class="parts">
+            <li v-for="p in memParts" :key="p.key">
+              <span class="swatch" :style="{ background: p.color }" />
+              <span>{{ p.name }}<span v-if="p.note" class="sub">{{ p.note }}</span></span>
+              <span>{{ bytes(p.value) }}</span>
+              <span class="share">{{ share(p.value) }}</span>
+            </li>
+          </ul>
+          <p v-if="mem.swap_total" class="small">
+            Swap {{ bytes(mem.swap_used) }} of {{ bytes(mem.swap_total) }} in use
+            <span class="muted">: memory moved to disk when it runs short; a lot in use slows everything down.</span>
+          </p>
+          <div v-if="history" :class="{ 'is-loading': histLoading }">
+            <TimeChart label="Memory in use" :times="history.times" :series="memSeries" :format="bytes" :max="history.total" stacked />
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="grid">
       <section v-if="!error && shownNotes.length" class="card">
         <header class="card__head">
           <h2>Good to know</h2>

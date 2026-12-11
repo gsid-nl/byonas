@@ -41,7 +41,7 @@ func (f *fakeZFS) Attach(_ context.Context, pool, target, device string) error {
 func (f *fakeZFS) ListDatasets(context.Context) ([]zfs.Dataset, error) {
 	return []zfs.Dataset{{Name: "tank", Type: "filesystem"}, {Name: "tank/media", Type: "filesystem"}, {Name: "tank/vol", Type: "volume"}}, nil
 }
-func (f *fakeZFS) ListSnapshots(context.Context) ([]zfs.Snapshot, error) {
+func (f *fakeZFS) ListSnapshots(context.Context, ...string) ([]zfs.Snapshot, error) {
 	return []zfs.Snapshot{{Name: "tank/media@one", Dataset: "tank/media", Snapshot: "one"}}, nil
 }
 func (f *fakeZFS) Scrub(_ context.Context, pool string, stop bool) error {
