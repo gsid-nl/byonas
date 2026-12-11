@@ -108,6 +108,10 @@ onBeforeUnmount(() => {
         <dt>Kernel</dt>
         <dd>{{ overview.system.kernel }}</dd>
       </div>
+      <div v-if="overview.apps" class="fact">
+        <dt>Apps</dt>
+        <dd>{{ overview.apps.running }} of {{ overview.apps.total }} running</dd>
+      </div>
       <div class="fact">
         <dt>Up</dt>
         <dd>{{ uptime(overview.system.uptime_seconds) }}</dd>

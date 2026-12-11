@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -43,7 +45,8 @@ func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
 		writeJSON(w, http.StatusForbidden, apiError{Error: "Cross-site or non-JSON request refused."})
 		return false
 	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+	// As large as byonasd takes: a compose file can be a few hundred KiB.
+	dec := json.NewDecoder(io.LimitReader(r.Body, rpc.MaxRequestBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
 		writeJSON(w, http.StatusBadRequest, apiError{Error: "Invalid request: " + err.Error()})
@@ -63,6 +66,31 @@ func (a *app) disks(w http.ResponseWriter, r *http.Request) {
 	var list []disks.Disk
 	if a.call(w, r, "disks.list", nil, &list) {
 		writeJSON(w, http.StatusOK, list)
+	}
+}
+
+func (a *app) stacks(w http.ResponseWriter, r *http.Request) {
+	var list []stacks.Stack
+	if a.call(w, r, "stacks.list", nil, &list) {
+		writeJSON(w, http.StatusOK, list)
+	}
+}
+
+func (a *app) stackLogs(w http.ResponseWriter, r *http.Request) {
+	lines, err := strconv.Atoi(r.URL.Query().Get("lines"))
+	if err != nil {
+		lines = 300
+	}
+	var out stacks.Logs
+	if a.call(w, r, "stacks.logs", stacks.LogsArgs{Stack: r.PathValue("stack"), Lines: lines}, &out) {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+func (a *app) stackCompose(w http.ResponseWriter, r *http.Request) {
+	var out stacks.ComposeFile
+	if a.call(w, r, "stacks.compose", stacks.StackArgs{Stack: r.PathValue("stack")}, &out) {
+		writeJSON(w, http.StatusOK, out)
 	}
 }
 

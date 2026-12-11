@@ -943,3 +943,82 @@ input[type='checkbox'] {
 .bad-text {
   color: var(--bad);
 }
+
+/* Apps. */
+.console {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  max-height: 28rem;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.error.console {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-color: transparent;
+}
+
+textarea.code {
+  width: 100%;
+  min-height: 24rem;
+  padding: 0.75rem 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  tab-size: 2;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  resize: vertical;
+}
+
+textarea.code:focus-visible {
+  outline-offset: -1px;
+  border-color: var(--accent);
+}
+
+.callout--ok {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.job summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.job--failed summary {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.job .console {
+  max-height: 14rem;
+}
+
+.card__head a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.card__head a:hover {
+  text-decoration: underline;
+}

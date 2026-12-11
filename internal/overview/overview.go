@@ -17,6 +17,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
+	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
@@ -40,6 +41,14 @@ type Overview struct {
 	Pools       []Pool       `json:"pools"`
 	Arrays      []Array      `json:"arrays"`
 	Filesystems []Filesystem `json:"filesystems"`
+	// Apps counts the compose stacks; nil without Docker.
+	Apps *Apps `json:"apps,omitempty"`
+}
+
+// Apps is how many apps there are and how many run.
+type Apps struct {
+	Total   int `json:"total"`
+	Running int `json:"running"`
 }
 
 // Pool is a zfs.Pool with the share in use worked out.
@@ -81,6 +90,8 @@ type Input struct {
 	SnapshotStatus *schedule.Status
 	Disks          []disks.Disk
 	DisksErr       error
+	Stacks         []stacks.Stack
+	StacksErr      error
 }
 
 // Build makes the overview.
@@ -102,6 +113,7 @@ func Build(in Input) Overview {
 		o.addSnapshots(in, now)
 	}
 	o.addDisks(in.Disks, in.DisksErr)
+	o.addStacks(in.Stacks, in.StacksErr)
 	o.addArrays(in.Arrays, in.ArraysErr)
 	o.addFilesystems(in.Filesystems, in.FilesystemsErr)
 	o.Safe = len(o.Attention) == 0
@@ -170,6 +182,27 @@ func (o *Overview) addScan(p zfs.Pool, now time.Time) {
 	default:
 		if days := int(now.Sub(time.Unix(s.End, 0)).Hours() / 24); days > ScrubDays {
 			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s was last scrubbed %d days ago. A monthly scrub finds damage while the other copies are still good.", p.Name, days))
+		}
+	}
+}
+
+func (o *Overview) addStacks(list []stacks.Stack, err error) {
+	var rpcErr *rpc.Error
+	switch {
+	case errors.As(err, &rpcErr) && rpcErr.Code == rpc.CodeUnavailable:
+		return // no Docker: apps are optional
+	case err != nil:
+		o.Attention = append(o.Attention, "The apps could not be read: "+err.Error())
+		return
+	}
+	o.Apps = &Apps{}
+	for _, s := range list {
+		o.Apps.Total++
+		if s.State == "running" || s.State == "partial" {
+			o.Apps.Running++
+		}
+		for _, p := range s.Problems {
+			o.Attention = append(o.Attention, fmt.Sprintf("App %s: %s.", s.Name, p))
 		}
 	}
 }

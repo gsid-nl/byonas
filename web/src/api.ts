@@ -80,6 +80,7 @@ export interface Overview {
   pools: Pool[]
   arrays: RaidArray[]
   filesystems: Filesystem[]
+  apps?: { total: number; running: number }
 }
 
 export class ApiError extends Error {}
@@ -239,3 +240,46 @@ export interface Disk {
 export const getDisks = () => request<Disk[]>('GET', '/api/disks')
 export const startSelfTest = (disk: string, test: 'short' | 'long') =>
   request<void>('POST', `/api/disks/${encodeURIComponent(disk)}/test`, { test })
+
+// Apps: Docker Compose stacks in /opt/stacks.
+export interface Container {
+  name: string
+  service: string
+  image: string
+  state: string
+  status: string
+  health?: string
+  ports: string[]
+}
+
+export interface Job {
+  action: string
+  started: number
+  ended?: number
+  ok: boolean
+  output: string
+}
+
+export interface Stack {
+  name: string
+  dir: string
+  file?: string
+  managed: boolean
+  state: 'running' | 'partial' | 'stopped' | 'down'
+  containers: Container[]
+  problems: string[]
+  job?: Job
+}
+
+export type StackAction = 'up' | 'stop' | 'restart' | 'down' | 'update'
+
+export const getStacks = () => request<Stack[]>('GET', '/api/stacks')
+export const stackAction = (stack: string, action: StackAction) =>
+  request<void>('POST', `/api/stacks/${encodeURIComponent(stack)}/action`, { action })
+export const getStackLogs = (stack: string, lines: number) =>
+  request<{ output: string }>('GET', `/api/stacks/${encodeURIComponent(stack)}/logs?lines=${lines}`)
+export const getCompose = (stack: string) =>
+  request<{ file: string; content: string }>('GET', `/api/stacks/${encodeURIComponent(stack)}/compose`)
+export const saveCompose = (stack: string, content: string) =>
+  request<void>('PUT', `/api/stacks/${encodeURIComponent(stack)}/compose`, { content })
+export const createStack = (stack: string, content: string) => request<void>('POST', '/api/stacks', { stack, content })

@@ -2,6 +2,7 @@ package overview
 
 import (
 	"errors"
+	"github.com/gsid-nl/byonas/internal/stacks"
 	"reflect"
 	"testing"
 	"time"
@@ -90,5 +91,20 @@ func TestBuildPercentages(t *testing.T) {
 	// df's way: reserved blocks do not count as free, 50/(50+45) = 52.6, rounded up.
 	if o.Filesystems[0].UsedPercent != 53 {
 		t.Fatalf("filesystem: got %d, want 53", o.Filesystems[0].UsedPercent)
+	}
+}
+
+func TestBuildApps(t *testing.T) {
+	o := Build(Input{Stacks: []stacks.Stack{
+		{Name: "hello", State: "running"},
+		{Name: "broken", State: "running", Problems: []string{"broken-crash-1 keeps restarting"}},
+		{Name: "old", State: "down"},
+	}})
+	if o.Apps == nil || o.Apps.Total != 3 || o.Apps.Running != 2 || len(o.Attention) != 1 || o.Attention[0] != "App broken: broken-crash-1 keeps restarting." {
+		t.Fatalf("apps %+v, attention %q", o.Apps, o.Attention)
+	}
+	o = Build(Input{StacksErr: rpc.Unavailable("Docker is not installed or not running")})
+	if o.Apps != nil || len(o.Attention) != 0 {
+		t.Fatalf("without Docker: apps %+v, attention %q", o.Apps, o.Attention)
 	}
 }

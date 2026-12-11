@@ -21,6 +21,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
+	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -88,6 +89,29 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 			return nil, rpc.BadRequest("no pool named %s", a.Pool)
 		case a.Stop:
 			return nil, &rpc.Error{Code: rpc.CodeFailed, Message: "cannot cancel scrubbing tank: there is no active scrub"}
+		}
+		return struct{}{}, nil
+	})
+	srv.Handle("stacks.list", func(context.Context, json.RawMessage) (any, error) {
+		return nil, rpc.Unavailable("Docker is not installed or not running")
+	})
+	srv.Handle("stacks.save", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a stacks.ComposeArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		if a.Stack != "hello" || len(a.Content) < 200<<10 {
+			return nil, rpc.BadRequest("got stack %s, %d bytes", a.Stack, len(a.Content))
+		}
+		return struct{}{}, nil
+	})
+	srv.Handle("stacks.action", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a stacks.ActionArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		if a.Stack != "hello" || a.Action != "update" {
+			return nil, rpc.BadRequest("got %s", raw)
 		}
 		return struct{}{}, nil
 	})

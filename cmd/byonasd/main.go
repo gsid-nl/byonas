@@ -24,6 +24,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
+	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -95,6 +96,13 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 		}
 		return schedule.ReadStatus(ctx)
 	})
+	apps := stacks.NewManager(log)
+	srv.Handle("stacks.list", apps.HandleList)
+	srv.Handle("stacks.action", apps.HandleAction)
+	srv.Handle("stacks.logs", apps.HandleLogs)
+	srv.Handle("stacks.compose", apps.HandleCompose)
+	srv.Handle("stacks.save", apps.HandleSave)
+	srv.Handle("stacks.create", apps.HandleCreate)
 	diskActions := disks.NewActions(log)
 	srv.Handle("disks.list", diskActions.HandleList)
 	srv.Handle("disks.test", diskActions.HandleTest)

@@ -31,6 +31,13 @@ on the [GSID blog](https://gsid.nl/en/blog).
   login you can add passkeys (Passkeys tab), on an address the certificate covers or on
   localhost. Every passkey login asks byonasd again whether the account may log in, so locking
   or expiring the Linux account, or taking it out of the group, stops its passkeys too.
+- **Apps** are Docker Compose stacks, one folder per app in `/opt/stacks` with its compose
+  file, the layout Dockge uses: a machine that ran Dockge needs no migration, and byonas adds
+  no files of its own. What runs is read from the Docker socket; start, stop, restart, update
+  (pull, then up) and remove go through `docker compose` in the background, and the app shows
+  how the last one went. An edited compose file is saved only after `docker compose config`
+  accepts it. Editing a compose file is root on the NAS, as it is for anyone in the docker
+  group: that is why only the admin group can log in.
 - **Automatic snapshots** follow the ZFS user property `byonas:snapshots`, for example
   `hourly=24,daily=14,weekly=8,monthly=12` (how many of each to keep). ZFS inherits it, so
   setting it on a pool covers every dataset in it; `off` stops it for a subtree. The timer
