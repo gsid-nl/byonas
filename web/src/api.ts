@@ -339,3 +339,47 @@ export const getShares = () => request<SharesStatus>('GET', '/api/shares')
 export const setShare = (path: string, clients: NfsClient[]) =>
   request<void>('PUT', `/api/shares${sharePath(path)}`, { clients })
 export const deleteShare = (path: string) => request<void>('DELETE', `/api/shares${sharePath(path)}`, {})
+
+export interface MailSetup {
+  installed: boolean
+  sendmail: string // "msmtp", "" or the other program /usr/sbin/sendmail is
+  mail_command: boolean
+  file: string
+  account: string
+  aliases: string
+  host: string
+  port: number
+  security: 'tls' | 'starttls' | 'off'
+  user: string
+  password_set: boolean
+  from: string
+  to: string
+}
+
+export interface AlertSender {
+  id: 'zed' | 'scrub' | 'smartd' | 'mdadm'
+  ok: boolean
+  text: string
+  fix?: string
+}
+
+export interface AlertsStatus {
+  mail: MailSetup
+  senders: AlertSender[]
+  scrubs_always: boolean
+}
+
+export interface MailSettings {
+  host: string
+  port: number
+  security: string
+  user: string
+  password: string // "" keeps the one there is
+  from: string
+  to: string
+}
+
+export const getAlerts = () => request<AlertsStatus>('GET', '/api/alerts')
+export const setMail = (m: MailSettings) => request<void>('PUT', '/api/alerts/mail', m)
+export const setScrubMail = (always: boolean) => request<void>('PUT', '/api/alerts/scrubs', { always })
+export const testMail = () => request<void>('POST', '/api/alerts/test', {})

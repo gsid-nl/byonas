@@ -1431,3 +1431,65 @@ td.empty {
 .clients .muted {
   margin-left: 0.5rem;
 }
+
+/* Open alerts: what is wrong now. */
+.alerts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alerts__item {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  padding: 0.35rem 0;
+}
+
+.alerts__item .icon {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-top: 0.15rem;
+  color: var(--warn);
+}
+
+.alerts__item--bad .icon {
+  color: var(--bad);
+}
+
+/* Who mails: one program per row. */
+.senders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.senders__item {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 0.9rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.senders__item:last-child {
+  border-bottom: none;
+}
+
+.senders__item .badge {
+  flex: none;
+  min-width: 7.5rem;
+}
+
+.senders__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.senders__body p {
+  margin: 0;
+}

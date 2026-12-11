@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/shares"
@@ -60,6 +61,13 @@ func (a *app) pools(w http.ResponseWriter, r *http.Request) {
 	var pools []zfs.Pool
 	if a.call(w, r, "pools.list", nil, &pools) {
 		writeJSON(w, http.StatusOK, pools)
+	}
+}
+
+func (a *app) alerts(w http.ResponseWriter, r *http.Request) {
+	var st alerts.Status
+	if a.call(w, r, "alerts.status", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
 	}
 }
 

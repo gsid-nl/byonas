@@ -95,7 +95,7 @@ write_files:
       fi
       apt-get update
       apt-get -y full-upgrade
-      apt-get -y install linux-headers-cloud-amd64 zfs-dkms zfsutils-linux smartmontools docker.io docker-compose nfs-kernel-server
+      apt-get -y install linux-headers-cloud-amd64 zfs-dkms zfsutils-linux smartmontools docker.io docker-compose nfs-kernel-server msmtp-mta bsd-mailx
       systemctl enable byonas-devpool.service
   - path: /usr/local/sbin/byonas-devpool
     permissions: "0755"

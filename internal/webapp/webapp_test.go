@@ -14,6 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
@@ -103,6 +104,16 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 		}
 		if a.Stack != "hello" || len(a.Content) < 200<<10 {
 			return nil, rpc.BadRequest("got stack %s, %d bytes", a.Stack, len(a.Content))
+		}
+		return struct{}{}, nil
+	})
+	srv.Handle("alerts.mail", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a alerts.MailArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, err
+		}
+		if a.Host != "smtp.example.com" || a.Password != "secret" || a.To != "me@example.com" {
+			return nil, rpc.BadRequest("got %s", raw)
 		}
 		return struct{}{}, nil
 	})

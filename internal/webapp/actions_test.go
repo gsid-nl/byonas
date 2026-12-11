@@ -37,6 +37,8 @@ func TestScrubEndpoint(t *testing.T) {
 	}{
 		{"large compose file", "PUT /api/stacks/hello/compose", map[string]any{"content": strings.Repeat("x", 250<<10)}, true, http.StatusNoContent, ""},
 		{"stack name from the path", "PUT /api/stacks/hello/compose", map[string]any{"stack": "other", "content": strings.Repeat("x", 250<<10)}, true, http.StatusNoContent, ""},
+		{"mail settings", "PUT /api/alerts/mail", map[string]any{"host": "smtp.example.com", "port": 587, "security": "starttls", "user": "me", "password": "secret", "from": "nas@example.com", "to": "me@example.com"}, true, http.StatusNoContent, ""},
+		{"mail settings need a session", "PUT /api/alerts/mail", map[string]any{"host": "smtp.example.com"}, false, http.StatusUnauthorized, ""},
 		{"share path from the URL", "PUT /api/shares/tank/media%20files", map[string]any{"path": "/etc", "clients": []map[string]any{{"host": "*", "access": "ro", "writes": "sync", "squash": "root_squash"}}}, true, http.StatusNoContent, ""},
 		{"pool name from the path", "/api/pools/tank/grow", map[string]any{"pool": "other", "how": "cache", "disks": []string{"sdc"}}, true, http.StatusNoContent, ""},
 		{"update check", "/api/stacks/check", map[string]any{}, true, http.StatusNoContent, ""},

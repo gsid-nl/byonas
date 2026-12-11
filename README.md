@@ -65,6 +65,16 @@ on the [GSID blog](https://gsid.nl/en/blog).
   `sharenfs`) are shown, never changed. After a change `exportfs -ra` loads the file; when it
   refuses, the old file goes back. System folders (`/etc`, `/root`, `/usr`, ...) cannot be
   shared. The NFS server itself is `nfs-kernel-server`, a suggested package: install it to share.
+- **Alerts** go by mail, the way Debian already sends them: zed (ZFS events, and scrub
+  results), smartd and mdadm mail root. byonas sets up msmtp (`msmtp-mta` and `bsd-mailx`,
+  suggested packages) to deliver that: the mail server and login go into the default account
+  of `/etc/msmtprc` (mode 0600, as it holds the password), and `/etc/aliases` sends mail for
+  root, and for any other local user, to your address. Only the settings the form shows are
+  changed; other accounts, settings and comments stay. When zed has no address, it gets root.
+  Whether every finished scrub is mailed or only one with problems is `ZED_NOTIFY_VERBOSE` in
+  zed.rc. The Alerts tab sends a test mail the way the alerts go (`msmtp root`), says which
+  program mails what and why one does not, and lists the open alerts: what the overview finds
+  wrong now, so they close by themselves once fixed.
 - **Automatic snapshots** follow the ZFS user property `byonas:snapshots`, for example
   `hourly=24,daily=14,weekly=8,monthly=12` (how many of each to keep). ZFS inherits it, so
   setting it on a pool covers every dataset in it; `off` stops it for a subtree. The timer

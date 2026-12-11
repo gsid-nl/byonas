@@ -13,6 +13,7 @@ import (
 	"path"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
@@ -96,6 +97,10 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/disks", a.requireSession(a.disks))
 	mux.HandleFunc("POST /api/disks/{disk}/test", a.requireSession(act(a, "disks.test",
 		func(v *disks.TestArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
+	mux.HandleFunc("GET /api/alerts", a.requireSession(a.alerts))
+	mux.HandleFunc("PUT /api/alerts/mail", a.requireSession(act[alerts.MailArgs](a, "alerts.mail", nil)))
+	mux.HandleFunc("PUT /api/alerts/scrubs", a.requireSession(act[alerts.ScrubArgs](a, "alerts.scrubs", nil)))
+	mux.HandleFunc("POST /api/alerts/test", a.requireSession(act[struct{}](a, "alerts.test", nil)))
 	mux.HandleFunc("GET /api/shares", a.requireSession(a.shares))
 	mux.HandleFunc("PUT /api/shares/{path...}", a.requireSession(act(a, "shares.set",
 		func(v *shares.SetArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))
@@ -158,6 +163,10 @@ func (a *app) overview(w http.ResponseWriter, r *http.Request) {
 		if a.daemon.Call(ctx, "snapshots.status", nil, &st) == nil {
 			in.SnapshotStatus = &st
 		}
+	}
+	var al alerts.Status
+	if a.daemon.Call(ctx, "alerts.status", nil, &al) == nil {
+		in.Alerts = &al
 	}
 	writeJSON(w, http.StatusOK, overview.Build(in))
 }

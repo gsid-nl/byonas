@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
@@ -92,6 +93,8 @@ type Input struct {
 	DisksErr       error
 	Stacks         []stacks.Stack
 	StacksErr      error
+	// Alerts is the mail setup; nil when unknown.
+	Alerts *alerts.Status
 }
 
 // Build makes the overview.
@@ -116,6 +119,9 @@ func Build(in Input) Overview {
 	o.addStacks(in.Stacks, in.StacksErr)
 	o.addArrays(in.Arrays, in.ArraysErr)
 	o.addFilesystems(in.Filesystems, in.FilesystemsErr)
+	if in.Alerts != nil {
+		o.Notes = append(o.Notes, in.Alerts.Notes()...)
+	}
 	o.Safe = len(o.Attention) == 0
 	return o
 }

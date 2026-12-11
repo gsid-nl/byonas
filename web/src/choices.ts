@@ -553,3 +553,55 @@ export const NFS_WRITES: Topic = {
     },
   ],
 }
+
+export const MAIL_SECURITY: Topic = {
+  title: 'Security',
+  intro: '',
+  choices: [
+    {
+      value: 'starttls',
+      name: 'STARTTLS (587)',
+      summary: 'Connects on port 587 and switches to encryption before logging in.',
+      pros: ['What most providers ask for: Gmail, Microsoft 365, most web hosts', 'When the server does not offer it, msmtp stops instead of sending the password in the clear'],
+      cons: ['Port 587 is blocked on a few networks'],
+      best: 'Almost every mail account.',
+    },
+    {
+      value: 'tls',
+      name: 'TLS (465)',
+      summary: 'Encrypted from the first byte, on port 465. Also called SSL or SMTPS.',
+      pros: ['Nothing goes in the clear, not even the greeting'],
+      cons: ['Not every server offers it'],
+    },
+    {
+      value: 'off',
+      name: 'None (25)',
+      summary: 'No encryption, and usually no login.',
+      pros: ['For a mail relay in your own network, such as another server that sends on'],
+      cons: ['Anything on the way can read the mail, and a password', 'Providers refuse it, and many networks block port 25'],
+      best: 'Only a relay inside your own network.',
+    },
+  ],
+}
+
+export const SCRUB_MAIL: Topic = {
+  title: 'Scrub results',
+  intro: '',
+  choices: [
+    {
+      value: 'always',
+      name: 'Every scrub',
+      summary: 'A mail after every finished scrub, also when all is well.',
+      pros: ['You see that scrubs really run: a month without that mail says something stopped'],
+      cons: ['A mail per pool a month that usually says nothing is wrong'],
+      best: 'Most NAS owners: one mail a month is little.',
+    },
+    {
+      value: 'problems',
+      name: 'Only problems',
+      summary: 'A mail only when a scrub found errors or the pool is not healthy.',
+      pros: ['Every mail that comes needs you'],
+      cons: ['Silence looks the same whether scrubs run or not: look at the last scrub on the Storage tab now and then'],
+    },
+  ],
+}

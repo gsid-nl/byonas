@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
@@ -99,6 +100,11 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 		}
 		return schedule.ReadStatus(ctx)
 	})
+	mail := alerts.NewManager(log)
+	srv.Handle("alerts.status", mail.HandleStatus)
+	srv.Handle("alerts.mail", mail.HandleMail)
+	srv.Handle("alerts.scrubs", mail.HandleScrubs)
+	srv.Handle("alerts.test", mail.HandleTest)
 	nfs := shares.NewManager(log)
 	srv.Handle("shares.list", nfs.HandleList)
 	srv.Handle("shares.set", nfs.HandleSet)
