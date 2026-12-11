@@ -595,6 +595,21 @@ thead th,
   border-color: color-mix(in srgb, var(--bad) 30%, transparent);
 }
 
+/* The state in one line under a page title, when all is well. */
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.3rem;
+  font-size: 0.95rem;
+}
+
+.status-line__icon {
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--ok);
+}
+
 /* Facts about the machine, as tiles. */
 .facts {
   display: grid;

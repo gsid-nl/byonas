@@ -129,7 +129,14 @@ onBeforeUnmount(() => {
 
 <template>
   <header class="page__head">
-    <h1>Overview</h1>
+    <div>
+      <h1>Overview</h1>
+      <!-- All well takes one line; only what needs attention gets the big block below. -->
+      <p v-if="overview?.safe && !error" class="status-line">
+        <Icon name="check" class="status-line__icon" />
+        {{ overview.notes.length ? 'Your data is safe: nothing needs attention.' : 'Your data is safe: all storage is healthy and has room to spare.' }}
+      </p>
+    </div>
     <div class="actions">
       <span v-if="loadedAt" class="muted small">Updated {{ clock(loadedAt) }}</span>
       <button type="button" @click="load"><Icon name="refresh" />Refresh</button>
@@ -146,20 +153,13 @@ onBeforeUnmount(() => {
 
   <template v-if="overview">
     <template v-if="!error">
-      <section v-if="!overview.safe" class="status status--warn">
+      <section v-if="!overview.safe" class="status status--warn" role="alert">
         <Icon name="alert" class="status__icon" />
         <div>
           <h2>Your data needs attention.</h2>
           <ul>
             <li v-for="item in overview.attention" :key="item">{{ item }}</li>
           </ul>
-        </div>
-      </section>
-      <section v-else class="status status--ok">
-        <Icon name="check" class="status__icon" />
-        <div>
-          <h2>{{ overview.notes.length ? 'Nothing needs attention.' : 'Your data is safe.' }}</h2>
-          <p v-if="!overview.notes.length">All storage is healthy and has room to spare.</p>
         </div>
       </section>
     </template>
