@@ -1,0 +1,31 @@
+# A version tag (0.1.0) builds the .deb and keeps it as an artifact of the run.
+# Tests run before tagging, on the developer's machine, not here.
+name: release
+
+on:
+  push:
+    tags:
+      - '[0-9]*'
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Build
+        run: make deb VERSION=${{ github.ref_name }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: byonas-${{ github.ref_name }}
+          path: build/*.deb

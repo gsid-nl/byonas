@@ -1,0 +1,38 @@
+[Unit]
+Description=byonas web interface
+Documentation=https://github.com/gsid-nl/byonas
+After=byonasd.service
+Wants=byonasd.service
+
+[Service]
+User=byonas
+Group=byonas
+ExecStart=/usr/bin/byonas-web
+Restart=on-failure
+RestartSec=2s
+# byonas-web needs nothing but the network and byonasd's socket. Everything
+# that touches the system goes through byonasd.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

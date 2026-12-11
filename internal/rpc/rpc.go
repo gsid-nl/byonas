@@ -1,0 +1,201 @@
+// Package rpc is the protocol between byonas-web and byonasd: one JSON request
+// and one JSON response per connection, over a unix socket.
+//
+// byonasd runs as root and only ever listens on that socket. Every action it
+// offers is registered by name with Server.Handle; a request for any other name
+// is refused. Handlers get their arguments as raw JSON and decode them into a
+// typed struct themselves, so each action validates exactly what it accepts.
+package rpc
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// MaxRequestBytes caps a request. Actions take names and small option sets;
+// anything larger is a mistake or an attack.
+const MaxRequestBytes = 1 << 20
+
+// Request asks byonasd to run one action.
+type Request struct {
+	Action string          `json:"action"`
+	Args   json.RawMessage `json:"args,omitempty"`
+}
+
+// Response is the answer to one Request: Result when OK, Error otherwise.
+type Response struct {
+	OK     bool            `json:"ok"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *Error          `json:"error,omitempty"`
+}
+
+// Error is an error that crosses the socket. Code is stable and meant for
+// programs; Message is for people.
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+// Error codes.
+const (
+	CodeBadRequest    = "bad_request"
+	CodeUnknownAction = "unknown_action"
+	CodeUnavailable   = "unavailable"
+	CodeInternal      = "internal"
+)
+
+// BadRequest is what a handler returns for arguments it will not accept.
+func BadRequest(format string, a ...any) *Error {
+	return &Error{Code: CodeBadRequest, Message: fmt.Sprintf(format, a...)}
+}
+
+// Unavailable is what a handler returns when the tool it needs is missing,
+// such as zpool on a machine without ZFS.
+func Unavailable(format string, a ...any) *Error {
+	return &Error{Code: CodeUnavailable, Message: fmt.Sprintf(format, a...)}
+}
+
+// Handler runs one action. args is the raw "args" value of the request, nil
+// when it had none.
+type Handler func(ctx context.Context, args json.RawMessage) (any, error)
+
+// Server dispatches requests to the registered handlers.
+type Server struct {
+	log      *slog.Logger
+	timeout  time.Duration
+	mu       sync.RWMutex
+	handlers map[string]Handler
+}
+
+// NewServer returns a server with no actions. timeout bounds one request,
+// from accepting the connection to writing the response.
+func NewServer(log *slog.Logger, timeout time.Duration) *Server {
+	return &Server{log: log, timeout: timeout, handlers: map[string]Handler{}}
+}
+
+// Handle registers h under action. Registering a name twice is a programming
+// error and panics.
+func (s *Server) Handle(action string, h Handler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, dup := s.handlers[action]; dup {
+		panic("rpc: action registered twice: " + action)
+	}
+	s.handlers[action] = h
+}
+
+// Serve accepts connections until ctx is done or ln fails.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		go s.serveConn(ctx, conn)
+	}
+}
+
+func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	conn.SetDeadline(deadline)
+
+	var req Request
+	resp := Response{}
+	if err := json.NewDecoder(io.LimitReader(conn, MaxRequestBytes)).Decode(&req); err != nil {
+		resp.Error = BadRequest("request is not valid JSON")
+	} else {
+		resp = s.Dispatch(ctx, req)
+	}
+	s.log.Info("action", "action", req.Action, "peer_uid", peerUID(conn), "ok", resp.OK,
+		"error", errorCode(resp.Error))
+	if err := json.NewEncoder(conn).Encode(resp); err != nil {
+		s.log.Warn("writing response", "action", req.Action, "err", err)
+	}
+}
+
+// Dispatch runs one request. It is the whole server minus the socket, which
+// makes it the piece to test.
+func (s *Server) Dispatch(ctx context.Context, req Request) Response {
+	s.mu.RLock()
+	h, ok := s.handlers[req.Action]
+	s.mu.RUnlock()
+	if !ok {
+		return Response{Error: &Error{Code: CodeUnknownAction, Message: "no such action: " + req.Action}}
+	}
+	result, err := h(ctx, req.Args)
+	if err != nil {
+		var rpcErr *Error
+		if errors.As(err, &rpcErr) {
+			return Response{Error: rpcErr}
+		}
+		s.log.Error("action failed", "action", req.Action, "err", err)
+		return Response{Error: &Error{Code: CodeInternal, Message: err.Error()}}
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return Response{Error: &Error{Code: CodeInternal, Message: "encoding result: " + err.Error()}}
+	}
+	return Response{OK: true, Result: raw}
+}
+
+// DecodeArgs decodes args into v and refuses unknown fields, so a typo in a
+// caller is an error instead of a silently ignored option.
+func DecodeArgs(args json.RawMessage, v any) error {
+	if len(args) == 0 {
+		args = json.RawMessage("{}")
+	}
+	dec := json.NewDecoder(bytes.NewReader(args))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return BadRequest("invalid arguments: %v", err)
+	}
+	return nil
+}
+
+// peerUID is the uid of the process on the other end of a unix socket, or -1.
+// Logged with every action, so the journal says who asked for what.
+func peerUID(conn net.Conn) int {
+	uc, ok := conn.(*net.UnixConn)
+	if !ok {
+		return -1
+	}
+	raw, err := uc.SyscallConn()
+	if err != nil {
+		return -1
+	}
+	uid := -1
+	raw.Control(func(fd uintptr) {
+		if cred, err := syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED); err == nil {
+			uid = int(cred.Uid)
+		}
+	})
+	return uid
+}
+
+func errorCode(e *Error) string {
+	if e == nil {
+		return ""
+	}
+	return e.Code
+}

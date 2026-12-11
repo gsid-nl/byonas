@@ -1,0 +1,15 @@
+Package: byonas
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Guido Smit <guido@gsid.nl>
+Installed-Size: @SIZE@
+Depends: adduser, systemd
+Recommends: zfsutils-linux, smartmontools
+Section: admin
+Priority: optional
+Homepage: https://github.com/gsid-nl/byonas
+Description: control panel for a NAS on plain Debian
+ byonas shows whether the data on this machine is safe and manages ZFS
+ pools, datasets, snapshots, shares and apps. byonasd runs as root on a
+ unix socket with a fixed list of actions; byonas-web serves the
+ interface as its own unprivileged user.

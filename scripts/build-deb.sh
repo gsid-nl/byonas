@@ -1,0 +1,47 @@
+#!/bin/sh
+# Builds build/byonas_<version>_<arch>.deb with dpkg-deb: no debhelper, no
+# build dependencies beyond Go and dpkg. Run "make web" first (make deb does).
+#
+# VERSION defaults to the tag on HEAD, or 0.0.0~git<date>.<commit> between
+# tags. ARCH is a Debian architecture that Go knows by the same name (amd64,
+# arm64).
+set -eu
+umask 022
+cd "$(dirname "$0")/.."
+
+arch=${ARCH:-amd64}
+if [ -z "${VERSION:-}" ]; then
+	if tag=$(git describe --tags --exact-match 2>/dev/null); then
+		VERSION=${tag#v}
+	else
+		VERSION="0.0.0~git$(git log -1 --format=%cd --date=format:%Y%m%d%H%M%S).$(git rev-parse --short HEAD)"
+	fi
+fi
+
+if [ ! -f web/dist/index.html ]; then
+	echo "web/dist/index.html is missing: run make web first" >&2
+	exit 1
+fi
+
+root=build/deb
+rm -rf "$root"
+mkdir -p "$root/DEBIAN" "$root/usr/sbin" "$root/usr/bin" \
+	"$root/usr/lib/systemd/system" "$root/usr/share/doc/byonas"
+
+export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"
+go build -trimpath -ldflags "-s -w" -o "$root/usr/sbin/byonasd" ./cmd/byonasd
+go build -trimpath -ldflags "-s -w" -o "$root/usr/bin/byonas-web" ./cmd/byonas-web
+
+install -m 0644 packaging/systemd/byonasd.service packaging/systemd/byonas-web.service \
+	"$root/usr/lib/systemd/system/"
+install -m 0644 LICENSE "$root/usr/share/doc/byonas/copyright"
+install -m 0755 packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm \
+	"$root/DEBIAN/"
+
+size=$(du -sk --exclude=DEBIAN "$root" | cut -f1)
+sed -e "s/@VERSION@/$VERSION/" -e "s/@ARCH@/$arch/" -e "s/@SIZE@/$size/" \
+	packaging/debian/control >"$root/DEBIAN/control"
+
+out="build/byonas_${VERSION}_${arch}.deb"
+dpkg-deb --root-owner-group -Zxz --build "$root" "$out" >/dev/null
+echo "$out"

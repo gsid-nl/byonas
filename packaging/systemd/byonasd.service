@@ -1,0 +1,18 @@
+[Unit]
+Description=byonas daemon (the part that runs as root)
+Documentation=https://github.com/gsid-nl/byonas
+After=zfs.target
+
+[Service]
+ExecStart=/usr/sbin/byonasd
+# /run/byonas holds the socket. The directory may be entered by anyone; the
+# socket itself is 0660 root:byonas.
+RuntimeDirectory=byonas
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

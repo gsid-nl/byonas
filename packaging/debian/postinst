@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+	# byonas-web runs as this user; its group may use byonasd's socket.
+	if ! getent passwd byonas >/dev/null; then
+		adduser --quiet --system --group --no-create-home --home /nonexistent byonas
+	fi
+fi
+
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload
+	systemctl enable byonasd.service byonas-web.service >/dev/null
+	systemctl restart byonasd.service byonas-web.service
+fi

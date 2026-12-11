@@ -1,0 +1,118 @@
+// byonasd is the part of byonas that runs as root. It listens on a unix socket
+// only, and does nothing but the actions registered below.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"os"
+	"os/signal"
+	"os/user"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/system"
+	"github.com/gsid-nl/byonas/internal/zfs"
+)
+
+func main() {
+	socket := flag.String("socket", "/run/byonas/byonasd.sock", "unix socket to listen on")
+	group := flag.String("group", "byonas", "group that may use the socket (byonas-web runs in it)")
+	flag.Parse()
+
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(log, *socket, *group); err != nil {
+		log.Error("byonasd stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger, socket, group string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	ln, err := listen(socket, group, log)
+	if err != nil {
+		return err
+	}
+
+	srv := rpc.NewServer(log, 2*time.Minute)
+	register(srv)
+
+	log.Info("listening", "socket", socket)
+	return srv.Serve(ctx, ln)
+}
+
+// register is the complete list of what byonasd will do. Adding an action is
+// a deliberate change to this function, never something a request can cause.
+func register(srv *rpc.Server) {
+	srv.Handle("system.info", func(ctx context.Context, args json.RawMessage) (any, error) {
+		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return system.Read(), nil
+	})
+	srv.Handle("pools.list", func(ctx context.Context, args json.RawMessage) (any, error) {
+		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return zfs.ListPools(ctx)
+	})
+}
+
+// listen creates the socket with mode 0660, owned by root and group. A socket
+// left over from an earlier run is removed first; anything else at that path
+// is not touched.
+func listen(socket, group string, log *slog.Logger) (net.Listener, error) {
+	if fi, err := os.Lstat(socket); err == nil {
+		if fi.Mode()&fs.ModeSocket == 0 {
+			return nil, fmt.Errorf("%s exists and is not a socket", socket)
+		}
+		if err := os.Remove(socket); err != nil {
+			return nil, err
+		}
+	}
+
+	old := syscall.Umask(0o117)
+	ln, err := net.Listen("unix", socket)
+	syscall.Umask(old)
+	if err != nil {
+		return nil, err
+	}
+
+	gid, err := lookupGroup(group)
+	switch {
+	case err == nil:
+		if err := os.Chown(socket, 0, gid); err != nil {
+			ln.Close()
+			return nil, fmt.Errorf("giving the socket to group %s: %w", group, err)
+		}
+	case os.Geteuid() != 0:
+		// Development: running as yourself, the socket is yours already.
+		log.Warn("group not found, socket stays with the current user", "group", group)
+	default:
+		ln.Close()
+		return nil, fmt.Errorf("group %s: %w", group, err)
+	}
+	return ln, nil
+}
+
+func lookupGroup(name string) (int, error) {
+	g, err := user.LookupGroup(name)
+	if err != nil {
+		var unknown user.UnknownGroupError
+		if errors.As(err, &unknown) {
+			return 0, fmt.Errorf("no such group")
+		}
+		return 0, err
+	}
+	return strconv.Atoi(g.Gid)
+}

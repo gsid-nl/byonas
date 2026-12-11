@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+
+# The byonas user stays on purge, as Debian does for system users: files it
+# owned would otherwise end up with a uid a later user may get.
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload || true
+fi

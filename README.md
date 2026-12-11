@@ -7,8 +7,28 @@ byonas does not ship an operating system. You install Debian yourself, on hardwa
 and add byonas as a package. Take it away and you still have a normal Debian machine with
 normal ZFS pools and normal compose files.
 
-Status: planning. Nothing to install yet. The plan is in [docs/plan.md](docs/plan.md); the
-build is written up step by step on the [GSID blog](https://gsid.nl/en/blog).
+Status: early development. The first screen (is my data safe?) works; nothing to install on a
+real NAS yet. The plan is in [docs/plan.md](docs/plan.md); the build is written up step by step
+on the [GSID blog](https://gsid.nl/en/blog).
+
+## How it fits together
+
+- **byonasd** runs as root and listens only on a unix socket (`/run/byonas/byonasd.sock`, mode
+  0660, group `byonas`). It knows a fixed list of named actions, each with typed, validated
+  arguments; anything else is refused. Every call is logged with the uid that made it.
+- **byonas-web** runs as the unprivileged user `byonas`, serves the Vue app and a small JSON
+  API, and asks byonasd for everything that needs root. Until login exists it listens on
+  `127.0.0.1:8090` only: reach it over an SSH tunnel.
+
+## Building
+
+Needs Go 1.27, Node 24 and dpkg-deb.
+
+    make test     # go vet and go test
+    make deb      # build/byonas_<version>_amd64.deb, web app included
+
+For development, run `make dev-daemon` and `make dev-web` in two terminals and open
+http://127.0.0.1:8090. byonasd then runs as you: reading pools works, changing them does not.
 
 ## License
 
