@@ -163,6 +163,7 @@ async function undo() {
             <th scope="col">IP settings</th>
             <th scope="col">Addresses</th>
             <th scope="col" class="num">Speed</th>
+            <th scope="col" class="num">MTU</th>
             <th scope="col" class="num">Received</th>
             <th scope="col" class="num">Sent</th>
             <th scope="col"><span class="sr-only">Actions</span></th>
@@ -190,6 +191,9 @@ async function undo() {
               <span v-if="!i.addresses.length" class="muted">–</span>
             </td>
             <td class="num">{{ speed(i.speed) || '–' }}</td>
+            <td class="num" :title="i.mtu > 1500 ? 'Jumbo frames: every switch and machine on the path needs the same' : undefined">
+              {{ i.mtu || '–' }}<span v-if="i.mtu > 1500" class="muted small"> jumbo</span>
+            </td>
             <td class="num">{{ bytes(i.rx) }}</td>
             <td class="num">{{ bytes(i.tx) }}</td>
             <td class="row-actions">
