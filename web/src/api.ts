@@ -604,8 +604,13 @@ export interface NetChange {
 }
 
 export const getNetconf = () => request<NetconfStatus>('GET', '/api/network/config')
+export interface NetTry {
+  token: string // keeps the change
+  deadline: number // unix seconds
+}
+
 export const setNetconf = (iface: string, c: NetChange) =>
-  request<{ token: string; deadline: number }>('PUT', `/api/network/config/${encodeURIComponent(iface)}`, c)
+  request<NetTry>('PUT', `/api/network/config/${encodeURIComponent(iface)}`, c)
 export const confirmNetwork = (token: string) => request<void>('POST', '/api/network/confirm', { token })
 export const undoNetwork = () => request<void>('POST', '/api/network/undo', {})
 

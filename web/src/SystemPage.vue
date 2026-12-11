@@ -11,17 +11,16 @@ import {
   serviceAction,
   setAutoUpdates,
   Unauthorized,
-  type NetInterface,
   type NetworkStatus,
   type ServiceUnit,
   type UpdatesStatus,
 } from './api'
 import { AUTO_UPDATES, UPDATE_SCOPE } from './choices'
-import { ago, bytes } from './format'
+import { ago } from './format'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import Icon from './Icon.vue'
-import NetworkSetup from './NetworkSetup.vue'
+import NetworkCard from './NetworkCard.vue'
 
 // The machine itself: apt updates, the services a NAS depends on, and the
 // network. apt runs in a systemd unit of its own, so the page follows it
@@ -37,7 +36,6 @@ const busy = ref('')
 const scope = ref('security')
 const openLogs = ref('')
 const logs = ref('')
-const showDocker = ref(false)
 let timer: number | undefined
 
 function fail(e: unknown) {
@@ -131,14 +129,6 @@ function state(s: ServiceUnit): { text: string; cls: string } {
 }
 
 const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart', stop: 'Stop' }
-
-const shownInterfaces = computed(() => network.value?.interfaces.filter((i) => showDocker.value || !i.docker) ?? [])
-const dockerCount = computed(() => network.value?.interfaces.filter((i) => i.docker).length ?? 0)
-
-// Global addresses first; link-local ones (fe80::) last.
-const addresses = (i: NetInterface) => [...i.addresses].sort((a, b) => Number(a.scope === 'link') - Number(b.scope === 'link'))
-
-const speed = (mbps?: number) => (!mbps ? '' : mbps >= 1000 ? `${mbps / 1000} Gb/s` : `${mbps} Mb/s`)
 
 onMounted(load)
 onBeforeUnmount(() => window.clearTimeout(timer))
@@ -296,59 +286,5 @@ onBeforeUnmount(() => window.clearTimeout(timer))
     </div>
   </section>
 
-  <section v-if="network" class="card">
-    <header class="card__head">
-      <h2>Network</h2>
-      <div class="actions">
-        <label v-if="dockerCount" class="check small"><input v-model="showDocker" type="checkbox" /> Docker networks ({{ dockerCount }})</label>
-      </div>
-    </header>
-    <div class="table-wrap">
-      <table class="apps">
-        <thead>
-          <tr>
-            <th scope="col">Interface</th>
-            <th scope="col">State</th>
-            <th scope="col">Addresses</th>
-            <th scope="col" class="num">Speed</th>
-            <th scope="col" class="num">Received</th>
-            <th scope="col" class="num">Sent</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="i in shownInterfaces" :key="i.name">
-            <th scope="row">
-              <span class="mono">{{ i.name }}</span>
-              <span class="sub">{{ i.docker ? 'Docker network' : i.kind }}{{ i.master ? `, in ${i.master}` : '' }}</span>
-            </th>
-            <td><span :class="['badge', i.state === 'up' ? 'ok' : i.state === 'down' ? '' : 'info']">{{ i.state === 'up' ? 'Up' : i.state === 'down' ? 'Down' : i.state }}</span></td>
-            <td>
-              <span v-for="a in addresses(i)" :key="a.address" :class="['net-addr', 'mono', 'small', { muted: a.scope === 'link' }]">
-                {{ a.address }}/{{ a.prefix }}<span v-if="a.dynamic" class="muted" title="From DHCP or the router"> (auto)</span>
-              </span>
-              <span v-if="!i.addresses.length" class="muted">–</span>
-            </td>
-            <td class="num">{{ speed(i.speed) || '–' }}</td>
-            <td class="num">{{ bytes(i.rx) }}</td>
-            <td class="num">{{ bytes(i.tx) }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <div class="card__body net-facts">
-      <p>
-        <span class="muted">Gateway</span>
-        <template v-if="network.gateways.length">
-          <span v-for="g in network.gateways" :key="g.address" class="mono">{{ g.address }} <span class="muted">via {{ g.interface }}</span></span>
-        </template>
-        <span v-else class="bad-text">none: this machine cannot reach the internet</span>
-      </p>
-      <p>
-        <span class="muted">DNS</span>
-        <span v-for="d in network.dns" :key="d" class="mono">{{ d }}</span>
-        <span v-if="!network.dns.length" class="bad-text">none</span>
-      </p>
-    </div>
-    <NetworkSetup :interfaces="network.interfaces" @unauthorized="emit('unauthorized')" @changed="load" />
-  </section>
+  <NetworkCard v-if="network" :network="network" @unauthorized="emit('unauthorized')" @changed="load" />
 </template>
