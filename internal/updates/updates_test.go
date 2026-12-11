@@ -192,3 +192,25 @@ func TestSetAuto(t *testing.T) {
 		t.Errorf("overridden: %v", err)
 	}
 }
+
+// TestInstallPackage: only names from Installable, apt with --no-remove,
+// and the job named after what was asked.
+func TestInstallPackage(t *testing.T) {
+	m, f, _ := setup(t)
+	ctx := context.Background()
+	if err := m.InstallPackage(ctx, "openssh-server; rm -rf /"); err == nil {
+		t.Fatal("installed a name that is not in the list")
+	}
+	if err := m.InstallPackage(ctx, "msmtp-mta"); err != nil {
+		t.Fatal(err)
+	}
+	run := f.calls[len(f.calls)-1]
+	if !strings.HasPrefix(run, "systemd-run --unit=byonas-apt.service") || !strings.Contains(run, "byonas: install:msmtp-mta ") ||
+		!strings.Contains(run, "apt-get update && apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --no-remove install msmtp-mta bsd-mailx; echo") {
+		t.Errorf("ran %s", run)
+	}
+	os.WriteFile(m.LogFile, []byte("byonas: install:msmtp-mta 1796990000\nSetting up msmtp-mta ...\nbyonas: exit 0\n"), 0o644)
+	if j := m.Job(ctx); j == nil || j.What != "install:msmtp-mta" || !j.OK || j.Running {
+		t.Errorf("job %+v", j)
+	}
+}

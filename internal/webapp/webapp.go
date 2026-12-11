@@ -113,6 +113,8 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/updates", a.requireSession(a.updates))
 	mux.HandleFunc("POST /api/updates/refresh", a.requireSession(act[struct{}](a, "updates.refresh", nil)))
 	mux.HandleFunc("POST /api/updates/install", a.requireSession(act[updates.InstallArgs](a, "updates.install", nil)))
+	mux.HandleFunc("POST /api/packages/install", a.requireSession(act[updates.PackageArgs](a, "packages.install", nil)))
+	mux.HandleFunc("GET /api/packages/job", a.requireSession(a.packageJob))
 	mux.HandleFunc("PUT /api/updates/auto", a.requireSession(act[updates.AutoArgs](a, "updates.auto", nil)))
 	mux.HandleFunc("POST /api/system/reboot", a.requireSession(act[struct{}](a, "updates.reboot", nil)))
 	mux.HandleFunc("GET /api/network", a.requireSession(a.network))

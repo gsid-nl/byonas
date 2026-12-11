@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { bootWireguard, deleteWireguard, getWireguard, keepWireguard, turnWireguard, Unauthorized, type WgStatus, type WgTunnel } from './api'
 import { ago, bytes } from './format'
 import Icon from './Icon.vue'
+import InstallButton from './InstallButton.vue'
 import { useLive } from './live'
 import WireguardDialog from './WireguardDialog.vue'
 
@@ -93,8 +94,8 @@ async function saved() {
     <div v-if="error || (status && !status.installed)" class="card__body">
       <pre v-if="error" class="error console" role="alert">{{ error }}</pre>
       <div v-if="status && !status.installed" class="callout">
-        <p>WireGuard is not installed. Install its tools on the NAS, then come back here:</p>
-        <pre class="console">apt install wireguard-tools</pre>
+        <p>WireGuard is not installed. byonas needs its tools to make and run tunnels.</p>
+        <InstallButton name="wireguard-tools" @done="load">wireguard-tools</InstallButton>
       </div>
     </div>
 

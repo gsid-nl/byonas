@@ -6,6 +6,7 @@ import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
+import InstallButton from './InstallButton.vue'
 import SmbShares from './SmbShares.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
@@ -180,9 +181,10 @@ useLive(load, 15_000)
 
   <template v-if="tab === 'nfs'">
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="status && !status.installed" class="callout callout--warn">
-      The NFS server is not installed. On the NAS, as root: <code>apt install nfs-kernel-server</code>
-    </p>
+    <div v-if="status && !status.installed" class="callout callout--warn">
+      <p>The NFS server is not installed.</p>
+      <InstallButton name="nfs-kernel-server" @done="load">nfs-kernel-server</InstallButton>
+    </div>
     <p v-else-if="status && !status.running" class="callout callout--warn">
       The NFS server is installed but not running, so nothing is shared. On the NAS, as root:
       <code>systemctl enable --now nfs-server</code>

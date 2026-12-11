@@ -17,6 +17,7 @@ import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
+import InstallButton from './InstallButton.vue'
 import { useLive } from './live'
 
 // SMB shares: the sections of /etc/samba/smb.conf, and the Samba passwords
@@ -279,9 +280,10 @@ defineExpose({ load })
     </header>
     <div v-if="error || (status && !(status.installed && status.running))" class="card__body">
       <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <p v-if="status && !status.installed" class="callout callout--warn">
-        Samba is not installed. On the NAS, as root: <code>apt install samba</code>
-      </p>
+      <div v-if="status && !status.installed" class="callout callout--warn">
+        <p>Samba is not installed.</p>
+        <InstallButton name="samba" @done="load">samba</InstallButton>
+      </div>
       <p v-else-if="status && !status.running" class="callout callout--warn">
         Samba is installed but not running, so nothing is shared. On the NAS, as root: <code>systemctl enable --now smbd</code>
       </p>

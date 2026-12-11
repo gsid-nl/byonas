@@ -6,6 +6,7 @@ import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
+import InstallButton from './InstallButton.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
 import { useTab } from './nav'
@@ -169,10 +170,10 @@ useLive(load, 15_000)
       <h2>Mail</h2>
     </header>
     <div class="card__body form-stack">
-      <p v-if="!status.mail.installed || status.mail.sendmail === ''" class="callout callout--warn">
-        msmtp is not installed, so no mail leaves this machine. On the NAS, as root:
-        <code>apt install msmtp-mta bsd-mailx</code>
-      </p>
+      <div v-if="!status.mail.installed || status.mail.sendmail === ''" class="callout callout--warn">
+        <p>msmtp is not installed, so no mail leaves this machine. byonas installs it with bsd-mailx, the mail command zed and smartd use.</p>
+        <InstallButton name="msmtp-mta" @done="load">msmtp-mta bsd-mailx</InstallButton>
+      </div>
       <p v-else-if="status.mail.sendmail !== 'msmtp'" class="callout callout--warn">
         Mail goes through {{ status.mail.sendmail }}, not msmtp. byonas leaves it alone: send root's mail to your address
         there.
@@ -252,10 +253,10 @@ useLive(load, 15_000)
           </HelpForm>
         </form>
       </template>
-      <p v-if="canMail && !status.mail.mail_command" class="callout callout--warn">
-        zed and smartd mail with the mail command, which is not installed. On the NAS, as root:
-        <code>apt install bsd-mailx</code>
-      </p>
+      <div v-if="canMail && !status.mail.mail_command" class="callout callout--warn">
+        <p>zed and smartd mail with the mail command, which is not installed.</p>
+        <InstallButton name="bsd-mailx" @done="load">bsd-mailx</InstallButton>
+      </div>
     </div>
   </section>
 

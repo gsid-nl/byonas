@@ -2349,3 +2349,13 @@ td.empty {
   margin: 0.25rem 0 0;
   padding-left: 1.2rem;
 }
+
+/* The one-click install of a missing package. */
+.install {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.install p {
+  margin: 0;
+}

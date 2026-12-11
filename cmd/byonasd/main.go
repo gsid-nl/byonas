@@ -109,7 +109,7 @@ var reads = []string{
 	"daemon.mode", "auth.login", "auth.account",
 	"system.info", "hardware.info", "hardware.history",
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
-	"disks.list", "services.list", "services.logs", "updates.status",
+	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list",
 	"alerts.status", "shares.list", "smb.list",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions",
@@ -148,6 +148,8 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("updates.status", apt.HandleStatus)
 	srv.Handle("updates.refresh", apt.HandleRefresh)
 	srv.Handle("updates.install", apt.HandleInstall)
+	srv.Handle("packages.install", apt.HandlePackageInstall)
+	srv.Handle("packages.job", apt.HandleJob)
 	srv.Handle("updates.auto", apt.HandleAuto)
 	srv.Handle("updates.reboot", apt.HandleReboot)
 	srv.Handle("network.status", network.NewReader().HandleStatus)

@@ -230,6 +230,13 @@ func (a *app) stackCompose(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (a *app) packageJob(w http.ResponseWriter, r *http.Request) {
+	var out updates.Job
+	if a.call(w, r, "packages.job", nil, &out) {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
 func (a *app) imageVersions(w http.ResponseWriter, r *http.Request) {
 	var out stacks.Versions
 	if a.call(w, r, "stacks.versions", stacks.VersionsArgs{Image: r.URL.Query().Get("image")}, &out) {

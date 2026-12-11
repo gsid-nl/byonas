@@ -20,6 +20,7 @@ import { ago } from './format'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import Icon from './Icon.vue'
+import InstallButton from './InstallButton.vue'
 import NetworkCard from './NetworkCard.vue'
 import VpnCard from './VpnCard.vue'
 import CertCard from './CertCard.vue'
@@ -139,6 +140,10 @@ const JOB: Record<string, string[]> = {
   security: ['Installing the security updates', 'Installed the security updates'],
   all: ['Installing all updates', 'Installed all updates'],
 }
+const jobWords = (what: string) => {
+  const name = what.startsWith('install:') ? what.slice(8) : ''
+  return JOB[what] ?? (name ? [`Installing ${name}`, `Installed ${name}`] : [what, what])
+}
 
 function state(s: ServiceUnit): { text: string; cls: string } {
   if (s.active === 'failed') return { text: 'Failed', cls: 'bad' }
@@ -183,11 +188,11 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
     </header>
     <div class="card__body form-stack">
       <div v-if="job?.running" class="job">
-        <p>{{ JOB[job.what]?.[0] ?? job.what }}…</p>
+        <p>{{ jobWords(job.what)[0] }}…</p>
         <pre class="console">{{ job.output }}</pre>
       </div>
       <details v-else-if="job" :class="['job', { 'job--failed': !job.ok }]" :open="!job.ok">
-        <summary>{{ job.ok ? JOB[job.what]?.[1] : `${JOB[job.what]?.[0] ?? job.what} failed` }} {{ ago(job.started) }}.</summary>
+        <summary>{{ job.ok ? jobWords(job.what)[1] : `${jobWords(job.what)[0]} failed` }} {{ ago(job.started) }}.</summary>
         <pre class="console">{{ job.output }}</pre>
       </details>
 
@@ -257,10 +262,10 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
         :disabled="busy === 'auto' ? { on: 'Saving…', off: 'Saving…' } : undefined"
         @update:model-value="setAuto"
       />
-      <p v-else class="muted small">
-        For automatic security updates, install unattended-upgrades. On the NAS, as root:
-        <code>apt install unattended-upgrades</code>
-      </p>
+      <div v-else class="form-stack">
+        <p class="muted small">For automatic security updates, install unattended-upgrades. Debian switches them on when it installs it; the switch that then shows here turns them off.</p>
+        <InstallButton name="unattended-upgrades" @done="loadUpdates">unattended-upgrades</InstallButton>
+      </div>
     </div>
   </section>
 

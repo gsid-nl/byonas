@@ -350,6 +350,40 @@ func (m *Manager) Install(ctx context.Context, what string) error {
 	return rpc.BadRequest("install security or all")
 }
 
+// Installable are the packages a page may have byonas install, by the name
+// it asks for: the request picks one of these, it never names packages.
+// openresolv and Docker are not here on purpose: the first takes over the
+// machine's resolv.conf, the second needs a choice of where it comes from.
+var Installable = map[string][]string{
+	"wireguard-tools":     {"wireguard-tools"},
+	"nfs-kernel-server":   {"nfs-kernel-server"},
+	"samba":               {"samba"},
+	"msmtp-mta":           {"msmtp-mta", "bsd-mailx"},
+	"bsd-mailx":           {"bsd-mailx"},
+	"unattended-upgrades": {"unattended-upgrades"},
+}
+
+// InstallPackage installs one of Installable in byonas-apt.service, after
+// fetching the package lists. --no-remove: apt stops rather than remove
+// anything, such as another mail server in the way of msmtp-mta.
+func (m *Manager) InstallPackage(ctx context.Context, name string) error {
+	pkgs, ok := Installable[name]
+	if !ok {
+		return rpc.BadRequest("byonas does not install %q", name)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list := strings.Join(pkgs, " ")
+	return m.start(ctx, "install:"+name, "apt-get update && apt-get "+upgradeOpts+" --no-remove install "+list)
+}
+
+// Job returns the last apt run, nil for none.
+func (m *Manager) Job(ctx context.Context) *Job {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.job(ctx)
+}
+
 // SetAuto switches unattended-upgrades on or off in 20auto-upgrades, the
 // file dpkg-reconfigure unattended-upgrades writes, and checks that no
 // other file overrides it.
@@ -416,6 +450,11 @@ type InstallArgs struct {
 	What string `json:"what"`
 }
 
+// PackageArgs are the arguments of packages.install.
+type PackageArgs struct {
+	Name string `json:"name"`
+}
+
 // AutoArgs are the arguments of updates.auto.
 type AutoArgs struct {
 	Enabled bool `json:"enabled"`
@@ -461,6 +500,29 @@ func (m *Manager) HandleInstall(ctx context.Context, raw json.RawMessage) (any, 
 		return nil, err
 	}
 	return struct{}{}, nil
+}
+
+// HandlePackageInstall is packages.install: it starts apt and returns.
+func (m *Manager) HandlePackageInstall(ctx context.Context, raw json.RawMessage) (any, error) {
+	a, err := decode[PackageArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.InstallPackage(ctx, a.Name); err != nil {
+		return nil, err
+	}
+	return struct{}{}, nil
+}
+
+// HandleJob is packages.job: the last apt run, or {} for none.
+func (m *Manager) HandleJob(ctx context.Context, raw json.RawMessage) (any, error) {
+	if err := none(raw); err != nil {
+		return nil, err
+	}
+	if j := m.Job(ctx); j != nil {
+		return j, nil
+	}
+	return Job{}, nil
 }
 
 // HandleAuto is updates.auto.

@@ -588,7 +588,7 @@ export interface AptPackage {
 }
 
 export interface AptJob {
-  what: 'refresh' | 'security' | 'all'
+  what: string // refresh, security, all, or install:<name>
   started: number
   running: boolean
   ok: boolean
@@ -798,3 +798,8 @@ export interface ImageVersions {
 
 export const getImageVersions = (image: string) =>
   request<ImageVersions>('GET', `/api/images/versions?image=${encodeURIComponent(image)}`)
+
+// A package byonas may install, by the name the page knows it by; apt runs
+// in the background, packages.job follows it.
+export const installPackage = (name: string) => request<void>('POST', '/api/packages/install', { name })
+export const getPackageJob = () => request<AptJob | Record<string, never>>('GET', '/api/packages/job')
