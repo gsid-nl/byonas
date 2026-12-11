@@ -6,7 +6,7 @@ singular, English. Opens with what a NAS is for (Guido 2026-12-11). About 1100 w
 
 # Build Your Own NAS: a control panel for plain Debian
 
-A NAS has one job: keep your data safe, and keep it available. Photos, documents, the backups of your other machines, your media library: they live in one place, on disks that are watched, checked and copied, and every device in the house can reach them. Everything else a NAS does, from streaming your videos to running a DNS server, builds on that one job. If the storage can't be trusted, nothing on top of it can.
+A NAS has one job: keep your data safe, and keep it available. Photos, documents, the backups of your other machines, your media library: they live in one place, on disks that are watched, checked and copied, and every device in the house can reach them. Everything else a NAS does, from streaming your videos and browsing your photo library to running a DNS server, builds on that one job. If the storage can't be trusted, nothing on top of it can.
 
 Doing that job well takes two things. The first is building it right: decent disks, ZFS with redundancy, snapshots and scrubs. The second is the part that usually goes wrong: running it. Noticing that a disk is starting to fail before it actually does. Seeing that last night's scrub found errors. Knowing that snapshots really are being taken, and that the updates are done. In my experience, a NAS loses data far more often because nobody saw the warning signs than because the hardware was bad.
 
