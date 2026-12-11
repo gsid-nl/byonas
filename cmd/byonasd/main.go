@@ -29,6 +29,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/overview"
+	"github.com/gsid-nl/byonas/internal/power"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/services"
@@ -114,7 +115,7 @@ var reads = []string{
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
-	"alerts.status", "shares.list", "smb.list",
+	"alerts.status", "shares.list", "smb.list", "power.status",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
@@ -197,6 +198,9 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("alerts.scrubs", mail.HandleScrubs)
 	srv.Handle("alerts.test", mail.HandleTest)
 	srv.Handle("alerts.smartd", mail.HandleSmartd)
+	pw := power.NewManager(log)
+	srv.Handle("power.status", pw.HandleStatus)
+	srv.Handle("power.set", pw.HandleSet)
 	nfs := shares.NewManager(log)
 	srv.Handle("shares.list", nfs.HandleList)
 	srv.Handle("shares.set", nfs.HandleSet)

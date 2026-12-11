@@ -614,6 +614,16 @@ export const setScrubMail = (always: boolean) => request<void>('PUT', '/api/aler
 export const testMail = () => request<void>('POST', '/api/alerts/test', {})
 export const smartdMail = () => request<void>('POST', '/api/alerts/smartd', {})
 
+// What a short press on the power button does, as systemd-logind says;
+// set is what byonas's drop-in sets.
+export interface PowerStatus {
+  action: string
+  set?: string
+}
+
+export const getPower = () => request<PowerStatus>('GET', '/api/power')
+export const setPower = (action: string) => request<void>('PUT', '/api/power', { action })
+
 export interface ServiceUnit {
   unit: string
   description: string

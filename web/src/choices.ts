@@ -869,3 +869,33 @@ export const WG_ROUTES: Topic = {
     },
   ],
 }
+
+export const POWER_BUTTON: Topic = {
+  title: 'The power button',
+  intro: 'What a short press on the power button of the NAS does. systemd-logind handles the press; byonas only tells it what to do.',
+  choices: [
+    {
+      value: 'poweroff',
+      name: 'Shut down',
+      summary: 'A short press shuts the NAS down cleanly: apps and shares stop, everything is written to disk, then the power goes off.',
+      pros: ['The way to turn a NAS off without a screen, a keyboard or this page'],
+      cons: ['A child or a bumped knee turns the NAS off as well'],
+      best: 'Most NAS owners: it is what the button is for, and Debian does it unless told otherwise.',
+    },
+    {
+      value: 'reboot',
+      name: 'Restart',
+      summary: 'A short press restarts the NAS cleanly.',
+      pros: ['A way back when the NAS cannot be reached over the network'],
+      cons: ['No button is left to turn it off cleanly: from then on that is done from this page or over SSH'],
+    },
+    {
+      value: 'ignore',
+      name: 'Nothing',
+      summary: 'A short press does nothing.',
+      pros: ['Nobody turns the NAS off by accident'],
+      cons: ['Holding the button for about 4 seconds still works, and cuts the power like pulling the plug, without shutting down'],
+    },
+  ],
+  note: 'Holding the button for about 4 seconds is up to the motherboard, not Debian: it cuts the power whatever is set here.',
+}

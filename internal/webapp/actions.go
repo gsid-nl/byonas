@@ -14,6 +14,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/openvpn"
+	"github.com/gsid-nl/byonas/internal/power"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
@@ -99,6 +100,13 @@ func (a *app) serviceLogs(w http.ResponseWriter, r *http.Request) {
 func (a *app) updates(w http.ResponseWriter, r *http.Request) {
 	var st updates.Status
 	if a.call(w, r, "updates.status", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+func (a *app) power(w http.ResponseWriter, r *http.Request) {
+	var st power.Status
+	if a.call(w, r, "power.status", nil, &st) {
 		writeJSON(w, http.StatusOK, st)
 	}
 }

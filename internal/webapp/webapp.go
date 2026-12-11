@@ -20,6 +20,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
+	"github.com/gsid-nl/byonas/internal/power"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
@@ -117,6 +118,8 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/packages/job", a.requireSession(a.packageJob))
 	mux.HandleFunc("PUT /api/updates/auto", a.requireSession(act[updates.AutoArgs](a, "updates.auto", nil)))
 	mux.HandleFunc("POST /api/system/reboot", a.requireSession(act[struct{}](a, "updates.reboot", nil)))
+	mux.HandleFunc("GET /api/power", a.requireSession(a.power))
+	mux.HandleFunc("PUT /api/power", a.requireSession(act[power.SetArgs](a, "power.set", nil)))
 	mux.HandleFunc("GET /api/network", a.requireSession(a.network))
 	mux.HandleFunc("GET /api/alerts", a.requireSession(a.alerts))
 	mux.HandleFunc("PUT /api/alerts/mail", a.requireSession(act[alerts.MailArgs](a, "alerts.mail", nil)))
