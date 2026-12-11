@@ -5,6 +5,7 @@ import { bytes, clock, uptime } from './format'
 import Icon from './Icon.vue'
 import TimeChart, { type Series } from './TimeChart.vue'
 import UsageBar from './UsageBar.vue'
+import { fromOverview, hide, hideAll, hiddenCount, showAll, shownNotes } from './notes'
 
 // The first screen answers one question: is my data safe? Everything else on
 // it is there to back up that answer. ZFS is recommended, not required: on a
@@ -30,7 +31,7 @@ async function load() {
     overview.value = await getOverview(inflight.signal)
     error.value = ''
     loadedAt.value = new Date()
-    forgetGone()
+    fromOverview(overview.value)
     loadHistory()
   } catch (e) {
     if ((e as Error).name === 'AbortError') return
@@ -49,26 +50,6 @@ function disks(a: RaidArray): string {
   let s = `${a.working} of ${a.disks}`
   if (a.sync) s += `, ${a.sync} ${a.progress?.toFixed(1)}%`
   return s
-}
-
-// Notes can be dismissed in this browser. A note is known by its text with
-// the numbers left out, so "45% done" stays dismissed at 46%; once a note
-// is gone from the overview its dismissal is forgotten, so it shows again
-// when it comes back.
-const DISMISSED = 'byonas-dismissed-notes'
-const dismissed = ref<string[]>(JSON.parse(localStorage.getItem(DISMISSED) ?? '[]'))
-const noteKey = (n: string) => n.replace(/\d+(?:[.,]\d+)?/g, '#')
-const shownNotes = computed(() => overview.value?.notes.filter((n) => !dismissed.value.includes(noteKey(n))) ?? [])
-const hiddenNotes = computed(() => (overview.value?.notes.length ?? 0) - shownNotes.value.length)
-function keepDismissed(list: string[]) {
-  dismissed.value = list
-  localStorage.setItem(DISMISSED, JSON.stringify(list))
-}
-const dismiss = (n: string) => keepDismissed([...dismissed.value, noteKey(n)])
-const showHidden = () => keepDismissed([])
-function forgetGone() {
-  const keys = overview.value?.notes.map(noteKey) ?? []
-  keepDismissed(dismissed.value.filter((k) => keys.includes(k)))
 }
 
 // The charts: one range for all of them, set in the row above.
@@ -426,13 +407,16 @@ onBeforeUnmount(() => {
         <header class="card__head">
           <h2>Good to know</h2>
           <div class="actions">
-            <button v-if="hiddenNotes" type="button" class="ghost compact small" @click="showHidden">Show {{ hiddenNotes }} hidden</button>
+            <button v-if="hiddenCount" type="button" class="ghost compact small" @click="showAll">Show {{ hiddenCount }} hidden</button>
+            <button type="button" class="ghost compact notes-hide-all" title="Hide all" aria-label="Hide all notes" @click="hideAll">
+              <Icon name="cross" />
+            </button>
           </div>
         </header>
         <div class="card__body">
           <ul class="notes">
             <li v-for="note in shownNotes" :key="note">
-              <button type="button" class="ghost compact note__close" title="Dismiss" :aria-label="`Dismiss: ${note}`" @click="dismiss(note)">
+              <button type="button" class="ghost compact note__close" title="Hide" :aria-label="`Hide: ${note}`" @click="hide(note)">
                 <Icon name="cross" />
               </button>
               {{ note }}

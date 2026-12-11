@@ -156,11 +156,20 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
 
 export interface Session {
   user: string
+  name?: string // the full name, when the account has one
+}
+
+export interface Profile {
+  user: string
+  name?: string
+  home?: string
+  groups: string[]
 }
 
 export const getSession = () => request<Session>('GET', '/api/session')
 export const login = (user: string, password: string) => request<Session>('POST', '/api/login', { user, password })
 export const logout = () => request<void>('POST', '/api/logout')
+export const getProfile = () => request<Profile>('GET', '/api/profile')
 export const getOverview = (signal?: AbortSignal) => request<Overview>('GET', '/api/overview', undefined, signal)
 
 // The last hour (one point per 5 s) or day (per minute), kept by byonasd

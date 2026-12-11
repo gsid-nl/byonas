@@ -249,6 +249,7 @@ type loginRequest struct {
 
 type sessionResponse struct {
 	User string `json:"user"`
+	Name string `json:"name,omitempty"` // the full name, when the account has one
 }
 
 var refusals = map[string]struct {
@@ -339,7 +340,7 @@ func (a *app) startSession(w http.ResponseWriter, r *http.Request, addr, user st
 		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 	})
-	writeJSON(w, http.StatusOK, sessionResponse{User: user})
+	writeJSON(w, http.StatusOK, sessionFor(user))
 }
 
 func (a *app) logout(w http.ResponseWriter, r *http.Request) {
@@ -364,7 +365,7 @@ func (a *app) session(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, apiError{Error: "Not logged in."})
 		return
 	}
-	writeJSON(w, http.StatusOK, sessionResponse{User: user})
+	writeJSON(w, http.StatusOK, sessionFor(user))
 }
 
 func (a *app) currentUser(r *http.Request) (string, bool) {
