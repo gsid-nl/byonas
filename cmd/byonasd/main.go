@@ -123,6 +123,8 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	nc := netconf.NewManager(log)
 	srv.Handle("netconf.list", nc.HandleList)
 	srv.Handle("netconf.set", nc.HandleSet)
+	srv.Handle("netconf.bond", nc.HandleBond)
+	srv.Handle("netconf.unbond", nc.HandleUnbond)
 	srv.Handle("netconf.confirm", nc.HandleConfirm)
 	srv.Handle("netconf.undo", nc.HandleUndo)
 	// A change still pending after a restart had its rollback timer die

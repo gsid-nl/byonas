@@ -204,7 +204,7 @@ func TestChangeConfirmUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	restore, _ = os.ReadFile(filepath.Join(m.StateDir, "pending", "restore.sh"))
-	if !strings.Contains(string(restore), "cat '") || strings.Contains(string(restore), "flush") {
+	if !strings.Contains(string(restore), "install -m 0644 '") || strings.Contains(string(restore), "flush") {
 		t.Errorf("restore.sh of an existing file:\n%s", restore)
 	}
 	if _, err := m.HandleUndo(context.Background(), json.RawMessage(`{}`)); err != nil {
@@ -284,7 +284,7 @@ func TestIfupdownReading(t *testing.T) {
 func TestIfupdownWritesBack(t *testing.T) {
 	f := parseIfupdown("i", installerStatic, "eno1")
 	dhcp := Config{Interface: "eno1", IPv4: Family{Mode: "dhcp", Addresses: []string{}}, IPv6: Family{Mode: "auto", Addresses: []string{}}, DNS: []string{"9.9.9.9"}}
-	text := toIfupdown(f, dhcp)
+	text := toIfupdown(f, dhcp, "allow-hotplug", nil)
 	wantText := strings.Replace(installerStatic, `iface eno1 inet static
 	address 192.168.1.10/24
 	gateway 192.168.1.1
@@ -304,7 +304,7 @@ func TestIfupdownWritesBack(t *testing.T) {
 		{Interface: "eno1", IPv4: Family{Mode: "off", Addresses: []string{}}, IPv6: Family{Mode: "auto", Addresses: []string{}}, DNS: []string{"2001:db8::53"}},
 	} {
 		for _, start := range []string{installerStatic, installerDHCP} {
-			text := toIfupdown(parseIfupdown("i", start, "eno1"), c)
+			text := toIfupdown(parseIfupdown("i", start, "eno1"), c, "allow-hotplug", nil)
 			got, why := fromIfupdown(parseIfupdown("i", text, "eno1"), "eno1")
 			if why != "" || !reflect.DeepEqual(got, c) {
 				t.Errorf("read back:\n%s\ngot %+v (%s)\nwant %+v", text, got, why, c)
@@ -315,20 +315,20 @@ func TestIfupdownWritesBack(t *testing.T) {
 		}
 	}
 	// The DHCP file keeps its IPv6 stanza where it was.
-	if text := toIfupdown(parseIfupdown("i", installerDHCP, "eno1"), dhcp); !strings.HasSuffix(text,
+	if text := toIfupdown(parseIfupdown("i", installerDHCP, "eno1"), dhcp, "allow-hotplug", nil); !strings.HasSuffix(text,
 		"iface eno1 inet dhcp\n\tdns-nameservers 9.9.9.9\n# This is an autoconfigured IPv6 interface\niface eno1 inet6 auto\n") {
 		t.Errorf("dhcp:\n%s", text)
 	}
 	// A port nothing named before comes at the end, raised at boot.
 	text = toIfupdown(parseIfupdown("i", installerDHCP+"\n\n", "eno2"), Config{Interface: "eno2", IPv4: Family{Mode: "static", Addresses: []string{"10.0.0.2/24"}},
-		IPv6: Family{Mode: "auto"}})
+		IPv6: Family{Mode: "auto"}}, "allow-hotplug", nil)
 	if !strings.HasSuffix(text, "iface eno1 inet6 auto\n\nallow-hotplug eno2\niface eno2 inet static\n\taddress 10.0.0.2/24\n") {
 		t.Errorf("new port:\n%s", text)
 	}
 	// A stanza without an auto line gets one.
 	eno3 := dhcp
 	eno3.Interface = "eno3"
-	text = toIfupdown(parseIfupdown("i", "iface eno3 inet dhcp\n", "eno3"), eno3)
+	text = toIfupdown(parseIfupdown("i", "iface eno3 inet dhcp\n", "eno3"), eno3, "allow-hotplug", nil)
 	if !strings.HasPrefix(text, "allow-hotplug eno3\niface eno3 inet dhcp\n") {
 		t.Errorf("unmarked:\n%s", text)
 	}
@@ -371,7 +371,7 @@ func TestIfupdownChange(t *testing.T) {
 	if b, _ := os.ReadFile(ifaces); !strings.HasSuffix(string(b), "allow-hotplug enp0s7\niface enp0s7 inet static\n\taddress 10.0.4.20/24\n\tgateway 10.0.4.2\n") {
 		t.Errorf("interfaces:\n%s", b)
 	}
-	old := filepath.Join(m.StateDir, "pending", "old")
+	old := filepath.Join(m.StateDir, "pending", "old.0")
 	if b, _ := os.ReadFile(old); !strings.Contains(string(b), "iface enp0s7 inet dhcp") {
 		t.Errorf("old copy:\n%s", b)
 	}
@@ -379,7 +379,7 @@ func TestIfupdownChange(t *testing.T) {
 		t.Errorf("apply: %v", f.calls)
 	}
 	restore, _ := os.ReadFile(filepath.Join(m.StateDir, "pending", "restore.sh"))
-	if !strings.Contains(string(restore), "ifdown --force -i '"+filepath.Join(m.StateDir, "pending", "new")+"' enp0s7") {
+	if !strings.Contains(string(restore), "ifdown --force -i '"+filepath.Join(m.StateDir, "pending", "new.0")+"' enp0s7") {
 		t.Errorf("restore.sh:\n%s", restore)
 	}
 

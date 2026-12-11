@@ -104,13 +104,22 @@ func parseIfupdown(path, text, name string) ifupdownFile {
 }
 
 // ifupdownKeys are the options byonas reads and writes, per family and
-// method. dns-search and dns-domain it keeps as they are.
+// method. dns-search and dns-domain it keeps as they are. A bond (with
+// ifenslave) has its bond- options in one of its stanzas; a port of a
+// bond may have an "inet manual" stanza that names the bond.
 var ifupdownKeys = map[string][]string{
 	"inet static":  {"address", "netmask", "gateway", "dns-nameservers", "dns-search", "dns-domain", "mtu"},
 	"inet dhcp":    {"dns-nameservers", "dns-search", "dns-domain"},
 	"inet6 auto":   {"dns-nameservers", "dns-search", "dns-domain"},
 	"inet6 static": {"address", "netmask", "gateway", "dns-nameservers", "dns-search", "dns-domain", "mtu"},
+	"inet manual":  {"bond-master"},
 }
+
+var bondOptions = []string{"bond-slaves", "bond-mode", "bond-miimon", "bond-xmit-hash-policy", "bond-lacp-rate"}
+
+// kernelModes are the bond modes by their number, as ifenslave also takes
+// them.
+var kernelModes = []string{"balance-rr", "active-backup", "balance-xor", "broadcast", "802.3ad", "balance-tlb", "balance-alb"}
 
 // fromIfupdown reads the stanzas of f as the Config of the interface name.
 // why is not empty when byonas would not rewrite them.
@@ -143,14 +152,34 @@ func fromIfupdown(f ifupdownFile, name string) (c Config, why string) {
 			fam = &c.IPv6
 		}
 		fam.Mode = s.method
+		if s.method == "manual" {
+			fam.Mode = "off"
+		}
 		var addrs []string
 		mask := ""
 		for _, o := range s.opts {
-			if !slices.Contains(keys, o.key) {
+			if !slices.Contains(keys, o.key) && (s.method == "manual" || !slices.Contains(bondOptions, o.key)) {
 				refuse("it sets %s for %s %s, which byonas does not handle", o.key, s.family, s.method)
 				continue
 			}
+			if strings.HasPrefix(o.key, "bond-") && o.key != "bond-master" {
+				c.Kind = "bond"
+				if c.Bond == nil {
+					c.Bond = &Bond{Mode: "balance-rr", Ports: []string{}}
+				}
+			}
 			switch o.key {
+			case "bond-master":
+				c.Master = o.value
+			case "bond-slaves":
+				if o.value != "none" {
+					c.Bond.Ports = strings.Fields(o.value)
+				}
+			case "bond-mode":
+				c.Bond.Mode = o.value
+				if n, err := strconv.Atoi(o.value); err == nil && n >= 0 && n < len(kernelModes) {
+					c.Bond.Mode = kernelModes[n]
+				}
 			case "address":
 				addrs = append(addrs, o.value)
 			case "netmask":
@@ -204,6 +233,9 @@ func fromIfupdown(f ifupdownFile, name string) (c Config, why string) {
 			refuse("its %s static stanza has no address", s.family)
 		}
 	}
+	if seen["inet"] && c.IPv4.Mode == "off" && c.Master == "" {
+		refuse("iface %s inet manual does not name a bond", name)
+	}
 	return c, why
 }
 
@@ -243,9 +275,11 @@ func checkIfupdown(c Config) error {
 }
 
 // toIfupdown rewrites f with the stanzas of c, in place of the old ones.
-// A port nothing named before gets an allow-hotplug line, so that it also
-// comes up at boot.
-func toIfupdown(f ifupdownFile, c Config) string {
+// An interface nothing named before gets a mark line, so that it also
+// comes up at boot: allow-hotplug for a port, auto for a bond, which no
+// hotplug event raises. first are options for the first stanza, such as
+// those of a bond.
+func toIfupdown(f ifupdownFile, c Config, mark string, first []keyValue) string {
 	name := c.Interface
 	indent := "\t"
 	var kept []keyValue
@@ -272,6 +306,11 @@ func toIfupdown(f ifupdownFile, c Config) string {
 	addFam := func(family string, fam Family, extra bool) {
 		lines := []string{fmt.Sprintf("iface %s %s %s", name, family, fam.Mode)}
 		opt := func(k, v string) { lines = append(lines, indent+k+" "+v) }
+		if len(out) == 0 {
+			for _, o := range first {
+				opt(o.key, o.value)
+			}
+		}
 		for _, a := range fam.Addresses {
 			opt("address", a)
 		}
@@ -306,7 +345,7 @@ func toIfupdown(f ifupdownFile, c Config) string {
 		for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
 			lines = lines[:len(lines)-1]
 		}
-		lines = append(lines, "", "allow-hotplug "+name)
+		lines = append(lines, "", mark+" "+name)
 		for _, s := range out {
 			lines = append(lines, s.lines...)
 		}
@@ -335,7 +374,7 @@ func toIfupdown(f ifupdownFile, c Config) string {
 			continue
 		}
 		if i == f.stanzas[0].start && !f.marked {
-			lines = append(lines, "allow-hotplug "+name)
+			lines = append(lines, mark+" "+name)
 		}
 		if s.family == "inet6" && !had4 {
 			put("inet")
@@ -433,4 +472,49 @@ func (m *Manager) dnsHook() bool {
 		}
 	}
 	return false
+}
+
+// dropIface takes the interface of f out of its file: its stanzas go, and
+// its name leaves the auto and allow- lines (a line naming nothing else
+// goes too).
+func dropIface(f ifupdownFile, name string) string {
+	skip := map[int]bool{}
+	for _, s := range f.stanzas {
+		for i := s.start; i < s.end; i++ {
+			skip[i] = true
+		}
+	}
+	var lines []string
+	for i, l := range f.lines {
+		if skip[i] {
+			continue
+		}
+		if w := strings.Fields(l); len(w) > 1 && (w[0] == "auto" || strings.HasPrefix(w[0], "allow-")) && slices.Contains(w[1:], name) {
+			rest := slices.DeleteFunc(slices.Clone(w[1:]), func(x string) bool { return x == name })
+			if len(rest) == 0 {
+				continue
+			}
+			l = w[0] + " " + strings.Join(rest, " ")
+		}
+		lines = append(lines, l)
+	}
+	// No run of blank lines where a stanza was.
+	out := lines[:0]
+	for i, l := range lines {
+		if strings.TrimSpace(l) == "" && (i == 0 || strings.TrimSpace(lines[i-1]) == "") {
+			continue
+		}
+		out = append(out, l)
+	}
+	for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+		out = out[:len(out)-1]
+	}
+	return strings.Join(out, "\n") + "\n"
+}
+
+// ifenslave says whether ifupdown can make bonds: the ifenslave package
+// hooks into it.
+func (m *Manager) ifenslave() bool {
+	_, err := os.Stat(filepath.Join(filepath.Dir(m.Interfaces), "if-pre-up.d", "ifenslave"))
+	return err == nil
 }

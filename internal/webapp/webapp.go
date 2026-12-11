@@ -127,6 +127,8 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		func(v *shares.PathArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))
 	mux.HandleFunc("GET /api/network/config", a.requireSession(a.netconf))
 	mux.HandleFunc("PUT /api/network/config/{iface}", a.requireSession(a.netconfSet))
+	mux.HandleFunc("PUT /api/network/bonds/{name}", a.requireSession(a.netconfBond))
+	mux.HandleFunc("DELETE /api/network/bonds/{name}", a.requireSession(a.netconfUnbond))
 	mux.HandleFunc("POST /api/network/undo", a.requireSession(act[struct{}](a, "netconf.undo", nil)))
 	// No session: after an address change the browser comes back on the
 	// new address, where its cookie does not go. The token, handed out

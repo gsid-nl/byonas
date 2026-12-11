@@ -149,6 +149,32 @@ func (a *app) netconfSet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// netconfBond makes or changes a bond and answers with the confirmation
+// token.
+func (a *app) netconfBond(w http.ResponseWriter, r *http.Request) {
+	var args netconf.BondArgs
+	if !readBody(w, r, &args) {
+		return
+	}
+	args.Name = r.PathValue("name")
+	var res netconf.SetResult
+	if a.call(w, r, "netconf.bond", args, &res) {
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+// netconfUnbond takes a bond apart and answers with the confirmation
+// token.
+func (a *app) netconfUnbond(w http.ResponseWriter, r *http.Request) {
+	if !readBody(w, r, &struct{}{}) {
+		return
+	}
+	var res netconf.SetResult
+	if a.call(w, r, "netconf.unbond", netconf.NameArgs{Name: r.PathValue("name")}, &res) {
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
 func (a *app) smb(w http.ResponseWriter, r *http.Request) {
 	var st smb.Status
 	if a.call(w, r, "smb.list", nil, &st) {

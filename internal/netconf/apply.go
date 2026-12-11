@@ -103,23 +103,34 @@ func writeKeepMode(file string, data []byte, mode os.FileMode) error {
 	return os.Rename(tmp.Name(), file)
 }
 
-// plan is one change of a network file: what goes in it, the command
-// line that loads it, and the lines that load the old file again once it
-// is back. In both, {old} and {new} stand for copies of the file as it was
-// (empty when it is new) and as it becomes.
-type plan struct {
-	iface, file string
-	data        []byte
-	mode        os.FileMode // of a new file; 0644 when 0
-	apply       string
-	restore     []string
+// planFile is one file a change writes: data, or nil when the file goes.
+type planFile struct {
+	path string
+	data []byte
+	mode os.FileMode // of a new file; 0644 when 0
 }
 
-// change puts p.data in p.file, keeps what was there for the rollback,
+// plan is one change of the network files: what goes in them, the
+// command line that loads them, and the lines that load the old files
+// again once they are back. In both, {old} and {new} stand for copies of
+// the first file as it was (empty when it is new) and as it becomes.
+type plan struct {
+	iface   string // what the change is about: a port or a bond
+	files   []planFile
+	apply   string
+	restore []string
+}
+
+// oneFile is the plan of a change of a single file.
+func oneFile(iface, path string, data []byte, mode os.FileMode, apply string, restore []string) plan {
+	return plan{iface: iface, files: []planFile{{path, data, mode}}, apply: apply, restore: restore}
+}
+
+// change writes the files of p, keeps what was there for the rollback,
 // arms the rollback for Window from now and has p.apply run after Delay.
 // It returns the token that confirms the change.
 func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
-	iface, file := p.iface, p.file
+	iface := p.iface
 	dir := m.dir()
 	if err := os.RemoveAll(dir); err != nil {
 		return SetResult{}, err
@@ -127,26 +138,34 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return SetResult{}, err
 	}
-	old, err := os.ReadFile(file)
-	existed := err == nil
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return SetResult{}, err
-	}
-	oldCopy, newCopy := filepath.Join(dir, "old"), filepath.Join(dir, "new")
-	if err := os.WriteFile(oldCopy, old, 0o600); err != nil {
-		return SetResult{}, err
-	}
-	if err := os.WriteFile(newCopy, p.data, 0o600); err != nil {
-		return SetResult{}, err
-	}
-	copies := strings.NewReplacer("{old}", quote(oldCopy), "{new}", quote(newCopy))
-
 	var sh strings.Builder
 	fmt.Fprintf(&sh, "#!/bin/sh\n# byonas: the network setup of %s as it was before a change nobody confirmed.\n", iface)
-	if existed {
-		fmt.Fprintf(&sh, "cat %s > %s\n", quote(oldCopy), quote(file))
-	} else {
-		fmt.Fprintf(&sh, "rm -f %s\n", quote(file))
+	var copies *strings.Replacer
+	for i, f := range p.files {
+		old, err := os.ReadFile(f.path)
+		existed := err == nil
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return SetResult{}, err
+		}
+		oldCopy, newCopy := filepath.Join(dir, fmt.Sprintf("old.%d", i)), filepath.Join(dir, fmt.Sprintf("new.%d", i))
+		if err := os.WriteFile(oldCopy, old, 0o600); err != nil {
+			return SetResult{}, err
+		}
+		if err := os.WriteFile(newCopy, f.data, 0o600); err != nil {
+			return SetResult{}, err
+		}
+		if i == 0 {
+			copies = strings.NewReplacer("{old}", quote(oldCopy), "{new}", quote(newCopy))
+		}
+		if existed {
+			fi, err := os.Stat(f.path)
+			if err != nil {
+				return SetResult{}, err
+			}
+			fmt.Fprintf(&sh, "install -m %04o %s %s\n", fi.Mode().Perm(), quote(oldCopy), quote(f.path))
+		} else {
+			fmt.Fprintf(&sh, "rm -f %s\n", quote(f.path))
+		}
 	}
 	for _, r := range p.restore {
 		sh.WriteString(copies.Replace(r) + "\n")
@@ -172,13 +191,29 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 	m.run(ctx, "systemctl", "stop", applyUnit+".timer", rollbackUnit+".timer")
 	m.run(ctx, "systemctl", "reset-failed", applyUnit+".service", rollbackUnit+".service")
 
-	mode := p.mode
-	if mode == 0 {
-		mode = 0o644
+	fail := func(err error) (SetResult, error) {
+		m.run(ctx, "systemctl", "stop", applyUnit+".timer", rollbackUnit+".timer")
+		if _, rerr := m.run(ctx, "/bin/sh", restore); rerr != nil {
+			return SetResult{}, fmt.Errorf("%v; putting the old setup back failed too: %v", err, rerr)
+		}
+		return SetResult{}, &rpc.Error{Code: rpc.CodeFailed, Message: err.Error()}
 	}
-	if err := writeKeepMode(file, p.data, mode); err != nil {
-		os.RemoveAll(dir)
-		return SetResult{}, err
+	for _, f := range p.files {
+		mode := f.mode
+		if mode == 0 {
+			mode = 0o644
+		}
+		var err error
+		if f.data == nil {
+			if err = os.Remove(f.path); errors.Is(err, os.ErrNotExist) {
+				err = nil
+			}
+		} else {
+			err = writeKeepMode(f.path, f.data, mode)
+		}
+		if err != nil {
+			return fail(err)
+		}
 	}
 	// KillMode=process: a DHCP client that ifup starts lives on after
 	// the unit ends.
@@ -186,13 +221,6 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 		a := append([]string{"--unit=" + unit, "--on-active=" + after, "--timer-property=AccuracySec=" + accuracy, "--property=KillMode=process", "--collect", "--quiet"}, args...)
 		_, err := m.run(ctx, "systemd-run", a...)
 		return err
-	}
-	fail := func(err error) (SetResult, error) {
-		m.run(ctx, "systemctl", "stop", applyUnit+".timer", rollbackUnit+".timer")
-		if _, rerr := m.run(ctx, "/bin/sh", restore); rerr != nil {
-			return SetResult{}, fmt.Errorf("%v; putting the old setup back failed too: %v", err, rerr)
-		}
-		return SetResult{}, &rpc.Error{Code: rpc.CodeFailed, Message: err.Error()}
 	}
 	if err := timer(rollbackUnit, fmt.Sprintf("%ds", int(m.Window.Seconds())), "1s", "/bin/sh", restore); err != nil {
 		return fail(fmt.Errorf("arming the rollback: %v", err))

@@ -12,7 +12,7 @@ import (
 var networkdKeys = map[string][]string{
 	"Match":   {"Name", "MACAddress"},
 	"Link":    {"MTUBytes"},
-	"Network": {"DHCP", "Address", "Gateway", "DNS", "IPv6AcceptRA", "LinkLocalAddressing"},
+	"Network": {"DHCP", "Address", "Gateway", "DNS", "IPv6AcceptRA", "LinkLocalAddressing", "Bond"},
 	"Address": {"Address"},
 	"Route":   {"Gateway", "Destination"},
 }
@@ -122,6 +122,8 @@ func fromNetworkd(text, name, mac string) (c Config, why string) {
 					}
 					c.DNS = append(c.DNS, a.String())
 				}
+			case "Network.Bond":
+				c.Master = kv.value
 			case "Network.IPv6AcceptRA":
 				if _, ok := parseBool(kv.value); !ok {
 					refuse("IPv6AcceptRA=%s is not yes or no", kv.value)
@@ -223,4 +225,76 @@ func toNetworkd(c Config, match []keyValue, header []string) string {
 	}
 	f.sections = append(f.sections, unitSection{name: "Network", keys: n})
 	return f.format()
+}
+
+// bondKeys are the settings of a bond's .netdev that byonas reads and
+// writes.
+var bondKeys = map[string][]string{
+	"NetDev": {"Name", "Kind", "MACAddress"},
+	"Bond":   {"Mode", "MIIMonitorSec", "TransmitHashPolicy", "LACPTransmitRate"},
+}
+
+// fromNetdev reads a bond's .netdev file: its name and mode. why is not
+// empty when byonas would not write it back.
+func fromNetdev(text string) (name, mode, why string) {
+	f := parseUnit(text)
+	why = f.odd
+	kind := ""
+	for _, s := range f.sections {
+		known, ok := bondKeys[s.name]
+		if !ok {
+			if why == "" {
+				why = fmt.Sprintf("its .netdev has a [%s] section, which byonas does not handle", s.name)
+			}
+			continue
+		}
+		for _, kv := range s.keys {
+			if !slices.Contains(known, kv.key) {
+				if why == "" {
+					why = fmt.Sprintf("its .netdev sets %s in [%s], which byonas does not handle", kv.key, s.name)
+				}
+				continue
+			}
+			switch kv.key {
+			case "Name":
+				name = kv.value
+			case "Kind":
+				kind = kv.value
+			case "Mode":
+				mode = kv.value
+			}
+		}
+	}
+	if kind != "bond" && why == "" {
+		why = "its .netdev is not of a bond"
+	}
+	if mode == "" {
+		mode = "balance-rr" // the kernel's default
+	}
+	return name, mode, why
+}
+
+// toNetdev writes the .netdev of a bond. mac is the hardware address it
+// takes, that of its first port: a DHCP server then knows it as before.
+// MIIMonitorSec has the bond watch the links of its ports, which the
+// kernel does not do by default.
+func toNetdev(name, mac, mode string, header []string) string {
+	nd := []keyValue{{"Name", name}, {"Kind", "bond"}}
+	if mac != "" {
+		nd = append(nd, keyValue{"MACAddress", mac})
+	}
+	b := []keyValue{{"Mode", mode}, {"MIIMonitorSec", "100ms"}}
+	if mode == "802.3ad" {
+		b = append(b, keyValue{"LACPTransmitRate", "fast"}, keyValue{"TransmitHashPolicy", "layer3+4"})
+	}
+	return unitFile{header: header, sections: []unitSection{{name: "NetDev", keys: nd}, {name: "Bond", keys: b}}}.format()
+}
+
+// toBondPort writes the .network of a port of the bond: no addresses of
+// its own, only the bond it is part of.
+func toBondPort(port, bond string, match []keyValue, header []string) string {
+	if match == nil {
+		match = []keyValue{{"Name", port}}
+	}
+	return unitFile{header: header, sections: []unitSection{{name: "Match", keys: match}, {name: "Network", keys: []keyValue{{"Bond", bond}}}}}.format()
 }

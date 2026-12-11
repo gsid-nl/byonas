@@ -104,6 +104,20 @@ func ethernet(doc *yaml.Node, id string) *yaml.Node {
 	return mapGet(mapGet(mapGet(root(doc), "network"), "ethernets"), id)
 }
 
+// npEntry returns the entry of id under network.ethernets or network.bonds,
+// and which of the two.
+func npEntry(doc *yaml.Node, id string) (*yaml.Node, string) {
+	for _, sec := range []string{"ethernets", "bonds"} {
+		if n := mapGet(mapGet(mapGet(root(doc), "network"), sec), id); n != nil {
+			return n, sec
+		}
+	}
+	return nil, ""
+}
+
+// bondParams are the parameters of a bond byonas reads and writes.
+var bondParams = []string{"mode", "mii-monitor-interval", "lacp-rate", "transmit-hash-policy"}
+
 // netplanKeep are the settings of an entry byonas leaves as they are.
 var netplanKeep = []string{"match", "set-name", "optional", "wakeonlan", "macaddress", "dhcp-identifier", "critical", "renderer"}
 
@@ -224,6 +238,29 @@ func fromNetplan(n *yaml.Node, name string) (c Config, why string) {
 			c.MTU = m
 		case "link-local":
 			linkLocal, hasLinkLocal = scalars(k, v), true
+		case "interfaces":
+			if c.Bond == nil {
+				c.Bond = &Bond{Mode: "balance-rr"}
+			}
+			c.Kind, c.Bond.Ports = "bond", scalars(k, v)
+		case "parameters":
+			if c.Bond == nil {
+				c.Bond = &Bond{Mode: "balance-rr"}
+			}
+			c.Kind = "bond"
+			if v.Kind != yaml.MappingNode {
+				refuse("parameters is not a mapping")
+				continue
+			}
+			for j := 0; j+1 < len(v.Content); j += 2 {
+				p := v.Content[j].Value
+				switch {
+				case !slices.Contains(bondParams, p):
+					refuse("it sets the bond parameter %s, which byonas does not handle", p)
+				case p == "mode":
+					c.Bond.Mode = v.Content[j+1].Value
+				}
+			}
 		default:
 			if !slices.Contains(netplanKeep, k) {
 				refuse("it sets %s, which byonas does not handle", k)
@@ -342,8 +379,15 @@ func (m *Manager) netplanConfig(name, mac, id string) Config {
 		c.File, c.Why = f.path, why
 		return c
 	}
-	got, why := fromNetplan(ethernet(&f.doc, id), name)
+	n, sec := npEntry(&f.doc, id)
+	got, why := fromNetplan(n, name)
 	got.MAC, got.Stack, got.File, got.id = mac, "netplan", f.path, id
+	if sec == "bonds" {
+		got.Kind = "bond"
+		if got.Bond == nil {
+			got.Bond = &Bond{Mode: "balance-rr", Ports: []string{}}
+		}
+	}
 	got.Editable, got.Why = why == "", why
 	if got.Editable {
 		got.Writer = "netplan"
@@ -362,19 +406,20 @@ func (m *Manager) netplanFile(id string) (npFile, string) {
 		if r := mapGet(mapGet(root(&f.doc), "network"), "renderer"); r != nil && r.Value != "networkd" {
 			return f, "netplan hands the network to " + r.Value + " in " + f.path
 		}
-		if ethernet(&f.doc, id) != nil {
+		if n, _ := npEntry(&f.doc, id); n != nil {
 			with = append(with, f)
 		}
 	}
 	switch {
 	case len(with) == 0:
-		return npFile{}, "no netplan file names " + id + " under ethernets"
+		return npFile{}, "no netplan file names " + id + " under ethernets or bonds"
 	case len(with) > 1:
 		return with[0], "netplan files " + with[0].path + " and " + with[1].path + " both set it up"
 	case filepath.Dir(with[0].path) != m.NetplanDirs[1]:
 		return with[0], "its netplan file is not in " + m.NetplanDirs[1] + ", where byonas would change it"
 	}
-	if r := mapGet(ethernet(&with[0].doc, id), "renderer"); r != nil && r.Value != "networkd" {
+	n, _ := npEntry(&with[0].doc, id)
+	if r := mapGet(n, "renderer"); r != nil && r.Value != "networkd" {
 		return with[0], "netplan hands it to " + r.Value
 	}
 	return with[0], ""
@@ -387,7 +432,8 @@ func (m *Manager) netplanPlan(ctx context.Context, cur, c Config, id string) (pl
 	if why != "" {
 		return plan{}, rpc.BadRequest("%s", why)
 	}
-	toNetplan(ethernet(&f.doc, id), c)
+	n, _ := npEntry(&f.doc, id)
+	toNetplan(n, c)
 	data, err := encodeYAML(&f.doc)
 	if err != nil {
 		return plan{}, err
@@ -396,9 +442,9 @@ func (m *Manager) netplanPlan(ctx context.Context, cur, c Config, id string) (pl
 		return plan{}, err
 	}
 	i := c.Interface
-	return plan{iface: i, file: f.path, data: data, mode: 0o600,
-		apply:   "netplan generate && networkctl reload && networkctl reconfigure " + i,
-		restore: []string{"netplan generate", "networkctl reload", "networkctl reconfigure " + i}}, nil
+	return oneFile(i, f.path, data, 0o600,
+		"netplan generate && networkctl reload && networkctl reconfigure "+i,
+		[]string{"netplan generate", "networkctl reload", "networkctl reconfigure " + i}), nil
 }
 
 // netplanTry has netplan generate read all its files with data in place of

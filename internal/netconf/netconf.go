@@ -50,8 +50,14 @@ type Config struct {
 	NewFile  string `json:"new_file,omitempty"`
 	// Writer is the stack byonas writes the change for: networkd or
 	// ifupdown.
-	Writer string   `json:"writer,omitempty"`
-	id     string   // of its netplan entry
+	Writer string `json:"writer,omitempty"`
+	id     string // of its netplan entry
+	netdev string // of a networkd bond: its .netdev file
+	// Kind is bond for a bond, empty for an ethernet port; Bond is its
+	// mode and ports. Master is the bond a port is part of.
+	Kind   string   `json:"kind,omitempty"`
+	Bond   *Bond    `json:"bond,omitempty"`
+	Master string   `json:"master,omitempty"`
 	IPv4   Family   `json:"ipv4"`
 	IPv6   Family   `json:"ipv6"`
 	DNS    []string `json:"dns"`
@@ -109,6 +115,7 @@ type link struct {
 	Type        string `json:"Type"`
 	Kind        string `json:"Kind"`
 	NetworkFile string `json:"NetworkFile"`
+	NetDevFile  string `json:"NetDevFile"`
 	Setup       string `json:"AdministrativeState"`
 	RawMAC      []int  `json:"HardwareAddress"`
 	noNetworkd  bool   // networkd does not run
@@ -160,19 +167,16 @@ func (m *Manager) links(ctx context.Context) ([]link, error) {
 				fmt.Sscanf(p, "%x", &b)
 				mac = append(mac, b)
 			}
-			t := l.LinkType
-			if t == "ether" && k != "" {
-				t = k
-			}
-			doc.Interfaces = append(doc.Interfaces, link{Name: l.Name, Type: t, Setup: "unmanaged", RawMAC: mac, noNetworkd: true})
+			doc.Interfaces = append(doc.Interfaces, link{Name: l.Name, Type: l.LinkType, Kind: k, Setup: "unmanaged", RawMAC: mac, noNetworkd: true})
 		}
 	} else if err := json.Unmarshal(out, &doc); err != nil {
 		return nil, fmt.Errorf("networkctl: %v", err)
 	}
 	var list []link
 	for _, l := range doc.Interfaces {
-		// Ethernet ports only: no loopback, bridges, veths or tunnels.
-		if l.Type != "ether" || l.Kind != "" || dockerName.MatchString(l.Name) {
+		// Ethernet ports and bonds only: no loopback, bridges, veths or
+		// tunnels.
+		if l.Type != "ether" || (l.Kind != "" && l.Kind != "bond") || dockerName.MatchString(l.Name) {
 			continue
 		}
 		list = append(list, l)
@@ -195,6 +199,8 @@ func (m *Manager) config(l link) Config {
 		return c
 	}
 	switch {
+	case l.Kind == "bond":
+		return m.networkdBond(l, c)
 	case l.noNetworkd && m.ifupdownInstalled():
 		c.Why = "nothing sets this interface up"
 		c.Editable, c.NewFile, c.Writer = true, m.Interfaces, "ifupdown"
@@ -265,12 +271,67 @@ func (m *Manager) List(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	st := Status{Configs: []Config{}}
-	for _, l := range links {
-		st.Configs = append(st.Configs, m.config(l))
-	}
+	st := Status{Configs: m.configs(links)}
 	st.Pending = m.pending()
 	return st, nil
+}
+
+// configs reads the setup of each link, and ties bonds and their ports
+// together: a bond lists its ports, and a port names its bond and is
+// changed through it.
+func (m *Manager) configs(links []link) []Config {
+	list := make([]Config, 0, len(links))
+	for _, l := range links {
+		list = append(list, m.config(l))
+	}
+	// netplan names a bond's ports by their entries, which need not be
+	// the names of the interfaces.
+	byID := map[string]string{}
+	for _, c := range list {
+		if c.id != "" {
+			byID[c.id] = c.Interface
+		}
+	}
+	for i := range list {
+		b := &list[i]
+		if b.Kind != "bond" {
+			continue
+		}
+		if b.Bond == nil {
+			b.Bond = &Bond{}
+		}
+		if b.Stack == "netplan" {
+			for k, id := range b.Bond.Ports {
+				if n, ok := byID[id]; ok {
+					b.Bond.Ports[k] = n
+				}
+			}
+		}
+		if b.Editable && !slices.Contains(bondModes, b.Bond.Mode) {
+			b.Editable, b.Writer = false, ""
+			b.Why = "it is in mode " + b.Bond.Mode + ", which byonas does not write"
+		}
+		for _, p := range list {
+			if p.Master == b.Interface && !slices.Contains(b.Bond.Ports, p.Interface) {
+				b.Bond.Ports = append(b.Bond.Ports, p.Interface)
+			}
+		}
+		if b.Bond.Ports == nil {
+			b.Bond.Ports = []string{}
+		}
+		for j := range list {
+			if slices.Contains(b.Bond.Ports, list[j].Interface) {
+				list[j].Master = b.Interface
+			}
+		}
+	}
+	for i := range list {
+		if list[i].Master != "" {
+			list[i].Editable, list[i].NewFile = false, ""
+			list[i].Why = "it is a port of " + list[i].Master + ": change the bond"
+		}
+	}
+	return list
 }
 
 var ifName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
@@ -400,11 +461,15 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(links, func(l link) bool { return l.Name == c.Interface })
+	all := m.configs(links)
+	i := slices.IndexFunc(all, func(x Config) bool { return x.Interface == c.Interface })
 	if i < 0 {
-		return nil, rpc.BadRequest("there is no ethernet port %s", c.Interface)
+		return nil, rpc.BadRequest("there is no ethernet port or bond %s", c.Interface)
 	}
-	cur := m.config(links[i])
+	cur := all[i]
+	if cur.Kind == "bond" {
+		return nil, rpc.BadRequest("%s is a bond: change it with netconf.bond", c.Interface)
+	}
 	if !cur.Editable {
 		return nil, rpc.BadRequest("byonas leaves %s alone: %s", c.Interface, cur.Why)
 	}
@@ -424,7 +489,7 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	m.Log.Info("network change waits for confirmation", "interface", c.Interface, "file", p.file, "ipv4", c.IPv4.Mode, "ipv6", c.IPv6.Mode)
+	m.Log.Info("network change waits for confirmation", "interface", c.Interface, "file", p.files[0].path, "ipv4", c.IPv4.Mode, "ipv6", c.IPv6.Mode)
 	return res, nil
 }
 
@@ -448,9 +513,9 @@ func (m *Manager) networkdPlan(cur, c Config) (plan, error) {
 		// Nothing set the interface up before: its addresses go too.
 		cleanup = []string{"ip address flush dev " + c.Interface + " scope global"}
 	}
-	return plan{iface: c.Interface, file: file, data: []byte(text),
-		apply:   "networkctl reload && networkctl reconfigure " + c.Interface,
-		restore: append([]string{"networkctl reload", "networkctl reconfigure " + c.Interface}, cleanup...)}, nil
+	return oneFile(c.Interface, file, []byte(text), 0,
+		"networkctl reload && networkctl reconfigure "+c.Interface,
+		append([]string{"networkctl reload", "networkctl reconfigure " + c.Interface}, cleanup...)), nil
 }
 
 // ifupdownPlan writes c as the interface's stanzas. ifdown takes the
@@ -470,9 +535,9 @@ func (m *Manager) ifupdownPlan(cur, c Config) (plan, error) {
 	// --force and the flush: also when an earlier ifup failed halfway, and
 	// ifupdown's state does not know the interface is up.
 	i := c.Interface
-	return plan{iface: i, file: f.path, data: []byte(toIfupdown(f, c)),
-		apply:   "ifdown --force -i {old} " + i + " 2>/dev/null; ip address flush dev " + i + " scope global; ifup " + i,
-		restore: []string{"ifdown --force -i {new} " + i + " 2>/dev/null", "ip address flush dev " + i + " scope global", "ifup " + i + " 2>/dev/null"}}, nil
+	return oneFile(i, f.path, []byte(toIfupdown(f, c, "allow-hotplug", nil)), 0,
+		"ifdown --force -i {old} "+i+" 2>/dev/null; ip address flush dev "+i+" scope global; ifup "+i,
+		[]string{"ifdown --force -i {new} " + i + " 2>/dev/null", "ip address flush dev " + i + " scope global", "ifup " + i + " 2>/dev/null"}), nil
 }
 
 // HandleConfirm is netconf.confirm: the change stays.
