@@ -578,6 +578,7 @@ export interface AlertSender {
   ok: boolean
   text: string
   fix?: string
+  action?: 'smartd-mail' // what byonas fixes itself, with a button
 }
 
 export interface AlertsStatus {
@@ -611,6 +612,7 @@ export const getAlerts = () => request<AlertsStatus>('GET', '/api/alerts')
 export const setMail = (m: MailSettings) => request<void>('PUT', '/api/alerts/mail', m)
 export const setScrubMail = (always: boolean) => request<void>('PUT', '/api/alerts/scrubs', { always })
 export const testMail = () => request<void>('POST', '/api/alerts/test', {})
+export const smartdMail = () => request<void>('POST', '/api/alerts/smartd', {})
 
 export interface ServiceUnit {
   unit: string

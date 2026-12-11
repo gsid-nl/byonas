@@ -122,6 +122,7 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("PUT /api/alerts/mail", a.requireSession(act[alerts.MailArgs](a, "alerts.mail", nil)))
 	mux.HandleFunc("PUT /api/alerts/scrubs", a.requireSession(act[alerts.ScrubArgs](a, "alerts.scrubs", nil)))
 	mux.HandleFunc("POST /api/alerts/test", a.requireSession(act[struct{}](a, "alerts.test", nil)))
+	mux.HandleFunc("POST /api/alerts/smartd", a.requireSession(act[struct{}](a, "alerts.smartd", nil)))
 	mux.HandleFunc("POST /api/disks/{disk}/erase", a.requireSession(act(a, "disks.erase",
 		func(v *disks.EraseArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
 	mux.HandleFunc("GET /api/shares", a.requireSession(a.shares))

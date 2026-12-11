@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { getAlerts, getOverview, setMail, setScrubMail, testMail, Unauthorized, type AlertsStatus, type MailSettings, type Overview, type WatchedAlert } from './api'
+import { getAlerts, getOverview, setMail, setScrubMail, smartdMail, testMail, Unauthorized, type AlertsStatus, type MailSettings, type Overview, type WatchedAlert } from './api'
 import { ago, hours } from './format'
 import { MAIL_SECURITY, SCRUB_MAIL } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
@@ -109,6 +109,18 @@ async function scrubMail(v: string) {
   busy.value = 'scrubs'
   try {
     await setScrubMail(v === 'always')
+    status.value = await getAlerts()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function smartd() {
+  busy.value = 'smartd'
+  try {
+    await smartdMail()
     status.value = await getAlerts()
   } catch (e) {
     fail(e)
@@ -283,6 +295,10 @@ useLive(load, 15_000)
           <strong>{{ SENDERS[s.id] }}</strong>
           <p class="small">{{ s.text }}</p>
           <p v-if="s.fix" class="small muted">To fix, as root: <code>{{ s.fix }}</code></p>
+          <p v-if="s.action === 'smartd-mail'" class="form-row">
+            <button type="button" class="compact" :disabled="busy === 'smartd'" @click="smartd">{{ busy === 'smartd' ? 'Turning on…' : 'Mail from smartd' }}</button>
+            <span class="small muted">Adds -m root to /etc/smartd.conf, as Debian's own file has it; smartd then mails root like zed does.</span>
+          </p>
           <ul v-if="s.id === 'byonas' && status.open.length" class="watched small">
             <li v-for="a in status.open" :key="a.key">
               <strong>{{ a.subject }}</strong> <span class="muted">{{ watched(a) }}</span>

@@ -196,6 +196,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("alerts.mail", mail.HandleMail)
 	srv.Handle("alerts.scrubs", mail.HandleScrubs)
 	srv.Handle("alerts.test", mail.HandleTest)
+	srv.Handle("alerts.smartd", mail.HandleSmartd)
 	nfs := shares.NewManager(log)
 	srv.Handle("shares.list", nfs.HandleList)
 	srv.Handle("shares.set", nfs.HandleSet)

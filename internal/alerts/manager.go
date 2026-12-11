@@ -52,6 +52,8 @@ type Sender struct {
 	OK   bool   `json:"ok"`
 	Text string `json:"text"`          // what it mails, or why it does not
 	Fix  string `json:"fix,omitempty"` // a command that fixes it, as root
+	// Action is what byonas can fix itself, with a button: "smartd-mail".
+	Action string `json:"action,omitempty"`
 }
 
 // Status is what alerts.status returns.
@@ -85,6 +87,7 @@ func (s Status) Notes() []string {
 type Manager struct {
 	Conf, Aliases                string // /etc/msmtprc, /etc/aliases (when the file names none)
 	Zed, Smartd, Mdadm, Cron     string
+	SmartdRunner                 string // Debian's smartd-runner, which mails through run.d
 	Timers                       string // where enabled systemd timers are linked
 	SendmailPath, Msmtp, MailCmd string
 	// WatchFile keeps the alerts byonas itself mails (Watch).
@@ -103,6 +106,7 @@ func NewManager(log *slog.Logger) *Manager {
 		Aliases:      "/etc/aliases",
 		Zed:          "/etc/zfs/zed.d/zed.rc",
 		Smartd:       "/etc/smartd.conf",
+		SmartdRunner: "/usr/share/smartmontools/smartd-runner",
 		Mdadm:        "/etc/mdadm/mdadm.conf",
 		Cron:         "/etc/cron.d/zfsutils-linux",
 		Timers:       "/etc/systemd/system/timers.target.wants",
@@ -320,7 +324,7 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 		case !running:
 			s.Text, s.Fix = "smartd is not running: SMART warnings of the disks are not mailed.", "systemctl enable --now smartmontools"
 		case to == "":
-			s.Text = "smartd mails nobody: no line in " + m.Smartd + " has -m (Debian's DEVICESCAN line has -m root)."
+			s.Text, s.Action = "smartd mails nobody: no line in "+m.Smartd+" has -m (Debian's DEVICESCAN line has -m root).", "smartd-mail"
 		case !ml.MailCommand:
 			s.Text, s.Fix = "smartd mails with the mail command, which is not installed.", mailFix
 		default:
@@ -589,6 +593,65 @@ func (m *Manager) SetScrubs(always bool) error {
 	return nil
 }
 
+// SmartdMail makes smartd mail root, the way Debian's own smartd.conf
+// does, and has smartd read its config again.
+func (m *Manager) SmartdMail(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	conf, err := readLines(m.Smartd)
+	if err != nil {
+		return err
+	}
+	if conf == nil {
+		return rpc.Unavailable("there is no %s: is smartmontools installed?", m.Smartd)
+	}
+	out, changed, err := smartdAddMail(conf, exists(m.SmartdRunner), m.SmartdRunner)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return nil
+	}
+	if err := writeLines(m.Smartd, out, 0o644, false); err != nil {
+		return err
+	}
+	if b, err := m.run(ctx, nil, "systemctl", "reload-or-restart", "smartmontools"); err != nil {
+		return &rpc.Error{Code: rpc.CodeFailed, Message: "smartd did not read the change: " + strings.TrimSpace(string(b))}
+	}
+	m.Log.Info("smartd mails root")
+	return nil
+}
+
+// smartdAddMail gives every DEVICESCAN and device line without -m the
+// -m root of Debian's smartd.conf, and its -M exec of smartd-runner when
+// that exists: the runner hands a warning to /etc/smartmontools/run.d,
+// which mails it. A DEFAULT line is left alone, as the lines after it
+// get their own -m.
+func smartdAddMail(conf []string, runner bool, runnerPath string) ([]string, bool, error) {
+	out := slices.Clone(conf)
+	changed := false
+	for i, l := range out {
+		t := strings.TrimSpace(l)
+		if t == "" || t[0] == '#' {
+			continue
+		}
+		if strings.HasSuffix(t, "\\") {
+			return nil, false, rpc.BadRequest("smartd.conf continues a line with \\: byonas does not edit such a file")
+		}
+		f := strings.Fields(t)
+		if f[0] == "DEFAULT" || slices.Contains(f, "-m") {
+			continue
+		}
+		add := " -m root"
+		if runner && !slices.Contains(f, "-M") {
+			add += " -M exec " + runnerPath
+		}
+		out[i] = strings.TrimRight(l, " \t") + add
+		changed = true
+	}
+	return out, changed, nil
+}
+
 // Test mails root through msmtp, the way the alerts go, and returns what
 // msmtp said when that failed.
 func (m *Manager) Test(ctx context.Context) error {
@@ -661,6 +724,17 @@ func (m *Manager) HandleScrubs(ctx context.Context, raw json.RawMessage) (any, e
 		return nil, err
 	}
 	if err := m.SetScrubs(a.Always); err != nil {
+		return nil, err
+	}
+	return struct{}{}, nil
+}
+
+// HandleSmartd is alerts.smartd.
+func (m *Manager) HandleSmartd(ctx context.Context, raw json.RawMessage) (any, error) {
+	if _, err := decode[struct{}](raw); err != nil {
+		return nil, err
+	}
+	if err := m.SmartdMail(ctx); err != nil {
 		return nil, err
 	}
 	return struct{}{}, nil

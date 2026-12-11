@@ -353,3 +353,42 @@ func TestTest(t *testing.T) {
 		t.Errorf("failed test: %v", err)
 	}
 }
+
+func TestSmartdAddMail(t *testing.T) {
+	const runner = "/usr/share/smartmontools/smartd-runner"
+	conf := []string{
+		"# smartd.conf",
+		"DEFAULT -n standby",
+		"DEVICESCAN -a -o on -S on -n standby,q -s S/../.././02 -W 4,45,55 ",
+		"/dev/sdb -a -m admin@example.com",
+		"/dev/sdc -a -M daily",
+	}
+	out, changed, err := smartdAddMail(conf, true, runner)
+	if err != nil || !changed {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	want := []string{
+		"# smartd.conf",
+		"DEFAULT -n standby",
+		"DEVICESCAN -a -o on -S on -n standby,q -s S/../.././02 -W 4,45,55 -m root -M exec " + runner,
+		"/dev/sdb -a -m admin@example.com",
+		"/dev/sdc -a -M daily -m root",
+	}
+	if !slices.Equal(out, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(out, "\n"), strings.Join(want, "\n"))
+	}
+	if smartdAddress(out) != "root" {
+		t.Errorf("address after = %q", smartdAddress(out))
+	}
+
+	if out, _, _ := smartdAddMail([]string{"DEVICESCAN -a"}, false, runner); out[0] != "DEVICESCAN -a -m root" {
+		t.Errorf("without runner: %q", out[0])
+	}
+	if _, changed, _ := smartdAddMail(want, true, runner); changed {
+		t.Error("a file where every line mails changed")
+	}
+	var rpcErr *rpc.Error
+	if _, _, err := smartdAddMail([]string{"/dev/sda -a \\", "  -s L/../../7/03"}, true, runner); !errors.As(err, &rpcErr) || rpcErr.Code != rpc.CodeBadRequest {
+		t.Errorf("continued line: err %v", err)
+	}
+}
