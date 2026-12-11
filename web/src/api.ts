@@ -702,6 +702,7 @@ export interface NetConfig {
   file?: string
   editable: boolean
   why?: string
+  kept?: string[] // settings of its file byonas keeps as they are: "[DHCPv4] UseDNS=no"
   new_file?: string
   writer?: string // what byonas writes the change for: networkd, netplan or ifupdown
   ipv4: NetFamily

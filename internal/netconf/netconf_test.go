@@ -36,7 +36,9 @@ func TestNetworkdReading(t *testing.T) {
 		"glob":          "[Match]\nName=en* eth*\n\n[Network]\nDHCP=yes\n",
 		"other mac":     "[Match]\nMACAddress=00:11:22:33:44:55\n\n[Network]\nDHCP=yes\n",
 		"unknown key":   "[Match]\nName=enp1s0\n\n[Network]\nDHCP=yes\nVLAN=vlan10\n",
-		"dhcp section":  "[Match]\nName=enp1s0\n\n[Network]\nDHCP=yes\n\n[DHCPv4]\nUseDNS=no\n",
+		"bridge port":   "[Match]\nName=enp1s0\n\n[Network]\nBridge=br0\n",
+		"route metric":  "[Match]\nName=enp1s0\n\n[Network]\nAddress=10.0.0.2/24\n\n[Route]\nGateway=10.0.0.1\nMetric=50\n",
+		"policy rule":   "[Match]\nName=enp1s0\n\n[Network]\nDHCP=yes\n\n[RoutingPolicyRule]\nTable=10\n",
 		"comment":       "[Match]\nName=enp1s0\n# why\n[Network]\nDHCP=yes\n",
 		"route":         "[Match]\nName=enp1s0\n\n[Network]\nAddress=10.0.0.2/24\n\n[Route]\nDestination=10.1.0.0/16\nGateway=10.0.0.1\n",
 		"v6 static+ra":  "[Match]\nName=enp1s0\n\n[Network]\nDHCP=ipv4\nAddress=2001:db8::10/64\n",
@@ -58,7 +60,7 @@ func TestNetworkdWritesBack(t *testing.T) {
 		{Interface: "enp1s0", IPv4: Family{Mode: "off", Addresses: []string{}},
 			IPv6: Family{Mode: "static", Addresses: []string{"2001:db8::10/64", "fd00::10/64"}, Gateway: "fe80::1"}, DNS: []string{}},
 	} {
-		text := toNetworkd(c, []keyValue{{"MACAddress", mac}}, []string{"# kept"})
+		text := toNetworkd(c, []keyValue{{"MACAddress", mac}}, []string{"# kept"}, nil)
 		got, why := fromNetworkd(text, "enp1s0", mac)
 		if why != "" || !reflect.DeepEqual(got, c) {
 			t.Errorf("read back:\n%s\ngot %+v (%s)\nwant %+v", text, got, why, c)
@@ -66,6 +68,28 @@ func TestNetworkdWritesBack(t *testing.T) {
 		if !strings.HasPrefix(text, "# kept\n\n[Match]\nMACAddress="+mac+"\n") {
 			t.Errorf("header or match not kept:\n%s", text)
 		}
+	}
+}
+
+// TestNetworkdKeeps: the NAS's own file, with DHCP settings byonas does not
+// handle, can be changed; they stay as they were.
+func TestNetworkdKeeps(t *testing.T) {
+	nas := "[Match]\nMACAddress=74:56:3c:52:e5:15\n\n[Link]\nMTUBytes=9000\nRequiredForOnline=routable\n\n[Network]\nDHCP=yes\nIPv6AcceptRA=yes\nLLMNR=no\n\n[DHCPv4]\nClientIdentifier=mac\nUseDNS=no\n\n[IPv6AcceptRA]\nUseDNS=no\n"
+	c, why := fromNetworkd(nas, "enp5s0", mac)
+	want := []string{"[Link] RequiredForOnline=routable", "[Network] LLMNR=no", "[DHCPv4] ClientIdentifier=mac", "[DHCPv4] UseDNS=no", "[IPv6AcceptRA] UseDNS=no"}
+	if why != "" || c.IPv4.Mode != "dhcp" || c.MTU != 9000 || !slices.Equal(c.Kept, want) {
+		t.Fatalf("read: %+v, why %q", c, why)
+	}
+	c.IPv4 = Family{Mode: "static", Addresses: []string{"192.168.1.35/24"}, Gateway: "192.168.1.1"}
+	c.DNS = []string{"1.1.1.1"}
+	text := toNetworkd(c, matchOf(nas), nil, keptOf(nas))
+	wantText := "[Match]\nMACAddress=74:56:3c:52:e5:15\n\n[Link]\nMTUBytes=9000\nRequiredForOnline=routable\n\n" +
+		"[Network]\nAddress=192.168.1.35/24\nGateway=192.168.1.1\nDNS=1.1.1.1\nLLMNR=no\n\n[DHCPv4]\nClientIdentifier=mac\nUseDNS=no\n\n[IPv6AcceptRA]\nUseDNS=no\n"
+	if text != wantText {
+		t.Errorf("written:\n%s\nwant:\n%s", text, wantText)
+	}
+	if got, why := fromNetworkd(text, "enp5s0", mac); why != "" || got.IPv4.Mode != "static" || !slices.Equal(got.Kept, want) {
+		t.Errorf("read back: %+v, why %q", got, why)
 	}
 }
 

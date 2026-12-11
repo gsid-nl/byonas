@@ -374,18 +374,18 @@ func (m *Manager) networkdBondPlan(cur *Config, c Config, mode string, ports, le
 	netdev := filepath.Join(m.NetworkDir, "10-byonas-"+name+".netdev")
 	network := filepath.Join(m.NetworkDir, "10-byonas-"+name+".network")
 	header := []string{"# Written by byonas for the bond " + name + "."}
-	ndHeader, match := header, []keyValue(nil)
+	ndHeader, match, kept := header, []keyValue(nil), []unitSection(nil)
 	if cur != nil {
 		netdev, network = cur.netdev, cur.File
 		if b, err := os.ReadFile(netdev); err == nil {
 			ndHeader = parseUnit(string(b)).header
 		}
 		if b, err := os.ReadFile(network); err == nil {
-			match, header = matchOf(string(b)), parseUnit(string(b)).header
+			match, header, kept = matchOf(string(b)), parseUnit(string(b)).header, keptOf(string(b))
 		}
 	}
 	files := []planFile{
-		{path: network, data: []byte(toNetworkd(c, match, header))},
+		{path: network, data: []byte(toNetworkd(c, match, header, kept))},
 		{path: netdev, data: []byte(toNetdev(name, ports[0].MAC, mode, ndHeader))},
 	}
 	for _, p := range ports {
@@ -396,7 +396,7 @@ func (m *Manager) networkdBondPlan(cur *Config, c Config, mode string, ports, le
 		path, match, header, own := m.networkdPortFile(p)
 		f := planFile{path: path}
 		if !own {
-			f.data = []byte(toNetworkd(bare(p.Interface), match, header))
+			f.data = []byte(toNetworkd(bare(p.Interface), match, header, nil))
 		}
 		files = append(files, f)
 	}
@@ -415,9 +415,9 @@ func (m *Manager) networkdUnbondPlan(cur Config, ports []Config) (plan, error) {
 		f := planFile{path: path}
 		switch {
 		case i == 0:
-			f.data = []byte(toNetworkd(addressesFor(cur, p.Interface), match, header))
+			f.data = []byte(toNetworkd(addressesFor(cur, p.Interface), match, header, nil))
 		case !own:
-			f.data = []byte(toNetworkd(bare(p.Interface), match, header))
+			f.data = []byte(toNetworkd(bare(p.Interface), match, header, nil))
 		}
 		files = append(files, f)
 	}

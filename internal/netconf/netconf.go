@@ -47,7 +47,10 @@ type Config struct {
 	// (NewFile); Why says why not.
 	Editable bool   `json:"editable"`
 	Why      string `json:"why,omitempty"`
-	NewFile  string `json:"new_file,omitempty"`
+	// Kept are the settings of its file byonas does not handle and keeps
+	// as they are when it writes the file: "[DHCPv4] UseDNS=no".
+	Kept    []string `json:"kept,omitempty"`
+	NewFile string   `json:"new_file,omitempty"`
 	// Writer is the stack byonas writes the change for: networkd or
 	// ifupdown.
 	Writer string `json:"writer,omitempty"`
@@ -513,18 +516,18 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 // networkdPlan writes c in the interface's .network file, or in one of
 // byonas's own.
 func (m *Manager) networkdPlan(cur, c Config) (plan, error) {
-	file, match, header := cur.NewFile, []keyValue(nil), []string(nil)
+	file, match, header, kept := cur.NewFile, []keyValue(nil), []string(nil), []unitSection(nil)
 	if file == "" {
 		file = cur.File
 		b, err := os.ReadFile(file)
 		if err != nil {
 			return plan{}, err
 		}
-		match, header = matchOf(string(b)), parseUnit(string(b)).header
+		match, header, kept = matchOf(string(b)), parseUnit(string(b)).header, keptOf(string(b))
 	} else {
 		header = []string{"# Written by byonas for " + c.Interface + "."}
 	}
-	text := toNetworkd(c, match, header)
+	text := toNetworkd(c, match, header, kept)
 	var cleanup []string
 	if _, err := os.Stat(file); cur.Stack == "" && err != nil {
 		// Nothing set the interface up before: its addresses go too.

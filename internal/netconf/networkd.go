@@ -17,6 +17,56 @@ var networkdKeys = map[string][]string{
 	"Route":   {"Gateway", "Destination"},
 }
 
+// refusedSections and refusedNetworkKeys change what an interface is (a
+// bridge or VLAN port, a tunnel) or where its traffic goes: byonas does not
+// write such a file. Any other setting it does not handle itself is kept
+// as it is when it writes the file (keptOf).
+var (
+	refusedSections    = []string{"RoutingPolicyRule", "NextHop", "Bridge", "BridgeVLAN", "BridgeFDB", "BridgeMDB", "SR-IOV", "IPoIB", "CAN"}
+	refusedNetworkKeys = []string{"Bridge", "VLAN", "MACVLAN", "MACVTAP", "IPVLAN", "IPVTAP", "VXLAN", "Tunnel", "VRF", "Xfrm", "MACsec", "BatmanAdvanced"}
+)
+
+// keptOf returns the settings of a .network file that byonas does not
+// handle and keeps when it writes the file: the other keys of [Link] and
+// [Network], and whole sections such as [DHCPv4] and [IPv6AcceptRA].
+// [Match] is kept apart (matchOf).
+func keptOf(text string) []unitSection {
+	var out []unitSection
+	for _, s := range parseUnit(text).sections {
+		known, ok := networkdKeys[s.name]
+		switch {
+		case s.name == "Match" || slices.Contains(refusedSections, s.name):
+		case !ok:
+			out = append(out, s)
+		case s.name == "Link" || s.name == "Network":
+			k := unitSection{name: s.name}
+			for _, kv := range s.keys {
+				if !slices.Contains(known, kv.key) {
+					k.keys = append(k.keys, kv)
+				}
+			}
+			if len(k.keys) > 0 {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
+}
+
+// keptLines are the kept settings for people: "[DHCPv4] UseDNS=no".
+func keptLines(kept []unitSection) []string {
+	var out []string
+	for _, s := range kept {
+		for _, kv := range s.keys {
+			out = append(out, "["+s.name+"] "+kv.key+"="+kv.value)
+		}
+		if len(s.keys) == 0 {
+			out = append(out, "["+s.name+"]")
+		}
+	}
+	return out
+}
+
 func parseBool(v string) (bool, bool) {
 	switch strings.ToLower(v) {
 	case "yes", "true", "1", "on":
@@ -74,14 +124,25 @@ func fromNetworkd(text, name, mac string) (c Config, why string) {
 	}
 	for _, s := range f.sections {
 		known, ok := networkdKeys[s.name]
-		if !ok {
+		if slices.Contains(refusedSections, s.name) {
 			refuse("it has a [%s] section, which byonas does not handle", s.name)
 			continue
 		}
+		if !ok {
+			continue // kept as it is
+		}
 		var routeGW, routeDest string
 		for _, kv := range s.keys {
+			if s.name == "Network" && slices.Contains(refusedNetworkKeys, kv.key) {
+				refuse("it sets %s in [Network]: this interface is part of something byonas does not handle", kv.key)
+				continue
+			}
 			if !slices.Contains(known, kv.key) {
-				refuse("it sets %s in [%s], which byonas does not handle", kv.key, s.name)
+				// Kept as they are in [Match], [Link] and [Network]; in
+				// [Address] and [Route] they change what byonas reads.
+				if s.name == "Address" || s.name == "Route" {
+					refuse("it sets %s in [%s], which byonas does not handle", kv.key, s.name)
+				}
 				continue
 			}
 			switch s.name + "." + kv.key {
@@ -175,6 +236,7 @@ func fromNetworkd(text, name, mac string) (c Config, why string) {
 	if c.IPv6.Mode != "static" && c.IPv6.Gateway != "" {
 		refuse("it has an IPv6 gateway without a fixed IPv6 address")
 	}
+	c.Kept = keptLines(keptOf(text))
 	return c, why
 }
 
@@ -190,14 +252,27 @@ func matchOf(text string) []keyValue {
 }
 
 // toNetworkd writes c as a .network file. match are the [Match] lines to
-// keep; nil matches by name. header lines (comments) stay on top.
-func toNetworkd(c Config, match []keyValue, header []string) string {
+// keep; nil matches by name. header lines (comments) stay on top, and the
+// kept settings (keptOf) go back in.
+func toNetworkd(c Config, match []keyValue, header []string, kept []unitSection) string {
 	if match == nil {
 		match = []keyValue{{"Name", c.Interface}}
 	}
+	keptIn := func(name string) []keyValue {
+		for _, s := range kept {
+			if s.name == name {
+				return s.keys
+			}
+		}
+		return nil
+	}
 	f := unitFile{header: header, sections: []unitSection{{name: "Match", keys: match}}}
+	var link []keyValue
 	if c.MTU > 0 {
-		f.sections = append(f.sections, unitSection{name: "Link", keys: []keyValue{{"MTUBytes", strconv.Itoa(c.MTU)}}})
+		link = append(link, keyValue{"MTUBytes", strconv.Itoa(c.MTU)})
+	}
+	if link = append(link, keptIn("Link")...); len(link) > 0 {
+		f.sections = append(f.sections, unitSection{name: "Link", keys: link})
 	}
 	var n []keyValue
 	if c.IPv4.Mode == "dhcp" {
@@ -223,7 +298,12 @@ func toNetworkd(c Config, match []keyValue, header []string) string {
 	case "off":
 		n = append(n, keyValue{"IPv6AcceptRA", "no"}, keyValue{"LinkLocalAddressing", "no"})
 	}
-	f.sections = append(f.sections, unitSection{name: "Network", keys: n})
+	f.sections = append(f.sections, unitSection{name: "Network", keys: append(n, keptIn("Network")...)})
+	for _, s := range kept {
+		if s.name != "Link" && s.name != "Network" {
+			f.sections = append(f.sections, s)
+		}
+	}
 	return f.format()
 }
 

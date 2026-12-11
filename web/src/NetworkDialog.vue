@@ -245,6 +245,9 @@ async function unbond() {
             DNS servers <span class="muted">(optional, separated by spaces)</span>
             <input v-model="form.dns" class="mono" placeholder="192.168.1.1 9.9.9.9" spellcheck="false" />
           </label>
+          <p v-if="c.kept?.some((k) => k.endsWith('UseDNS=no'))" class="muted small">
+            The file says not to take DNS servers from DHCP (UseDNS=no, kept below): only the ones here and those set elsewhere on the NAS count.
+          </p>
           <template #help>
             <p>The servers that turn names into addresses. With DHCP the router's come too; these are added to them.</p>
             <p class="muted">With a fixed address and no DNS servers, the NAS cannot look up names: updates and app images then fail.</p>
@@ -262,6 +265,12 @@ async function unbond() {
             <p>9000 (jumbo frames) lowers the CPU load of large transfers a little, but only when every switch and machine on the path is set to it too; otherwise large transfers stall while small ones work.</p>
           </template>
         </HelpSection>
+        <div v-if="c.kept?.length" class="muted small">
+          Kept as they are in {{ c.file }}, settings byonas does not change:
+          <ul class="kept">
+            <li v-for="k in c.kept" :key="k" class="mono">{{ k }}</li>
+          </ul>
+        </div>
         <pre v-if="error" class="error console">{{ error }}</pre>
         <div class="form-row">
           <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : 'Save and try' }}</button>
