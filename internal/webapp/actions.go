@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
@@ -55,6 +56,13 @@ func (a *app) pools(w http.ResponseWriter, r *http.Request) {
 	var pools []zfs.Pool
 	if a.call(w, r, "pools.list", nil, &pools) {
 		writeJSON(w, http.StatusOK, pools)
+	}
+}
+
+func (a *app) disks(w http.ResponseWriter, r *http.Request) {
+	var list []disks.Disk
+	if a.call(w, r, "disks.list", nil, &list) {
+		writeJSON(w, http.StatusOK, list)
 	}
 }
 

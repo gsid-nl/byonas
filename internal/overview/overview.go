@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -78,6 +79,8 @@ type Input struct {
 	SnapshotsErr error
 	// SnapshotStatus is the timer's state; nil when unknown.
 	SnapshotStatus *schedule.Status
+	Disks          []disks.Disk
+	DisksErr       error
 }
 
 // Build makes the overview.
@@ -98,6 +101,7 @@ func Build(in Input) Overview {
 	if in.PoolsErr == nil && len(in.Pools) > 0 {
 		o.addSnapshots(in, now)
 	}
+	o.addDisks(in.Disks, in.DisksErr)
 	o.addArrays(in.Arrays, in.ArraysErr)
 	o.addFilesystems(in.Filesystems, in.FilesystemsErr)
 	o.Safe = len(o.Attention) == 0
@@ -165,6 +169,16 @@ func (o *Overview) addScan(p zfs.Pool, now time.Time) {
 			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s was last scrubbed %d days ago. A monthly scrub finds damage while the other copies are still good.", p.Name, days))
 		}
 	}
+}
+
+func (o *Overview) addDisks(list []disks.Disk, err error) {
+	if err != nil {
+		o.Attention = append(o.Attention, "The disks could not be read: "+err.Error())
+		return
+	}
+	attention, notes := disks.Check(list)
+	o.Attention = append(o.Attention, attention...)
+	o.Notes = append(o.Notes, notes...)
 }
 
 func (o *Overview) addSnapshots(in Input, now time.Time) {

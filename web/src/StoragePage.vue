@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { getPools, scrub, Unauthorized, type Scan, type ZPool } from './api'
+import { getDisks, getPools, scrub, Unauthorized, type Disk, type Scan, type ZPool } from './api'
 import { ago, bytes } from './format'
 import Icon from './Icon.vue'
 import UsageBar from './UsageBar.vue'
@@ -14,6 +14,7 @@ import VdevTree from './VdevTree.vue'
 const emit = defineEmits<{ unauthorized: [] }>()
 
 const pools = ref<ZPool[] | null>(null)
+const disks = ref<Disk[]>([])
 const error = ref('')
 const busy = ref('')
 
@@ -61,6 +62,10 @@ function scanText(s?: Scan): string {
 
 onMounted(() => {
   load()
+  // Only to name the disks in each pool's layout; the page works without.
+  getDisks()
+    .then((d) => (disks.value = d))
+    .catch(() => {})
   timer = window.setInterval(load, 15_000)
 })
 onBeforeUnmount(() => window.clearInterval(timer))
@@ -70,7 +75,10 @@ onBeforeUnmount(() => window.clearInterval(timer))
   <header class="page__head">
     <div>
       <h1>Storage</h1>
-      <p>Pools hold the disks; datasets hold the data, each with its own settings and snapshots.</p>
+      <p>
+        A pool joins disks into one storage space; how they are joined decides how many may fail. Datasets are
+        folders inside a pool, each with its own settings and snapshots, sharing the pool's space.
+      </p>
     </div>
   </header>
 
@@ -86,6 +94,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
       </header>
       <div class="card__body">
         <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
+        <p v-if="p.layout">{{ p.layout }}</p>
 
         <p v-if="p.message" class="callout callout--warn">{{ p.message }} <span v-if="p.action">{{ p.action }}</span></p>
         <p v-if="p.errors" class="error">Permanent data errors: <code>zpool status -v {{ p.name }}</code> lists the damaged files.</p>
@@ -107,8 +116,8 @@ onBeforeUnmount(() => window.clearInterval(timer))
         </div>
 
         <div>
-          <h3 class="eyebrow">Layout</h3>
-          <VdevTree :vdevs="p.vdevs" />
+          <h3 class="eyebrow">Made of</h3>
+          <VdevTree :vdevs="p.vdevs" :disks="disks" />
         </div>
       </div>
     </article>

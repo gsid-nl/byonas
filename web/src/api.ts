@@ -27,6 +27,7 @@ export interface Vdev {
   read_errors: number
   write_errors: number
   checksum_errors: number
+  path?: string
   children?: Vdev[]
 }
 
@@ -39,6 +40,8 @@ export interface ZPool {
   errors: number
   scan?: Scan
   vdevs: Vdev[]
+  // What the pool is made of and how many disks may fail, in words.
+  layout: string
   message?: string
   action?: string
 }
@@ -189,3 +192,50 @@ export const getSnapshots = () => request<Snapshot[]>('GET', '/api/snapshots')
 export const takeSnapshot = (dataset: string, name: string, recursive: boolean) =>
   request<void>('POST', '/api/snapshots', { dataset, name, recursive })
 export const destroySnapshot = (name: string) => request<void>('DELETE', `/api/snapshots/${path(name)}`, {})
+
+// Disks, as byonasd reads them from lsblk and smartctl.
+export interface DiskUse {
+  kind: 'pool' | 'array' | 'mount' | 'swap' | 'filesystem'
+  name: string
+  role?: string
+  imported?: boolean
+  device: string
+}
+
+export interface SelfTest {
+  type: string
+  passed: boolean
+  status: string
+  hours: number
+}
+
+export interface Smart {
+  available: boolean
+  error?: string
+  standby?: boolean
+  passed: boolean
+  temperature?: number
+  power_on_hours?: number
+  problems: string[]
+  last_test?: SelfTest
+  testing?: number
+  can_test: boolean
+  read: number
+}
+
+export interface Disk {
+  name: string
+  path: string
+  id?: string
+  model?: string
+  serial?: string
+  size: number
+  transport?: string
+  rotational: boolean
+  used_by: DiskUse[]
+  smart?: Smart
+}
+
+export const getDisks = () => request<Disk[]>('GET', '/api/disks')
+export const startSelfTest = (disk: string, test: 'short' | 'long') =>
+  request<void>('POST', `/api/disks/${encodeURIComponent(disk)}/test`, { test })

@@ -28,6 +28,8 @@ type Vdev struct {
 	Read     uint64 `json:"read_errors"`
 	Write    uint64 `json:"write_errors"`
 	Checksum uint64 `json:"checksum_errors"`
+	// Path is a disk's or file's device path, e.g. /dev/disk/by-id/...-part1.
+	Path     string `json:"path,omitempty"`
 	Children []Vdev `json:"children,omitempty"`
 }
 
@@ -36,6 +38,9 @@ type Status struct {
 	Errors uint64 `json:"errors"` // permanent data errors
 	Scan   *Scan  `json:"scan,omitempty"`
 	Vdevs  []Vdev `json:"vdevs"`
+	// Layout is what the pool is made of and how many disks may fail, in
+	// words; see Layout.
+	Layout string `json:"layout"`
 	// Message and Action are zpool's own explanation of a problem.
 	Message string `json:"message,omitempty"`
 	Action  string `json:"action,omitempty"`
@@ -57,6 +62,7 @@ type rawVdev struct {
 	Read     uint64          `json:"read_errors"`
 	Write    uint64          `json:"write_errors"`
 	Checksum uint64          `json:"checksum_errors"`
+	Path     string          `json:"path"`
 	Vdevs    json.RawMessage `json:"vdevs"`
 }
 
@@ -119,6 +125,7 @@ func parseStatus(out []byte) (map[string]Status, error) {
 				s.Vdevs = append(s.Vdevs, Vdev{Name: g.name, Type: g.name, Children: children})
 			}
 		}
+		s.Layout = Layout(s.Vdevs)
 		st[name] = s
 	}
 	return st, nil
@@ -144,7 +151,7 @@ func vdevList(raw json.RawMessage) ([]Vdev, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Vdev{Name: r.Name, Type: r.Type, State: r.State, Read: r.Read, Write: r.Write, Checksum: r.Checksum, Children: children})
+		out = append(out, Vdev{Name: r.Name, Type: r.Type, State: r.State, Read: r.Read, Write: r.Write, Checksum: r.Checksum, Path: r.Path, Children: children})
 	}
 	return out, nil
 }

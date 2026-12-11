@@ -13,6 +13,7 @@ import (
 	"path"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -87,6 +88,9 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	// what it changes from the path. byonasd checks them all again.
 	mux.HandleFunc("POST /api/pools/{pool}/scrub", a.requireSession(act(a, "pools.scrub",
 		func(v *storage.ScrubArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
+	mux.HandleFunc("GET /api/disks", a.requireSession(a.disks))
+	mux.HandleFunc("POST /api/disks/{disk}/test", a.requireSession(act(a, "disks.test",
+		func(v *disks.TestArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
 	mux.HandleFunc("GET /api/datasets", a.requireSession(a.datasets))
 	mux.HandleFunc("POST /api/datasets", a.requireSession(act[storage.CreateArgs](a, "datasets.create", nil)))
 	mux.HandleFunc("PATCH /api/datasets/{name...}", a.requireSession(act(a, "datasets.set",
@@ -124,6 +128,7 @@ func (a *app) overview(w http.ResponseWriter, r *http.Request) {
 	in.PoolsErr = a.daemon.Call(ctx, "pools.list", nil, &in.Pools)
 	in.ArraysErr = a.daemon.Call(ctx, "arrays.list", nil, &in.Arrays)
 	in.FilesystemsErr = a.daemon.Call(ctx, "filesystems.list", nil, &in.Filesystems)
+	in.DisksErr = a.daemon.Call(ctx, "disks.list", nil, &in.Disks)
 	if in.PoolsErr == nil && len(in.Pools) > 0 {
 		in.SnapshotsErr = a.daemon.Call(ctx, "datasets.list", nil, &in.Datasets)
 		if in.SnapshotsErr == nil {

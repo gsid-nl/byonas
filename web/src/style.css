@@ -911,3 +911,35 @@ input[type='checkbox'] {
   flex: 1 1 6rem;
   max-width: 8rem;
 }
+
+/* Disks. */
+.uses {
+  padding-left: 1.2rem;
+}
+
+.minifacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+}
+
+.minifacts dt {
+  font-size: 0.72rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.minifacts dd {
+  margin: 0.1rem 0 0;
+  font-weight: 600;
+}
+
+.problems {
+  padding-left: 2rem;
+}
+
+.bad-text {
+  color: var(--bad);
+}

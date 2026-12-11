@@ -58,3 +58,10 @@ export function schedule(value: string): string {
   const parts = SNAPSHOT_KINDS.filter((k) => s[k]).map((k) => `${s[k]} ${k}`)
   return parts.length ? parts.join(', ') : 'off'
 }
+
+// hours turns a disk's power-on hours into "5 hours", "40 days" or "3.2 years".
+export function hours(h: number): string {
+  if (h < 48) return `${h} hour${h === 1 ? '' : 's'}`
+  if (h < 24 * 120) return `${Math.round(h / 24)} days`
+  return `${(h / 8760).toFixed(1)} years`
+}

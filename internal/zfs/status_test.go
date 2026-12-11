@@ -63,3 +63,22 @@ func TestParseStatusGarbage(t *testing.T) {
 		t.Fatal("text output accepted")
 	}
 }
+
+// tank in the dev VM: a mirror of two SATA disks with an NVMe cache.
+func TestStatusTank(t *testing.T) {
+	b, err := os.ReadFile("testdata/status-tank.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := parseStatus(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := st["tank"]
+	if s.Layout != "A mirror of 2 disks: 1 may fail. Plus 1 cache device." {
+		t.Errorf("layout %q", s.Layout)
+	}
+	if len(s.Vdevs) != 2 || s.Vdevs[0].Children[0].Path != "/dev/disk/by-id/ata-QEMU_HARDDISK_BYOSATA1-part1" || s.Vdevs[1].Type != "cache" {
+		t.Errorf("vdevs %+v", s.Vdevs)
+	}
+}

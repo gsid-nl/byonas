@@ -1,6 +1,7 @@
 #!/bin/sh
-# A Debian 13 VM for developing byonas, with a ZFS pool on files, so that
-# destroying a dataset or rolling back a snapshot never touches real data.
+# A Debian 13 VM for developing byonas, with ZFS pools on files and on four
+# virtual disks (two SATA, two NVMe, with SMART), so that destroying a dataset
+# or rolling back a snapshot never touches real data.
 #
 #   scripts/dev-vm.sh create    download Debian 13, build the VM, wait until the pool is up
 #   scripts/dev-vm.sh start     start it again (after stop or a host reboot)
@@ -99,25 +100,11 @@ write_files:
   - path: /usr/local/sbin/byonas-devpool
     permissions: "0755"
     content: |
-      #!/bin/sh
-      # Every boot: import devpool, or create it the first time. Four files
-      # of 2 GiB in raidz1, with two datasets and a snapshot to work with.
-      set -eu
-      dir=/var/lib/devpool
-      zpool list devpool >/dev/null 2>&1 && exit 0
-      if [ -f \$dir/disk1 ]; then
-        exec zpool import -d \$dir devpool
-      fi
-      mkdir -p \$dir
-      for i in 1 2 3 4; do truncate -s 2G \$dir/disk\$i; done
-      zpool create -o ashift=12 devpool raidz1 \$dir/disk1 \$dir/disk2 \$dir/disk3 \$dir/disk4
-      zfs create devpool/media
-      zfs create devpool/photos
-      zfs snapshot devpool/photos@first
+$(sed 's/^/      /' "$REPO/scripts/dev-vm-pools.sh")
   - path: /etc/systemd/system/byonas-devpool.service
     content: |
       [Unit]
-      Description=byonas development pool on files
+      Description=byonas development pools
       After=zfs-import.target
       Before=byonasd.service
       [Service]
@@ -153,11 +140,21 @@ cmd_create() {
 cmd_start() {
 	running && die "already running"
 	[ -f "$VM_DIR/disk.qcow2" ] || die "no VM yet; run create"
+	# Four empty disks besides the system disk, for pools on real block
+	# devices and for SMART: two SATA, two NVMe.
+	for d in sata1 sata2 nvme1 nvme2; do
+		[ -f "$VM_DIR/$d.qcow2" ] || qemu-img create -q -f qcow2 "$VM_DIR/$d.qcow2" 2G
+	done
 	qemu-system-x86_64 \
 		-name byonas-dev \
 		-machine q35,accel=kvm -cpu host -smp "$CPUS" -m "$MEMORY" \
-		-drive file="$VM_DIR/disk.qcow2",if=virtio,discard=unmap \
+		-drive file="$VM_DIR/disk.qcow2",if=none,id=system,discard=unmap \
+		-device virtio-blk-pci,drive=system,bootindex=0 \
 		-drive file="$VM_DIR/seed.iso",if=virtio,format=raw,readonly=on \
+		-drive file="$VM_DIR/sata1.qcow2",if=none,id=sata1 -device ide-hd,drive=sata1,bus=ide.0,serial=BYOSATA1 \
+		-drive file="$VM_DIR/sata2.qcow2",if=none,id=sata2 -device ide-hd,drive=sata2,bus=ide.1,serial=BYOSATA2 \
+		-drive file="$VM_DIR/nvme1.qcow2",if=none,id=nvme1 -device nvme,drive=nvme1,serial=BYONVME1 \
+		-drive file="$VM_DIR/nvme2.qcow2",if=none,id=nvme2 -device nvme,drive=nvme2,serial=BYONVME2 \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22,hostfwd=tcp:127.0.0.1:"$WEB_PORT"-:8443 \
 		-device virtio-net-pci,netdev=net0 \
 		-display none -serial file:"$VM_DIR/console.log" \
@@ -185,6 +182,8 @@ cmd_deploy() {
 		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
 		"$deb" dev@127.0.0.1:/tmp/
 	vm_ssh "sudo apt-get install -y --reinstall /tmp/$(basename "$deb") && systemctl --no-pager status byonasd byonas-web | grep -E '^[^ ]|Active:'"
+	# The pool script, so a VM made before a change to it catches up.
+	vm_ssh 'sudo tee /usr/local/sbin/byonas-devpool >/dev/null && sudo /usr/local/sbin/byonas-devpool' <"$REPO/scripts/dev-vm-pools.sh"
 }
 
 cmd_status() {

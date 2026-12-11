@@ -14,6 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
@@ -45,6 +46,9 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 	})
 	srv.Handle("pools.list", func(context.Context, json.RawMessage) (any, error) {
 		return pools, nil
+	})
+	srv.Handle("disks.list", func(context.Context, json.RawMessage) (any, error) {
+		return []disks.Disk{{Name: "sda", SMART: &disks.SMART{Available: true, Passed: true}}}, nil
 	})
 	srv.Handle("datasets.list", func(context.Context, json.RawMessage) (any, error) {
 		return []zfs.Dataset{{Name: "storage", Schedule: zfs.Prop{Value: "-"}}}, nil

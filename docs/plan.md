@@ -65,7 +65,8 @@ on Debian means DKMS from contrib, which is reason enough for some people to ski
 
 ## Development
 
-- A Debian 13 VM with a small ZFS pool on files, so destructive actions never touch real data.
+- A Debian 13 VM with small ZFS pools on files and on virtual SATA and NVMe disks (with SMART), so
+  destructive actions never touch real data.
 - The GSID home NAS is the first real install, after the VM.
 
 ## Blog
