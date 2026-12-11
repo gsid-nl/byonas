@@ -37,7 +37,7 @@ func get(doc map[string]any, path ...string) map[string]any {
 
 func TestSMARTFromVM(t *testing.T) {
 	s := readSMART(t, "smart-sda.json", nil)
-	if !s.Available || !s.Passed || s.Temperature != 31 || s.PowerOnHours != 1 || len(s.Problems) != 0 || !s.CanTest || s.LastTest != nil || s.Testing != 0 {
+	if !s.Available || !s.Passed || s.Temperature != 31 || s.PowerOnHours != 1 || len(s.Problems) != 0 || !s.CanTest || s.LastTest != nil || s.Testing != 0 || s.ShortMinutes != 2 || s.LongMinutes != 54 {
 		t.Errorf("sda: %+v", s)
 	}
 	s = readSMART(t, "smart-sda-tested.json", nil)

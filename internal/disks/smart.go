@@ -32,9 +32,12 @@ type SMART struct {
 	// Testing is the percentage of a running self-test still to do; 0 when
 	// no test runs.
 	Testing int `json:"testing,omitempty"`
-	// CanTest: the disk runs self-tests.
-	CanTest bool  `json:"can_test"`
-	Read    int64 `json:"read"` // unix time of the reading
+	// CanTest: the disk runs self-tests. ShortMinutes and LongMinutes are
+	// how long the disk itself says they take; 0 when it does not say.
+	CanTest      bool  `json:"can_test"`
+	ShortMinutes int   `json:"short_minutes,omitempty"`
+	LongMinutes  int   `json:"long_minutes,omitempty"`
+	Read         int64 `json:"read"` // unix time of the reading
 }
 
 // SelfTest is one entry of a disk's self-test log.
@@ -75,6 +78,10 @@ type smartDoc struct {
 				Value            int `json:"value"`
 				RemainingPercent int `json:"remaining_percent"`
 			} `json:"status"`
+			PollingMinutes struct {
+				Short    int `json:"short"`
+				Extended int `json:"extended"`
+			} `json:"polling_minutes"`
 		} `json:"self_test"`
 		Capabilities *struct {
 			SelfTestsSupported bool `json:"self_tests_supported"`
@@ -189,8 +196,11 @@ func parseSMART(out []byte) (*SMART, error) {
 	if a := d.ATAData; a != nil {
 		s.CanTest = a.Capabilities != nil && a.Capabilities.SelfTestsSupported
 		// Status values 0xf1-0xf9: a test is running.
-		if st := a.SelfTest; st != nil && st.Status.Value>>4 == 0xf {
-			s.Testing = max(st.Status.RemainingPercent, 1)
+		if st := a.SelfTest; st != nil {
+			if st.Status.Value>>4 == 0xf {
+				s.Testing = max(st.Status.RemainingPercent, 1)
+			}
+			s.ShortMinutes, s.LongMinutes = st.PollingMinutes.Short, st.PollingMinutes.Extended
 		}
 	}
 	if l := d.ATASelfTestLog; l != nil && l.Standard != nil && len(l.Standard.Table) > 0 {
