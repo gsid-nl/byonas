@@ -36,14 +36,20 @@ type Disk struct {
 	Transport  string `json:"transport,omitempty"`
 	Rotational bool   `json:"rotational"` // a spinning disk, not an SSD
 	// Partitions counts the partitions on the disk, used or not.
-	Partitions int    `json:"partitions,omitempty"`
-	UsedBy     []Use  `json:"used_by"`
-	SMART      *SMART `json:"smart,omitempty"`
+	Partitions int   `json:"partitions,omitempty"`
+	UsedBy     []Use `json:"used_by"`
+	// Erasable: all that is on the disk is left over (a pool that is not
+	// imported, a file system nobody mounted, unused partitions), so
+	// disks.erase may wipe it.
+	Erasable bool   `json:"erasable,omitempty"`
+	SMART    *SMART `json:"smart,omitempty"`
 }
 
 // Use is one thing a disk, or a partition on it, is used for.
 type Use struct {
-	Kind string `json:"kind"` // pool, array, mount, swap, or filesystem (unmounted)
+	// Kind is pool, array, mount, swap, filesystem (unmounted), or mapper:
+	// an LVM volume or unlocked LUKS device on it that nothing mounts.
+	Kind string `json:"kind"`
 	Name string `json:"name"` // tank, md0, /srv
 	// Role is the disk's place in a pool: mirror-0, raidz1-0, cache, logs,
 	// spares, or "" for a disk on its own.
@@ -118,6 +124,14 @@ func parseLsblk(out []byte) ([]Disk, error) {
 // the disk or partition b belongs to; deeper layers (an array, LUKS, LVM)
 // count for the partition they sit on.
 func addUses(d *Disk, b rawBlock, device string) {
+	before := len(d.UsedBy)
+	defer func() {
+		// An LVM volume or an unlocked LUKS device holds its partition,
+		// mounted or not.
+		if (b.Type == "lvm" || b.Type == "crypt" || b.Type == "dm") && len(d.UsedBy) == before {
+			d.UsedBy = append(d.UsedBy, Use{Kind: "mapper", Name: b.Name, Device: device})
+		}
+	}()
 	switch fs := str(b.FSType); fs {
 	case "zfs_member":
 		d.UsedBy = append(d.UsedBy, Use{Kind: "pool", Name: str(b.Label), Device: device})
@@ -255,7 +269,25 @@ func Uses(ctx context.Context) ([]Disk, error) {
 		return nil, err // a disk's pool role must not go unnoticed
 	}
 	addPoolRoles(disks, pools, resolveLink)
+	for i := range disks {
+		disks[i].Erasable = disks[i].leftovers()
+	}
 	return disks, nil
+}
+
+// leftovers reports whether all that is on the disk is left over: a pool
+// that is not imported (exported or destroyed), a file system nobody
+// mounted, or partitions nothing uses.
+func (d Disk) leftovers() bool {
+	if len(d.UsedBy) == 0 {
+		return d.Partitions > 0
+	}
+	for _, u := range d.UsedBy {
+		if !(u.Kind == "pool" && !u.Imported || u.Kind == "filesystem") {
+			return false
+		}
+	}
+	return true
 }
 
 // Free reports whether nothing uses the disk: no pool (imported or not),

@@ -207,7 +207,7 @@ export const destroySnapshot = (name: string) => request<void>('DELETE', `/api/s
 
 // Disks, as byonasd reads them from lsblk and smartctl.
 export interface DiskUse {
-  kind: 'pool' | 'array' | 'mount' | 'swap' | 'filesystem'
+  kind: 'pool' | 'array' | 'mount' | 'swap' | 'filesystem' | 'mapper'
   name: string
   role?: string
   imported?: boolean
@@ -248,6 +248,7 @@ export interface Disk {
   rotational: boolean
   partitions?: number
   used_by: DiskUse[]
+  erasable?: boolean
   smart?: Smart
 }
 
@@ -462,3 +463,6 @@ export interface NetworkStatus {
 }
 
 export const getNetwork = () => request<NetworkStatus>('GET', '/api/network')
+
+export const eraseDisk = (disk: string, confirm: string) =>
+  request<void>('POST', `/api/disks/${encodeURIComponent(disk)}/erase`, { confirm })

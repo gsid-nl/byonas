@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { getDisks, startSelfTest, Unauthorized, type Disk, type DiskUse } from './api'
+import { eraseDisk, getDisks, startSelfTest, Unauthorized, type Disk, type DiskUse } from './api'
 import { ago, bytes, diskKind, hours } from './format'
 import ChoicePicker from './ChoicePicker.vue'
 import { SELFTEST } from './choices'
@@ -17,6 +17,9 @@ const busy = ref('')
 // The disk whose self-test is being chosen, and which test.
 const testing = ref('')
 const testKind = ref('short')
+// The disk being erased, and its name as typed to confirm.
+const erasing = ref('')
+const eraseName = ref('')
 
 let timer: number | undefined
 
@@ -61,10 +64,47 @@ function useText(u: DiskUse): string {
       return `In RAID array ${u.name}`
     case 'mount':
       return `Mounted on ${u.name}`
+    case 'mapper':
+      return `Holds ${u.name} (LVM or an unlocked LUKS volume), not mounted`
     case 'swap':
       return 'Swap space'
     default:
       return `${u.name} filesystem, not mounted`
+  }
+}
+
+const FS_WORDS: Record<string, string> = {
+  LVM2_member: 'an LVM volume group member',
+  crypto_LUKS: 'an encrypted volume (LUKS)',
+  linux_raid_member: 'a member of a RAID array that is not running',
+  vfat: 'a FAT file system (an EFI boot partition of another system?)',
+}
+
+// What erasing a disk takes away, in words.
+function losses(d: Disk): string[] {
+  const out: string[] = []
+  for (const u of d.used_by) {
+    if (u.kind === 'pool')
+      out.push(
+        `What is left of pool ${u.name || '(no name)'} on ${u.device}. As long as it is there, zpool import (zpool import -D for a destroyed pool) can still bring the pool back; after erasing it cannot.`,
+      )
+    else if (u.kind === 'filesystem') out.push(`${FS_WORDS[u.name] ?? `A ${u.name} file system`} on ${u.device}, with all that is in it.`)
+  }
+  if (d.partitions) out.push(`The partition table, with its ${d.partitions} ${d.partitions === 1 ? 'partition' : 'partitions'}.`)
+  return out
+}
+
+async function erase(d: Disk) {
+  busy.value = d.name
+  error.value = ''
+  try {
+    await eraseDisk(d.name, eraseName.value)
+    erasing.value = ''
+    await load()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -126,7 +166,24 @@ onBeforeUnmount(() => window.clearInterval(timer))
             <li v-for="u in d.used_by" :key="u.kind + u.name + u.device">{{ useText(u) }}</li>
           </ul>
           <p v-else class="muted">Not in use.</p>
+          <button v-if="d.erasable && erasing !== d.name" type="button" class="ghost compact" @click="(erasing = d.name), (eraseName = '')">Erase…</button>
         </div>
+
+        <form v-if="erasing === d.name" class="danger-zone form-stack" @submit.prevent="erase(d)">
+          <p>Nothing uses this disk, but it still holds:</p>
+          <ul class="uses">
+            <li v-for="l in losses(d)" :key="l">{{ l }}</li>
+          </ul>
+          <p class="small">Erasing wipes the ZFS labels, file system signatures and partition table, so the disk is free for a new pool. The data blocks themselves are not overwritten.</p>
+          <label class="field">
+            <span>Type <code>{{ d.name }}</code> to erase it</span>
+            <input v-model="eraseName" autocomplete="off" spellcheck="false" />
+          </label>
+          <div class="form-row">
+            <button type="submit" class="danger" :disabled="busy === d.name || eraseName !== d.name">{{ busy === d.name ? 'Erasing…' : 'Erase' }}</button>
+            <button type="button" class="ghost" @click="erasing = ''">Cancel</button>
+          </div>
+        </form>
 
         <template v-if="d.smart?.available">
           <dl class="minifacts">

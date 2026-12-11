@@ -39,6 +39,11 @@ on the [GSID blog](https://gsid.nl/en/blog).
   unused partition table is erased) and `ashift=12`. A pool grows in
   the ways its layout allows: another mirror pair, a disk attached to a mirror or a single
   disk, RAID-Z expansion (OpenZFS 2.3) or another RAID-Z group, and cache, log or spare devices.
+  A disk that only holds leftovers (a pool that is not imported, a file system nobody mounts,
+  unused partitions) can be erased on the Disks tab, after typing its name: `zpool labelclear`
+  for the ZFS labels, then `wipefs --all` on each partition and on the disk. byonas refuses a
+  disk in use (also an LVM volume or unlocked LUKS device nothing mounts) or one that
+  `/etc/fstab` or `/etc/crypttab` names. Only signatures are wiped, not the data blocks.
   Every part of these forms, and of the dataset, app, share and mail forms, explains itself in
   one panel beside the form while you are in it (on a narrow screen: under it, after its ?); for
   a choice, that is what the chosen option is good and bad at, and what the others are.

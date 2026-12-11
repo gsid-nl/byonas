@@ -134,6 +134,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 	diskActions := disks.NewActions(log)
 	srv.Handle("disks.list", diskActions.HandleList)
 	srv.Handle("disks.test", diskActions.HandleTest)
+	srv.Handle("disks.erase", diskActions.HandleErase)
 	srv.Handle("system.info", func(ctx context.Context, args json.RawMessage) (any, error) {
 		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
 			return nil, err

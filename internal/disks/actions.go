@@ -13,14 +13,15 @@ type Actions struct {
 	Log    *slog.Logger
 	Reader *Reader
 	// list and test are replaceable for tests.
-	list func(context.Context) ([]Disk, error)
-	test func(ctx context.Context, path, kind string) error
+	list  func(context.Context) ([]Disk, error)
+	test  func(ctx context.Context, path, kind string) error
+	erase eraser
 }
 
 // NewActions returns the actions on this machine's disks.
 func NewActions(log *slog.Logger) *Actions {
 	r := NewReader()
-	return &Actions{Log: log, Reader: r, list: r.List, test: StartTest}
+	return &Actions{Log: log, Reader: r, list: r.List, test: StartTest, erase: newEraser()}
 }
 
 // HandleList is disks.list.
