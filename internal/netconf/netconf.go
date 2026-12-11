@@ -1,5 +1,5 @@
 // Package netconf changes how interfaces get their addresses, in the files
-// of the network stack the machine already uses: systemd-networkd for now.
+// of the network stack the machine already uses: systemd-networkd or ifupdown.
 // Every change goes in with a rollback armed: unless it is confirmed within
 // two minutes, from the browser that can still (or newly) reach the NAS,
 // the old files come back.
@@ -44,13 +44,16 @@ type Config struct {
 	File  string `json:"file,omitempty"`
 	// Editable: byonas can change it, in File or in a file of its own
 	// (NewFile); Why says why not.
-	Editable bool     `json:"editable"`
-	Why      string   `json:"why,omitempty"`
-	NewFile  string   `json:"new_file,omitempty"`
-	IPv4     Family   `json:"ipv4"`
-	IPv6     Family   `json:"ipv6"`
-	DNS      []string `json:"dns"`
-	MTU      int      `json:"mtu,omitempty"` // 0: the default
+	Editable bool   `json:"editable"`
+	Why      string `json:"why,omitempty"`
+	NewFile  string `json:"new_file,omitempty"`
+	// Writer is the stack byonas writes the change for: networkd or
+	// ifupdown.
+	Writer string   `json:"writer,omitempty"`
+	IPv4   Family   `json:"ipv4"`
+	IPv6   Family   `json:"ipv6"`
+	DNS    []string `json:"dns"`
+	MTU    int      `json:"mtu,omitempty"` // 0: the default
 }
 
 // Status is what netconf.list returns.
@@ -64,6 +67,7 @@ type Manager struct {
 	NetworkDir string // /etc/systemd/network
 	StateDir   string // /var/lib/byonas/network
 	Interfaces string // /etc/network/interfaces, of ifupdown
+	Ifup       string // /usr/sbin/ifup: there when ifupdown is installed
 	Log        *slog.Logger
 	// Delay is how long after a change the network is reloaded, so that
 	// the answer reaches the browser first; Window how long a change
@@ -77,7 +81,7 @@ type Manager struct {
 
 // NewManager returns the Manager of this machine.
 func NewManager(log *slog.Logger) *Manager {
-	return &Manager{NetworkDir: "/etc/systemd/network", StateDir: "/var/lib/byonas/network", Interfaces: "/etc/network/interfaces", Log: log,
+	return &Manager{NetworkDir: "/etc/systemd/network", StateDir: "/var/lib/byonas/network", Interfaces: "/etc/network/interfaces", Ifup: "/usr/sbin/ifup", Log: log,
 		Delay: 2 * time.Second, Window: 2 * time.Minute, run: run, now: time.Now}
 }
 
@@ -172,17 +176,25 @@ func (m *Manager) links(ctx context.Context) ([]link, error) {
 
 var dockerName = regexp.MustCompile(`^(veth|docker|br-)`)
 
-// config reads how networkd sets up one link.
+// config reads how one link is set up: by ifupdown, NetworkManager or
+// networkd, in that order, as networkd leaves alone what the others do.
 func (m *Manager) config(l link) Config {
 	c := Config{Interface: l.Name, MAC: l.mac(), IPv4: Family{Mode: "off", Addresses: []string{}}, IPv6: Family{Mode: "off", Addresses: []string{}}, DNS: []string{}}
 	file := l.NetworkFile
-	if stack, why := m.otherStack(l.Name); stack != "" {
-		c.Stack, c.Why = stack, why
+	if files, ok := m.ifupdownFiles(l.Name); ok {
+		return ifupdownConfig(l.Name, c.MAC, files)
+	}
+	if m.networkManager(l.Name) {
+		c.Stack, c.Why = "networkmanager", "NetworkManager sets it up; byonas leaves NetworkManager's settings to it"
 		return c
 	}
 	switch {
+	case l.noNetworkd && m.ifupdownInstalled():
+		c.Why = "nothing sets this interface up"
+		c.Editable, c.NewFile, c.Writer = true, m.Interfaces, "ifupdown"
+		return c
 	case l.noNetworkd:
-		c.Why = "nothing sets this interface up, and systemd-networkd does not run; byonas only writes networkd files yet"
+		c.Why = "nothing sets this interface up, and neither systemd-networkd nor ifupdown is there to do it"
 		return c
 	case strings.HasPrefix(file, "/run/systemd/network/") && strings.Contains(filepath.Base(file), "netplan"):
 		c.Stack, c.File, c.Why = "netplan", file, "netplan writes this interface's networkd file; byonas does not change netplan yet"
@@ -195,13 +207,13 @@ func (m *Manager) config(l link) Config {
 			break
 		}
 		c.Why = "nothing sets this interface up"
-		c.Editable, c.NewFile = true, own
+		c.Editable, c.NewFile, c.Writer = true, own, "networkd"
 		return c
 	case !strings.HasPrefix(file, m.NetworkDir+"/"):
 		// A default of systemd or a package: a file of byonas's own, in
 		// /etc, goes before it.
 		c.Stack, c.File = "networkd", file
-		c.Editable, c.NewFile = true, filepath.Join(m.NetworkDir, "10-byonas-"+l.Name+".network")
+		c.Editable, c.NewFile, c.Writer = true, filepath.Join(m.NetworkDir, "10-byonas-"+l.Name+".network"), "networkd"
 		return c
 	}
 	c.Stack, c.File = "networkd", file
@@ -213,44 +225,25 @@ func (m *Manager) config(l link) Config {
 	got, why := fromNetworkd(string(b), l.Name, c.MAC)
 	got.Interface, got.MAC, got.Stack, got.File = c.Interface, c.MAC, c.Stack, c.File
 	got.Editable, got.Why = why == "", why
+	if got.Editable {
+		got.Writer = "networkd"
+	}
 	return got
 }
 
-var ifaceLine = regexp.MustCompile(`^\s*(?:iface|auto|allow-hotplug|allow-auto)\s+(.*)$`)
-
-// otherStack says whether ifupdown or NetworkManager sets up an
-// interface, which networkd then must leave alone.
-func (m *Manager) otherStack(name string) (string, string) {
-	files := []string{m.Interfaces}
-	more, _ := filepath.Glob(filepath.Join(filepath.Dir(m.Interfaces), "interfaces.d", "*"))
-	files = append(files, more...)
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		for l := range strings.SplitSeq(string(b), "\n") {
-			if mm := ifaceLine.FindStringSubmatch(l); mm != nil {
-				words := strings.Fields(mm[1])
-				if strings.HasPrefix(strings.TrimSpace(l), "iface") && len(words) > 0 {
-					words = words[:1]
-				}
-				if slices.Contains(words, name) {
-					return "ifupdown", "ifupdown sets it up in " + f + "; byonas does not change that file yet"
-				}
-			}
-		}
-	}
+// networkManager says whether NetworkManager sets up an interface.
+func (m *Manager) networkManager(name string) bool {
 	out, err := m.run(context.Background(), "nmcli", "-t", "-f", "DEVICE,STATE", "device")
-	if err == nil {
-		for l := range strings.SplitSeq(string(out), "\n") {
-			dev, state, _ := strings.Cut(l, ":")
-			if dev == name && state != "unmanaged" && state != "" {
-				return "networkmanager", "NetworkManager sets it up; byonas leaves NetworkManager's settings to it"
-			}
+	if err != nil {
+		return false
+	}
+	for l := range strings.SplitSeq(string(out), "\n") {
+		dev, state, _ := strings.Cut(l, ":")
+		if dev == name && state != "unmanaged" && state != "" {
+			return true
 		}
 	}
-	return "", ""
+	return false
 }
 
 // List returns how each ethernet port is set up, and the change waiting
@@ -405,12 +398,32 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 	if !cur.Editable {
 		return nil, rpc.BadRequest("byonas leaves %s alone: %s", c.Interface, cur.Why)
 	}
+	var p plan
+	if cur.Writer == "ifupdown" {
+		p, err = m.ifupdownPlan(cur, c)
+	} else {
+		p, err = m.networkdPlan(cur, c)
+	}
+	if err != nil {
+		return nil, err
+	}
+	res, err := m.change(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	m.Log.Info("network change waits for confirmation", "interface", c.Interface, "file", p.file, "ipv4", c.IPv4.Mode, "ipv6", c.IPv6.Mode)
+	return res, nil
+}
+
+// networkdPlan writes c in the interface's .network file, or in one of
+// byonas's own.
+func (m *Manager) networkdPlan(cur, c Config) (plan, error) {
 	file, match, header := cur.NewFile, []keyValue(nil), []string(nil)
 	if file == "" {
 		file = cur.File
 		b, err := os.ReadFile(file)
 		if err != nil {
-			return nil, err
+			return plan{}, err
 		}
 		match, header = matchOf(string(b)), parseUnit(string(b)).header
 	} else {
@@ -422,12 +435,31 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 		// Nothing set the interface up before: its addresses go too.
 		cleanup = []string{"ip address flush dev " + c.Interface + " scope global"}
 	}
-	res, err := m.change(ctx, c.Interface, file, []byte(text), []string{"networkctl reload", "networkctl reconfigure " + c.Interface}, cleanup)
-	if err != nil {
-		return nil, err
+	return plan{iface: c.Interface, file: file, data: []byte(text),
+		apply:   "networkctl reload && networkctl reconfigure " + c.Interface,
+		restore: append([]string{"networkctl reload", "networkctl reconfigure " + c.Interface}, cleanup...)}, nil
+}
+
+// ifupdownPlan writes c as the interface's stanzas. ifdown takes the
+// interface down by the file as it was, ifup brings it up by the new one;
+// the rollback does the same the other way round.
+func (m *Manager) ifupdownPlan(cur, c Config) (plan, error) {
+	if err := checkIfupdown(c); err != nil {
+		return plan{}, rpc.BadRequest("%s", err)
 	}
-	m.Log.Info("network change waits for confirmation", "interface", c.Interface, "file", file, "ipv4", c.IPv4.Mode, "ipv6", c.IPv6.Mode)
-	return res, nil
+	if len(c.DNS) > 0 && !slices.Equal(c.DNS, cur.DNS) && !m.dnsHook() {
+		return plan{}, rpc.BadRequest("ifupdown hands DNS servers on only through resolvconf or systemd-resolved, and neither is installed: install resolvconf, or leave the DNS servers as they are")
+	}
+	f, err := m.ifupdownTarget(c.Interface)
+	if err != nil {
+		return plan{}, err
+	}
+	// --force and the flush: also when an earlier ifup failed halfway, and
+	// ifupdown's state does not know the interface is up.
+	i := c.Interface
+	return plan{iface: i, file: f.path, data: []byte(toIfupdown(f, c)),
+		apply:   "ifdown --force -i {old} " + i + " 2>/dev/null; ip address flush dev " + i + " scope global; ifup " + i,
+		restore: []string{"ifdown --force -i {new} " + i + " 2>/dev/null", "ip address flush dev " + i + " scope global", "ifup " + i + " 2>/dev/null"}}, nil
 }
 
 // HandleConfirm is netconf.confirm: the change stays.

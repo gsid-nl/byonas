@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -22,6 +21,9 @@ import (
 type Pending struct {
 	Interface string `json:"interface"`
 	Deadline  int64  `json:"deadline"` // unix seconds; after it the old setup comes back
+	// Failed is the end of what loading the change printed, when it
+	// failed.
+	Failed string `json:"failed,omitempty"`
 }
 
 // pendingState is what the state directory keeps of a pending change.
@@ -53,10 +55,20 @@ func (m *Manager) state() *pendingState {
 }
 
 func (m *Manager) pending() *Pending {
-	if p := m.state(); p != nil {
-		return &Pending{Interface: p.Interface, Deadline: p.Deadline}
+	p := m.state()
+	if p == nil {
+		return nil
 	}
-	return nil
+	pd := &Pending{Interface: p.Interface, Deadline: p.Deadline}
+	if st, err := os.ReadFile(filepath.Join(m.dir(), "apply.status")); err == nil && strings.TrimSpace(string(st)) != "0" {
+		out, _ := os.ReadFile(filepath.Join(m.dir(), "apply.log"))
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		pd.Failed = strings.Join(lines[max(0, len(lines)-4):], "\n")
+		if pd.Failed == "" {
+			pd.Failed = "exit status " + strings.TrimSpace(string(st))
+		}
+	}
+	return pd
 }
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -91,11 +103,22 @@ func writeKeepMode(file string, data []byte, mode os.FileMode) error {
 	return os.Rename(tmp.Name(), file)
 }
 
-// change puts data in file, keeps what was there for the rollback, arms
-// the rollback for Window from now and has reload run after Delay. The
-// rollback runs reload too, then cleanup. It returns the token that
-// confirms the change.
-func (m *Manager) change(ctx context.Context, iface, file string, data []byte, reload, cleanup []string) (SetResult, error) {
+// plan is one change of a network file: what goes in it, the command
+// line that loads it, and the lines that load the old file again once it
+// is back. In both, {old} and {new} stand for copies of the file as it was
+// (empty when it is new) and as it becomes.
+type plan struct {
+	iface, file string
+	data        []byte
+	apply       string
+	restore     []string
+}
+
+// change puts p.data in p.file, keeps what was there for the rollback,
+// arms the rollback for Window from now and has p.apply run after Delay.
+// It returns the token that confirms the change.
+func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
+	iface, file := p.iface, p.file
 	dir := m.dir()
 	if err := os.RemoveAll(dir); err != nil {
 		return SetResult{}, err
@@ -108,12 +131,14 @@ func (m *Manager) change(ctx context.Context, iface, file string, data []byte, r
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return SetResult{}, err
 	}
-	oldCopy := filepath.Join(dir, "old")
-	if existed {
-		if err := os.WriteFile(oldCopy, old, 0o600); err != nil {
-			return SetResult{}, err
-		}
+	oldCopy, newCopy := filepath.Join(dir, "old"), filepath.Join(dir, "new")
+	if err := os.WriteFile(oldCopy, old, 0o600); err != nil {
+		return SetResult{}, err
 	}
+	if err := os.WriteFile(newCopy, p.data, 0o600); err != nil {
+		return SetResult{}, err
+	}
+	copies := strings.NewReplacer("{old}", quote(oldCopy), "{new}", quote(newCopy))
 
 	var sh strings.Builder
 	fmt.Fprintf(&sh, "#!/bin/sh\n# byonas: the network setup of %s as it was before a change nobody confirmed.\n", iface)
@@ -122,8 +147,8 @@ func (m *Manager) change(ctx context.Context, iface, file string, data []byte, r
 	} else {
 		fmt.Fprintf(&sh, "rm -f %s\n", quote(file))
 	}
-	for _, r := range append(slices.Clone(reload), cleanup...) {
-		sh.WriteString(r + "\n")
+	for _, r := range p.restore {
+		sh.WriteString(copies.Replace(r) + "\n")
 	}
 	fmt.Fprintf(&sh, "systemctl stop %s.timer %s.timer 2>/dev/null\nrm -rf %s\n", applyUnit, rollbackUnit, quote(dir))
 	restore := filepath.Join(dir, "restore.sh")
@@ -146,12 +171,14 @@ func (m *Manager) change(ctx context.Context, iface, file string, data []byte, r
 	m.run(ctx, "systemctl", "stop", applyUnit+".timer", rollbackUnit+".timer")
 	m.run(ctx, "systemctl", "reset-failed", applyUnit+".service", rollbackUnit+".service")
 
-	if err := writeKeepMode(file, data, 0o644); err != nil {
+	if err := writeKeepMode(file, p.data, 0o644); err != nil {
 		os.RemoveAll(dir)
 		return SetResult{}, err
 	}
+	// KillMode=process: a DHCP client that ifup starts lives on after
+	// the unit ends.
 	timer := func(unit string, after string, accuracy string, args ...string) error {
-		a := append([]string{"--unit=" + unit, "--on-active=" + after, "--timer-property=AccuracySec=" + accuracy, "--collect", "--quiet"}, args...)
+		a := append([]string{"--unit=" + unit, "--on-active=" + after, "--timer-property=AccuracySec=" + accuracy, "--property=KillMode=process", "--collect", "--quiet"}, args...)
 		_, err := m.run(ctx, "systemd-run", a...)
 		return err
 	}
@@ -165,7 +192,9 @@ func (m *Manager) change(ctx context.Context, iface, file string, data []byte, r
 	if err := timer(rollbackUnit, fmt.Sprintf("%ds", int(m.Window.Seconds())), "1s", "/bin/sh", restore); err != nil {
 		return fail(fmt.Errorf("arming the rollback: %v", err))
 	}
-	if err := timer(applyUnit, fmt.Sprintf("%dms", m.Delay.Milliseconds()), "100ms", "/bin/sh", "-c", strings.Join(reload, " && ")); err != nil {
+	// What loading prints and how it ends is kept, for the page to show.
+	apply := fmt.Sprintf("exec >%s 2>&1\n%s\necho $? >%s", quote(filepath.Join(dir, "apply.log")), copies.Replace(p.apply), quote(filepath.Join(dir, "apply.status")))
+	if err := timer(applyUnit, fmt.Sprintf("%dms", m.Delay.Milliseconds()), "100ms", "/bin/sh", "-c", apply); err != nil {
 		return fail(fmt.Errorf("loading the change: %v", err))
 	}
 	return SetResult{Token: token, Deadline: deadline}, nil
@@ -179,6 +208,14 @@ func (m *Manager) confirm(ctx context.Context, token string) error {
 	}
 	if token == "" || subtle.ConstantTimeCompare([]byte(hash(token)), []byte(p.TokenHash)) != 1 {
 		return rpc.BadRequest("that is not the token of the waiting change")
+	}
+	// Only what was loaded, and worked, can be kept: else the rollback
+	// would be gone before anyone saw the change work.
+	if _, err := os.Stat(filepath.Join(m.dir(), "apply.status")); err != nil {
+		return rpc.BadRequest("the change is not loaded yet: try again in a moment")
+	}
+	if pd := m.pending(); pd != nil && pd.Failed != "" {
+		return rpc.BadRequest("loading the change failed, so it cannot be kept: undo it, or wait for the old setup to come back")
 	}
 	if _, err := m.run(ctx, "systemctl", "stop", rollbackUnit+".timer"); err != nil {
 		return &rpc.Error{Code: rpc.CodeFailed, Message: "stopping the rollback: " + err.Error()}

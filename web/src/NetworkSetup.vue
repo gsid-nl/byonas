@@ -25,6 +25,8 @@ const lost = ref(false)
 
 interface Form {
   iface: string
+  writer: string
+  file: string
   v4: string
   v4addr: string
   v4gw: string
@@ -87,12 +89,18 @@ function how(c: NetConfig): string {
   return `${v4}, ${v6}${c.mtu ? `, MTU ${c.mtu}` : ''}`
 }
 
+// What ifupdown cannot do: IPv6 stays on, and an MTU needs a fixed address.
+const V6_OFF_IFUPDOWN = { off: 'ifupdown has no way to switch IPv6 off for one port' }
+const mtuBlocked = computed(() => editing.value?.writer === 'ifupdown' && editing.value.v4 !== 'static' && editing.value.v6 !== 'static')
+
 const STACKS: Record<string, string> = { networkd: 'systemd-networkd', netplan: 'netplan', ifupdown: 'ifupdown', networkmanager: 'NetworkManager' }
 
 function startEdit(c: NetConfig) {
   const fresh = !c.stack
   editing.value = {
     iface: c.interface,
+    writer: c.writer ?? 'networkd',
+    file: c.new_file ?? c.file ?? '',
     v4: fresh ? 'dhcp' : c.ipv4.mode,
     v4addr: c.ipv4.addresses[0] ?? '',
     v4gw: c.ipv4.gateway ?? '',
@@ -177,9 +185,13 @@ async function undo() {
         <template v-if="newAddress">Open <a :href="newAddress">{{ newAddress.split('/#')[0] }}</a> to keep the change there.</template>
         <template v-else>Open byonas on the port's new address to keep the change, or wait: the old setup comes back by itself.</template>
       </span>
+      <template v-else-if="status.pending.failed">
+        <span>Loading the change failed, so it is not kept: undo it, or wait.</span>
+        <pre class="console">{{ status.pending.failed }}</pre>
+      </template>
       <span v-else-if="!token">It was made from another browser window; keep it there, or undo it here.</span>
       <span class="actions">
-        <button v-if="token && !lost" type="button" class="primary" :disabled="!!busy" @click="keep">Keep it</button>
+        <button v-if="token && !lost && !status.pending.failed" type="button" class="primary" :disabled="!!busy" @click="keep">Keep it</button>
         <button v-if="!lost" type="button" :disabled="!!busy" @click="undo">Undo now</button>
       </span>
     </div>
@@ -225,7 +237,11 @@ async function undo() {
       </p>
       <HelpForm>
         <template #intro>
-          <p>byonas writes the port's file of systemd-networkd, and has networkd load it two seconds after you save.</p>
+          <p v-if="editing.writer === 'ifupdown'">
+            byonas rewrites this port's stanzas in <span class="mono">{{ editing.file }}</span>, the rest of the file stays as it is. Two seconds
+            after you save, ifdown takes the port down by the old stanzas and ifup brings it up by the new ones.
+          </p>
+          <p v-else>byonas writes the port's file of systemd-networkd, and has networkd load it two seconds after you save.</p>
           <p class="muted">For two minutes the change waits: keep it from this page, or from the new address. Otherwise the old file comes back.</p>
         </template>
         <ChoicePicker v-model="editing.v4" :topic="NET_V4" label="IPv4" :name="`v4-${editing.iface}`" />
@@ -245,7 +261,13 @@ async function undo() {
             <p class="muted">The gateway is the router, which leads to the internet. Without it the NAS only reaches its own network.</p>
           </template>
         </HelpSection>
-        <ChoicePicker v-model="editing.v6" :topic="NET_V6" label="IPv6" :name="`v6-${editing.iface}`" />
+        <ChoicePicker
+          v-model="editing.v6"
+          :topic="NET_V6"
+          label="IPv6"
+          :name="`v6-${editing.iface}`"
+          :disabled="editing.writer === 'ifupdown' ? V6_OFF_IFUPDOWN : undefined"
+        />
         <HelpSection v-if="editing.v6 === 'static'" title="IPv6 address">
           <div class="form-row">
             <label class="field">
@@ -268,14 +290,16 @@ async function undo() {
           </label>
           <template #help>
             <p>The servers that turn names into addresses. With DHCP the router's come too; these are added to them.</p>
+            <p v-if="editing.writer === 'ifupdown'" class="muted">ifupdown hands them on through resolvconf or systemd-resolved; without either, byonas refuses them.</p>
             <p class="muted">With a fixed address and no DNS servers, the NAS cannot look up names: updates and app images then fail.</p>
           </template>
         </HelpSection>
         <HelpSection title="MTU">
           <label class="field">
             MTU <span class="muted">(optional, bytes)</span>
-            <input v-model="editing.mtu" inputmode="numeric" pattern="[0-9]*" placeholder="1500" />
+            <input v-model="editing.mtu" inputmode="numeric" pattern="[0-9]*" placeholder="1500" :disabled="mtuBlocked && !editing.mtu" />
           </label>
+          <p v-if="mtuBlocked" class="muted small">ifupdown sets an MTU only together with a fixed address; with DHCP the DHCP server can hand one out.</p>
           <template #help>
             <p>The largest packet on the wire. Empty keeps the default, 1500.</p>
             <p>9000 (jumbo frames) lowers the CPU load of large transfers a little, but only when every switch and machine on the path is set to it too; otherwise large transfers stall while small ones work.</p>

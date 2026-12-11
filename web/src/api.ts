@@ -578,6 +578,7 @@ export interface NetConfig {
   editable: boolean
   why?: string
   new_file?: string
+  writer?: string // what byonas writes the change for: networkd or ifupdown
   ipv4: NetFamily
   ipv6: NetFamily
   dns: string[]
@@ -587,6 +588,7 @@ export interface NetConfig {
 export interface NetPending {
   interface: string
   deadline: number // unix seconds
+  failed?: string // the end of what loading the change printed, when it failed
 }
 
 export interface NetconfStatus {

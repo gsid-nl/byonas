@@ -150,7 +150,8 @@ func TestChangeConfirmUndo(t *testing.T) {
 	joined := strings.Join(f.calls, "\n")
 	for _, want := range []string{
 		"systemd-run --unit=byonas-net-rollback --on-active=120s",
-		"systemd-run --unit=byonas-net-apply --on-active=2000ms --timer-property=AccuracySec=100ms --collect --quiet /bin/sh -c networkctl reload && networkctl reconfigure enp0s6",
+		"systemd-run --unit=byonas-net-apply --on-active=2000ms --timer-property=AccuracySec=100ms --property=KillMode=process --collect --quiet /bin/sh -c exec >",
+		"\nnetworkctl reload && networkctl reconfigure enp0s6\necho $? >",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("no %q in\n%s", want, joined)
@@ -160,8 +161,20 @@ func TestChangeConfirmUndo(t *testing.T) {
 	if !strings.Contains(string(restore), "rm -f '"+file+"'\n") || !strings.Contains(string(restore), "ip address flush dev enp0s6 scope global") {
 		t.Errorf("restore.sh:\n%s", restore)
 	}
-	if p := m.pending(); p == nil || p.Interface != "enp0s6" {
+	if p := m.pending(); p == nil || p.Interface != "enp0s6" || p.Failed != "" {
 		t.Errorf("pending %+v", p)
+	}
+	if err := (func() error {
+		raw, _ := json.Marshal(TokenArgs{Token: res.Token})
+		_, err := m.HandleConfirm(context.Background(), raw)
+		return err
+	})(); err == nil {
+		t.Error("confirmed before the change was loaded")
+	}
+	os.WriteFile(filepath.Join(m.StateDir, "pending", "apply.status"), []byte("1\n"), 0o600)
+	os.WriteFile(filepath.Join(m.StateDir, "pending", "apply.log"), []byte("a\nb\nc\nd\nFailed to reconfigure\n"), 0o600)
+	if p := m.pending(); p == nil || p.Failed != "b\nc\nd\nFailed to reconfigure" {
+		t.Errorf("failed load: %+v", p)
 	}
 	if _, err := set(static); err == nil {
 		t.Error("a second change while one waits")
@@ -174,6 +187,10 @@ func TestChangeConfirmUndo(t *testing.T) {
 	if confirm("wrong") == nil {
 		t.Error("a wrong token confirmed")
 	}
+	if confirm(res.Token) == nil {
+		t.Error("confirmed after a failed load")
+	}
+	os.WriteFile(filepath.Join(m.StateDir, "pending", "apply.status"), []byte("0\n"), 0o600)
 	if err := confirm(res.Token); err != nil || m.pending() != nil {
 		t.Errorf("confirm: %v, pending %+v", err, m.pending())
 	}
@@ -196,14 +213,181 @@ func TestChangeConfirmUndo(t *testing.T) {
 	}
 }
 
-func TestOtherStack(t *testing.T) {
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "interfaces"), []byte("auto lo\niface lo inet loopback\n\nallow-hotplug eno1\niface eno1 inet dhcp\n"), 0o644)
-	m := &Manager{Interfaces: filepath.Join(dir, "interfaces"), run: (&fake{}).run}
-	if s, _ := m.otherStack("eno1"); s != "ifupdown" {
-		t.Errorf("eno1: %q", s)
+// The installer's files: a fixed address with its dns comment, and DHCP
+// with an autoconfigured IPv6 stanza.
+const installerStatic = `# This file describes the network interfaces available on your system
+# and how to activate them. For more information, see interfaces(5).
+
+source /etc/network/interfaces.d/*
+
+# The loopback network interface
+auto lo
+iface lo inet loopback
+
+# The primary network interface
+allow-hotplug eno1
+iface eno1 inet static
+	address 192.168.1.10/24
+	gateway 192.168.1.1
+	# dns-* options are implemented by the resolvconf package, if installed
+	dns-nameservers 192.168.1.1
+	dns-search home.example
+`
+
+const installerDHCP = `auto lo
+iface lo inet loopback
+
+# The primary network interface
+allow-hotplug eno1
+iface eno1 inet dhcp
+# This is an autoconfigured IPv6 interface
+iface eno1 inet6 auto
+`
+
+func TestIfupdownReading(t *testing.T) {
+	c, why := fromIfupdown(parseIfupdown("i", installerStatic, "eno1"), "eno1")
+	want := Config{Interface: "eno1", IPv4: Family{Mode: "static", Addresses: []string{"192.168.1.10/24"}, Gateway: "192.168.1.1"},
+		IPv6: Family{Mode: "auto", Addresses: []string{}}, DNS: []string{"192.168.1.1"}}
+	if why != "" || !reflect.DeepEqual(c, want) {
+		t.Errorf("static: %+v, why %q", c, why)
 	}
-	if s, _ := m.otherStack("eno2"); s != "" {
-		t.Errorf("eno2: %q", s)
+	c, why = fromIfupdown(parseIfupdown("i", installerDHCP, "eno1"), "eno1")
+	if why != "" || c.IPv4.Mode != "dhcp" || c.IPv6.Mode != "auto" {
+		t.Errorf("dhcp: %+v, why %q", c, why)
+	}
+	old := "iface eno1 inet static\n    address 10.0.0.2\n    netmask 255.255.255.0\n    mtu 9000\n"
+	if c, why := fromIfupdown(parseIfupdown("i", old, "eno1"), "eno1"); why != "" || c.IPv4.Addresses[0] != "10.0.0.2/24" || c.MTU != 9000 {
+		t.Errorf("netmask: %+v, why %q", c, why)
+	}
+	for name, text := range map[string]string{
+		"bridge":       "iface eno1 inet dhcp\n\tbridge_ports eno2\n",
+		"hook":         "iface eno1 inet static\n\taddress 10.0.0.2/24\n\tpost-up ip route add 10.1.0.0/16 via 10.0.0.9\n",
+		"manual":       "iface eno1 inet manual\n",
+		"two inet":     "iface eno1 inet dhcp\niface eno1 inet static\n\taddress 10.0.0.2/24\n",
+		"no prefix":    "iface eno1 inet static\n\taddress 10.0.0.2\n",
+		"continuation": "iface eno1 inet static\n\taddress 10.0.0.2/24 \\\n\tgateway 10.0.0.1\n",
+		"mapping":      "mapping eno1\n\tscript /usr/local/bin/pick\niface eno1 inet dhcp\n",
+		"only auto":    "auto eno1\n",
+		"dhcpv6":       "iface eno1 inet dhcp\niface eno1 inet6 dhcp\n",
+	} {
+		if _, why := fromIfupdown(parseIfupdown("i", text, "eno1"), "eno1"); why == "" {
+			t.Errorf("%s: editable", name)
+		}
+	}
+	if f := parseIfupdown("i", installerStatic, "eno2"); f.mentions() {
+		t.Errorf("eno2 is in it: %+v", f)
+	}
+}
+
+func TestIfupdownWritesBack(t *testing.T) {
+	f := parseIfupdown("i", installerStatic, "eno1")
+	dhcp := Config{Interface: "eno1", IPv4: Family{Mode: "dhcp", Addresses: []string{}}, IPv6: Family{Mode: "auto", Addresses: []string{}}, DNS: []string{"9.9.9.9"}}
+	text := toIfupdown(f, dhcp)
+	wantText := strings.Replace(installerStatic, `iface eno1 inet static
+	address 192.168.1.10/24
+	gateway 192.168.1.1
+	# dns-* options are implemented by the resolvconf package, if installed
+	dns-nameservers 192.168.1.1
+`, `iface eno1 inet dhcp
+	# dns-* options are implemented by the resolvconf package, if installed
+	dns-nameservers 9.9.9.9
+`, 1)
+	if text != wantText {
+		t.Errorf("static to dhcp:\n%s", text)
+	}
+	for _, c := range []Config{
+		dhcp,
+		{Interface: "eno1", IPv4: Family{Mode: "static", Addresses: []string{"192.168.1.20/24", "192.168.1.21/24"}, Gateway: "192.168.1.1"},
+			IPv6: Family{Mode: "static", Addresses: []string{"2001:db8::20/64"}, Gateway: "fe80::1"}, DNS: []string{"192.168.1.1"}, MTU: 9000},
+		{Interface: "eno1", IPv4: Family{Mode: "off", Addresses: []string{}}, IPv6: Family{Mode: "auto", Addresses: []string{}}, DNS: []string{"2001:db8::53"}},
+	} {
+		for _, start := range []string{installerStatic, installerDHCP} {
+			text := toIfupdown(parseIfupdown("i", start, "eno1"), c)
+			got, why := fromIfupdown(parseIfupdown("i", text, "eno1"), "eno1")
+			if why != "" || !reflect.DeepEqual(got, c) {
+				t.Errorf("read back:\n%s\ngot %+v (%s)\nwant %+v", text, got, why, c)
+			}
+			if !strings.Contains(text, "iface lo inet loopback\n") || strings.Count(text, "allow-hotplug eno1") != 1 {
+				t.Errorf("the rest of the file changed:\n%s", text)
+			}
+		}
+	}
+	// The DHCP file keeps its IPv6 stanza where it was.
+	if text := toIfupdown(parseIfupdown("i", installerDHCP, "eno1"), dhcp); !strings.HasSuffix(text,
+		"iface eno1 inet dhcp\n\tdns-nameservers 9.9.9.9\n# This is an autoconfigured IPv6 interface\niface eno1 inet6 auto\n") {
+		t.Errorf("dhcp:\n%s", text)
+	}
+	// A port nothing named before comes at the end, raised at boot.
+	text = toIfupdown(parseIfupdown("i", installerDHCP+"\n\n", "eno2"), Config{Interface: "eno2", IPv4: Family{Mode: "static", Addresses: []string{"10.0.0.2/24"}},
+		IPv6: Family{Mode: "auto"}})
+	if !strings.HasSuffix(text, "iface eno1 inet6 auto\n\nallow-hotplug eno2\niface eno2 inet static\n\taddress 10.0.0.2/24\n") {
+		t.Errorf("new port:\n%s", text)
+	}
+	// A stanza without an auto line gets one.
+	eno3 := dhcp
+	eno3.Interface = "eno3"
+	text = toIfupdown(parseIfupdown("i", "iface eno3 inet dhcp\n", "eno3"), eno3)
+	if !strings.HasPrefix(text, "allow-hotplug eno3\niface eno3 inet dhcp\n") {
+		t.Errorf("unmarked:\n%s", text)
+	}
+	for name, c := range map[string]Config{
+		"v6 off":   {IPv4: Family{Mode: "dhcp"}, IPv6: Family{Mode: "off"}},
+		"dhcp mtu": {IPv4: Family{Mode: "dhcp"}, IPv6: Family{Mode: "auto"}, MTU: 9000},
+	} {
+		if checkIfupdown(c) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestIfupdownChange(t *testing.T) {
+	dir := t.TempDir()
+	ifaces := filepath.Join(dir, "interfaces")
+	os.WriteFile(ifaces, []byte("source /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n\nallow-hotplug enp0s7\niface enp0s7 inet dhcp\n"), 0o644)
+	f := &fake{links: `{"Interfaces":[{"Name":"enp0s7","Type":"ether","AdministrativeState":"unmanaged","HardwareAddress":[82,84,0,18,52,88]}]}`}
+	m := &Manager{NetworkDir: filepath.Join(dir, "network"), StateDir: filepath.Join(dir, "state"), Interfaces: ifaces, Ifup: filepath.Join(dir, "ifup"),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Delay: 2 * time.Second, Window: 2 * time.Minute, run: f.run,
+		now: func() time.Time { return time.Unix(1000, 0) }}
+	st, err := m.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := st.Configs[0]; c.Stack != "ifupdown" || c.Writer != "ifupdown" || !c.Editable || c.IPv4.Mode != "dhcp" {
+		t.Fatalf("config %+v", c)
+	}
+	set := func(a SetArgs) error {
+		raw, _ := json.Marshal(a)
+		_, err := m.HandleSet(context.Background(), raw)
+		return err
+	}
+	if err := set(SetArgs{Interface: "enp0s7", IPv4: Family{Mode: "dhcp"}, IPv6: Family{Mode: "auto"}, DNS: []string{"9.9.9.9"}}); err == nil {
+		t.Error("DNS servers without a hook that hands them on")
+	}
+	if err := set(SetArgs{Interface: "enp0s7", IPv4: Family{Mode: "static", Addresses: []string{"10.0.4.20/24"}, Gateway: "10.0.4.2"}, IPv6: Family{Mode: "auto"}}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(ifaces); !strings.HasSuffix(string(b), "allow-hotplug enp0s7\niface enp0s7 inet static\n\taddress 10.0.4.20/24\n\tgateway 10.0.4.2\n") {
+		t.Errorf("interfaces:\n%s", b)
+	}
+	old := filepath.Join(m.StateDir, "pending", "old")
+	if b, _ := os.ReadFile(old); !strings.Contains(string(b), "iface enp0s7 inet dhcp") {
+		t.Errorf("old copy:\n%s", b)
+	}
+	if !strings.Contains(strings.Join(f.calls, "\n"), "\nifdown --force -i '"+old+"' enp0s7 2>/dev/null; ip address flush dev enp0s7 scope global; ifup enp0s7\n") {
+		t.Errorf("apply: %v", f.calls)
+	}
+	restore, _ := os.ReadFile(filepath.Join(m.StateDir, "pending", "restore.sh"))
+	if !strings.Contains(string(restore), "ifdown --force -i '"+filepath.Join(m.StateDir, "pending", "new")+"' enp0s7") {
+		t.Errorf("restore.sh:\n%s", restore)
+	}
+
+	// Without networkd a new port goes to ifupdown, when it is installed.
+	m2 := &Manager{Interfaces: ifaces, Ifup: filepath.Join(dir, "ifup"), run: (&fake{}).run}
+	if c := m2.config(link{Name: "eno9", noNetworkd: true}); c.Editable {
+		t.Errorf("no ifup, but editable: %+v", c)
+	}
+	os.WriteFile(m2.Ifup, nil, 0o755)
+	if c := m2.config(link{Name: "eno9", noNetworkd: true}); !c.Editable || c.Writer != "ifupdown" || c.NewFile != ifaces {
+		t.Errorf("new port: %+v", c)
 	}
 }
