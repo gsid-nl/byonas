@@ -177,6 +177,16 @@ func (a *app) netconfUnbond(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (a *app) netconfRelease(w http.ResponseWriter, r *http.Request) {
+	if !readBody(w, r, &struct{}{}) {
+		return
+	}
+	var res netconf.SetResult
+	if a.call(w, r, "netconf.release", netconf.NameArgs{Name: r.PathValue("iface")}, &res) {
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
 func (a *app) certs(w http.ResponseWriter, r *http.Request) {
 	var st certs.Status
 	if a.call(w, r, "certs.status", nil, &st) {

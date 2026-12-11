@@ -49,6 +49,7 @@ type Gateway struct {
 	Family    string `json:"family"`
 	Address   string `json:"address"`
 	Interface string `json:"interface"`
+	Metric    int    `json:"metric"`
 }
 
 // Status is what network.status returns.
@@ -146,6 +147,7 @@ func parseRoutes(out []byte, family string) []Gateway {
 	var routes []struct {
 		Gateway string `json:"gateway"`
 		Dev     string `json:"dev"`
+		Metric  int    `json:"metric"`
 	}
 	if json.Unmarshal(out, &routes) != nil {
 		return nil
@@ -153,7 +155,7 @@ func parseRoutes(out []byte, family string) []Gateway {
 	var gws []Gateway
 	for _, r := range routes {
 		if r.Gateway != "" {
-			gws = append(gws, Gateway{Family: family, Address: r.Gateway, Interface: r.Dev})
+			gws = append(gws, Gateway{Family: family, Address: r.Gateway, Interface: r.Dev, Metric: r.Metric})
 		}
 	}
 	return gws

@@ -60,6 +60,7 @@ const error = ref('')
 const busy = ref(false)
 
 const STACKS: Record<string, string> = { networkd: 'systemd-networkd', netplan: 'netplan', ifupdown: 'ifupdown', networkmanager: 'NetworkManager' }
+const FAMILY_WORDS: Record<string, string> = { dhcp: 'by DHCP', static: 'fixed', auto: 'automatic', off: 'off' }
 const setBy = computed(() => {
   if (!c.stack) return 'Nothing sets this port up yet.'
   return `Set up by ${STACKS[c.stack] ?? c.stack}${c.file ? ` in ${c.file}` : ''}.`
@@ -129,6 +130,14 @@ async function unbond() {
 
     <div v-if="!c.editable" class="modal__body">
       <p class="callout callout--warn">byonas leaves this {{ isBond ? 'bond' : 'port' }} alone: {{ c.why }}.</p>
+      <p v-for="x in [c, ...(c.also ?? [])].filter((x) => x.stack)" :key="x.stack">
+        <strong>{{ STACKS[x.stack] ?? x.stack }}</strong>
+        <template v-if="x.connection"> (connection “{{ x.connection }}”)</template>:
+        IPv4 {{ FAMILY_WORDS[x.ipv4.mode] ?? x.ipv4.mode }}<template v-if="x.ipv4.addresses.length"> {{ x.ipv4.addresses.join(', ') }}</template><template v-if="x.ipv4.gateway">, gateway {{ x.ipv4.gateway }}</template>;
+        IPv6 {{ FAMILY_WORDS[x.ipv6.mode] ?? x.ipv6.mode }}<template v-if="x.ipv6.addresses.length"> {{ x.ipv6.addresses.join(', ') }}</template><template v-if="x.ipv6.gateway">, gateway {{ x.ipv6.gateway }}</template>;
+        DNS {{ x.dns.length ? x.dns.join(', ') : 'from the network' }}.
+        <span v-if="x.file" class="muted small"><br />In <span class="mono">{{ x.file }}</span></span>
+      </p>
       <div class="form-row">
         <button type="button" @click="dialog?.close()">Close</button>
       </div>

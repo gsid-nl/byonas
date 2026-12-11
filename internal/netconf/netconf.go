@@ -62,6 +62,16 @@ type Config struct {
 	IPv6   Family   `json:"ipv6"`
 	DNS    []string `json:"dns"`
 	MTU    int      `json:"mtu,omitempty"` // 0: the default
+	// Connection is the name of NetworkManager's connection, for a port
+	// it sets up.
+	Connection string `json:"connection,omitempty"`
+	uuid       string // of that connection
+	// Also are the setups of other programs that set the same port up as
+	// well, NetworkManager next to networkd: two DHCP clients, two
+	// default routes.
+	Also []Config `json:"also,omitempty"`
+	// Routes are the port's default routes and what set each.
+	Routes []Route `json:"routes"`
 }
 
 // Status is what netconf.list returns.
@@ -83,6 +93,7 @@ type Manager struct {
 	// NetplanDirs: /lib, /etc and /run/netplan, each shadowing the one
 	// before; byonas changes files in the second.
 	NetplanDirs []string
+	NMConfDir   string // /etc/NetworkManager/conf.d
 	Log         *slog.Logger
 	// Delay is how long after a change the network is reloaded, so that
 	// the answer reaches the browser first; Window how long a change
@@ -99,7 +110,7 @@ func NewManager(log *slog.Logger) *Manager {
 	return &Manager{NetworkDir: "/etc/systemd/network",
 		NetdevDirs: []string{"/etc/systemd/network", "/run/systemd/network", "/usr/local/lib/systemd/network", "/usr/lib/systemd/network"},
 		StateDir:   "/var/lib/byonas/network", Interfaces: "/etc/network/interfaces", Ifup: "/usr/sbin/ifup",
-		NetplanDirs: []string{"/lib/netplan", "/etc/netplan", "/run/netplan"}, Log: log,
+		NetplanDirs: []string{"/lib/netplan", "/etc/netplan", "/run/netplan"}, NMConfDir: "/etc/NetworkManager/conf.d", Log: log,
 		Delay: 2 * time.Second, Window: 2 * time.Minute, run: run, now: time.Now}
 }
 
@@ -117,13 +128,15 @@ func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 
 // link is what networkctl says about an interface.
 type link struct {
-	Name        string `json:"Name"`
-	Type        string `json:"Type"`
-	Kind        string `json:"Kind"`
-	NetworkFile string `json:"NetworkFile"`
-	Setup       string `json:"AdministrativeState"`
-	RawMAC      []int  `json:"HardwareAddress"`
-	noNetworkd  bool   // networkd does not run
+	Name        string    `json:"Name"`
+	Type        string    `json:"Type"`
+	Kind        string    `json:"Kind"`
+	NetworkFile string    `json:"NetworkFile"`
+	Setup       string    `json:"AdministrativeState"`
+	RawMAC      []int     `json:"HardwareAddress"`
+	Routes      []nwRoute `json:"Routes"`
+	noNetworkd  bool      // networkd does not run
+	nm          string    // its state in NetworkManager, "" without it
 }
 
 func (l link) mac() string {
@@ -192,17 +205,28 @@ func (m *Manager) links(ctx context.Context) ([]link, error) {
 
 var dockerName = regexp.MustCompile(`^(veth|docker|br-)`)
 
-// config reads how one link is set up: by ifupdown, NetworkManager or
-// networkd, in that order, as networkd leaves alone what the others do.
+// config reads how one link is set up, whether a second program sets it
+// up too, and what set its default routes.
 func (m *Manager) config(l link) Config {
+	c := m.configBase(l)
+	if nmSets(l.nm) && c.Stack != "networkmanager" && c.Stack != "" {
+		c.Also = []Config{m.nmConfig(l.Name, c.MAC)}
+		c.Editable, c.Why = false, "NetworkManager sets it up too: leave it to one of the two first"
+	}
+	c.Routes = m.routes(l, c)
+	return c
+}
+
+// configBase reads how one link is set up: by ifupdown, NetworkManager or
+// networkd, in that order, as networkd leaves alone what the others do.
+func (m *Manager) configBase(l link) Config {
 	c := Config{Interface: l.Name, MAC: l.mac(), IPv4: Family{Mode: "off", Addresses: []string{}}, IPv6: Family{Mode: "off", Addresses: []string{}}, DNS: []string{}}
 	file := l.NetworkFile
 	if files, ok := m.ifupdownFiles(l.Name); ok {
 		return ifupdownConfig(l.Name, c.MAC, files)
 	}
-	if m.networkManager(l.Name) {
-		c.Stack, c.Why = "networkmanager", "NetworkManager sets it up; byonas leaves NetworkManager's settings to it"
-		return c
+	if nmSets(l.nm) && !networkdSets(l) {
+		return m.nmConfig(l.Name, c.MAC)
 	}
 	switch {
 	case l.Kind == "bond":
@@ -253,21 +277,6 @@ func (m *Manager) config(l link) Config {
 	return got
 }
 
-// networkManager says whether NetworkManager sets up an interface.
-func (m *Manager) networkManager(name string) bool {
-	out, err := m.run(context.Background(), "nmcli", "-t", "-f", "DEVICE,STATE", "device")
-	if err != nil {
-		return false
-	}
-	for l := range strings.SplitSeq(string(out), "\n") {
-		dev, state, _ := strings.Cut(l, ":")
-		if dev == name && state != "unmanaged" && state != "" {
-			return true
-		}
-	}
-	return false
-}
-
 // List returns how each ethernet port is set up, and the change waiting
 // for confirmation, if any.
 func (m *Manager) List(ctx context.Context) (Status, error) {
@@ -287,7 +296,9 @@ func (m *Manager) List(ctx context.Context) (Status, error) {
 // changed through it.
 func (m *Manager) configs(links []link) []Config {
 	list := make([]Config, 0, len(links))
+	nm := m.nmStates()
 	for _, l := range links {
+		l.nm = nm[l.Name]
 		list = append(list, m.config(l))
 	}
 	// netplan names a bond's ports by their entries, which need not be

@@ -634,7 +634,7 @@ export interface NetInterface {
 
 export interface NetworkStatus {
   interfaces: NetInterface[]
-  gateways: { family: string; address: string; interface: string }[]
+  gateways: { family: string; address: string; interface: string; metric: number }[]
   dns: string[]
 }
 
@@ -662,6 +662,16 @@ export interface NetConfig {
   kind?: 'bond' // a bond; an ethernet port when absent
   bond?: { mode: string; ports: string[] }
   master?: string // the bond this port is part of
+  connection?: string // NetworkManager's connection, for a port it sets up
+  also?: NetConfig[] // other programs that set the same port up as well
+  routes?: NetRoute[] // its default routes and what set each
+}
+
+export interface NetRoute {
+  family: 'inet' | 'inet6'
+  gateway: string
+  metric: number
+  by: string // networkd, networkmanager, ifupdown, ra, '' (not known)
 }
 
 export interface NetPending {
@@ -692,6 +702,7 @@ export const setNetconf = (iface: string, c: NetChange) =>
   request<NetTry>('PUT', `/api/network/config/${encodeURIComponent(iface)}`, c)
 export const setBond = (name: string, b: { mode: string; ports: string[]; ipv4: NetFamily; ipv6: NetFamily; dns: string[]; mtu: number }) =>
   request<NetTry>('PUT', `/api/network/bonds/${encodeURIComponent(name)}`, b)
+export const releaseNetwork = (iface: string) => request<NetTry>('POST', `/api/network/config/${encodeURIComponent(iface)}/release`, {})
 export const unbondNetwork = (name: string) => request<NetTry>('DELETE', `/api/network/bonds/${encodeURIComponent(name)}`, {})
 export const confirmNetwork = (token: string) => request<void>('POST', '/api/network/confirm', { token })
 export const undoNetwork = () => request<void>('POST', '/api/network/undo', {})

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { confirmNetwork, getNetconf, undoNetwork, Unauthorized, type NetConfig, type NetconfStatus, type NetInterface, type NetTry, type NetworkStatus } from './api'
+import { confirmNetwork, getNetconf, releaseNetwork, undoNetwork, Unauthorized, type NetConfig, type NetconfStatus, type NetInterface, type NetTry, type NetworkStatus } from './api'
 import { bytes } from './format'
 import Icon from './Icon.vue'
 import NetworkDialog from './NetworkDialog.vue'
@@ -118,6 +118,51 @@ function newBond() {
   }
 }
 
+// What set a port or a route up, in words.
+const BY: Record<string, string> = {
+  networkd: 'systemd-networkd',
+  netplan: 'netplan',
+  ifupdown: 'ifupdown',
+  networkmanager: 'NetworkManager',
+  ra: 'a router advertisement',
+}
+
+// The ports two programs set up at once.
+const twice = computed(() => status.value?.configs.filter((c) => c.also?.length) ?? [])
+
+// How one program sets a port up, in a few words.
+function how(c: NetConfig): string {
+  const v4 = c.ipv4.mode === 'dhcp' ? 'DHCP' : c.ipv4.mode === 'static' ? `fixed ${c.ipv4.addresses.join(', ')}` : ''
+  const v6 =
+    c.ipv6.mode === 'auto' ? 'IPv6 automatic' : c.ipv6.mode === 'dhcp' ? 'DHCPv6' : c.ipv6.mode === 'static' ? `IPv6 fixed ${c.ipv6.addresses.join(', ')}` : ''
+  return [v4, v6].filter(Boolean).join(', ') || 'no addresses'
+}
+
+// The IPv4 default routes of a port, with what set each.
+const routeWords = (c: NetConfig) =>
+  (c.routes ?? [])
+    .filter((r) => r.family === 'inet')
+    .map((r) => `${BY[r.by] ?? 'another program'} with metric ${r.metric}`)
+    .join(' and ')
+
+// What set a gateway, from the routes of its port.
+function routeBy(g: NetworkStatus['gateways'][number]): string {
+  const r = configOf(g.interface)?.routes?.find((x) => x.gateway === g.address && x.family === g.family && x.metric === g.metric)
+  return r?.by ? (BY[r.by] ?? r.by) : ''
+}
+
+async function release(c: NetConfig) {
+  busy.value = 'release'
+  error.value = ''
+  try {
+    saved(await releaseNetwork(c.interface), '', [c.interface])
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
 const BOND_WORDS: Record<string, string> = { 'active-backup': 'active-backup', '802.3ad': 'LACP', 'balance-alb': 'balance-alb' }
 
 function saved(res: NetTry, next: string, touched: string[]) {
@@ -181,7 +226,7 @@ async function undo() {
       </div>
     </header>
 
-    <div v-if="error || status?.pending" class="card__body">
+    <div v-if="error || status?.pending || twice.length" class="card__body">
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <div v-if="status?.pending" class="callout callout--warn callout--stack" role="status">
         <strong>The change of {{ status.pending.interface }} goes back in {{ left }} unless you keep it.</strong>
@@ -198,6 +243,26 @@ async function undo() {
         <span class="actions">
           <button v-if="token && !lost && !status.pending.failed" type="button" class="primary" :disabled="!!busy" @click="keep">Keep it</button>
           <button v-if="!lost" type="button" :disabled="!!busy" @click="undo">Undo now</button>
+        </span>
+      </div>
+      <div v-for="c in twice" :key="c.interface" class="callout callout--warn callout--stack" role="status">
+        <strong>{{ c.interface }} is set up twice: by {{ BY[c.stack] ?? c.stack }} and by NetworkManager.</strong>
+        <span>
+          {{ BY[c.stack] ?? c.stack }}: {{ how(c) }}<template v-if="c.file">, from <span class="mono">{{ c.file }}</span></template>.
+          NetworkManager: {{ how(c.also![0]) }}<template v-if="c.also![0].connection">, connection “{{ c.also![0].connection }}”</template>.
+        </span>
+        <span>
+          Each asks for its own address and sets its own default route<template v-if="routeWords(c)"> ({{ routeWords(c) }})</template>, and they can take
+          the port's settings from each other.
+        </span>
+        <span class="actions">
+          <button type="button" class="primary" :disabled="!!busy || !!status?.pending" @click="release(c)">
+            {{ busy === 'release' ? 'Working…' : `Leave ${c.interface} to ${BY[c.stack] ?? c.stack}` }}
+          </button>
+        </span>
+        <span class="muted small">
+          NetworkManager then leaves this port alone (a file of byonas in /etc/NetworkManager/conf.d), and its default route goes. Unless you keep it, the change goes back
+          after two minutes.
         </span>
       </div>
     </div>
@@ -226,7 +291,7 @@ async function undo() {
               <span v-else class="mono">{{ i.name }}</span>
               <span class="sub">
                 <template v-if="configOf(i.name)?.bond">Bond, {{ BOND_WORDS[configOf(i.name)!.bond!.mode] ?? configOf(i.name)!.bond!.mode }}: {{ configOf(i.name)!.bond!.ports.join(', ') }}</template>
-                <template v-else>{{ i.docker ? 'Docker network' : i.kind }}{{ i.master ? `, in ${i.master}` : '' }}</template>{{ i.name === viaPort ? ', you are connected through it' : '' }}
+                <template v-else>{{ i.docker ? 'Docker network' : i.kind }}{{ i.master ? `, in ${i.master}` : '' }}</template>{{ i.name === viaPort ? ', you are connected through it' : '' }}<span v-if="configOf(i.name)?.also?.length" class="bad-text">, set up twice</span>
               </span>
             </th>
             <td><span :class="['badge', i.state === 'up' ? 'ok' : i.state === 'down' ? '' : 'info']">{{ i.state === 'up' ? 'Up' : i.state === 'down' ? 'Down' : i.state }}</span></td>
@@ -259,7 +324,12 @@ async function undo() {
       <p>
         <span class="muted">Gateway</span>
         <template v-if="network.gateways.length">
-          <span v-for="g in network.gateways" :key="g.address" class="mono">{{ g.address }} <span class="muted">via {{ g.interface }}</span></span>
+          <span v-for="g in network.gateways" :key="`${g.family} ${g.address} ${g.interface} ${g.metric}`" class="mono">
+            {{ g.address }}
+            <span class="muted">
+              via {{ g.interface }}<template v-if="routeBy(g)">, set by {{ routeBy(g) }}</template><template v-if="network.gateways.length > 1">, metric {{ g.metric }}</template>
+            </span>
+          </span>
         </template>
         <span v-else class="bad-text">none: this machine cannot reach the internet</span>
       </p>
