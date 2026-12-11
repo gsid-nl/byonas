@@ -308,7 +308,7 @@ async function liveLogs() {
 }
 useLive(liveLogs, 5_000)
 
-async function saved() {
+async function onSaved() {
   await load()
 }
 
@@ -522,7 +522,7 @@ function applyNow(name: string) {
     :used-ports="usedPorts(editing.name)"
     :folders="folders"
     @close="editing = null"
-    @saved="saved"
+    @saved="onSaved"
     @apply="applyNow"
     @unauthorized="emit('unauthorized')"
   />

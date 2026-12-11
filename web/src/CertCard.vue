@@ -102,19 +102,25 @@ async function renew() {
       <p v-else class="muted">
         byonas uses a self-signed certificate now: browsers warn about it, and passkeys do not work.
         <template v-if="status.host">Request one below.</template>
+        If the browser refuses the page by name without a way to continue, the domain above it sends HSTS: open the NAS by its IP address until the certificate is in place.
       </p>
-      <p v-if="status.host && !status.here" class="callout callout--warn">
-        <span class="mono">{{ status.host }}</span>
-        <template v-if="status.resolves.length"> leads to {{ status.resolves.join(', ') }}, not to this NAS.</template>
-        <template v-else> does not lead anywhere on this network yet.</template>
+      <p v-if="status.host && status.resolves.length && !status.here" class="callout callout--warn">
+        <span class="mono">{{ status.host }}</span> leads to {{ status.resolves.join(', ') }}, not to this NAS.
         Let your local DNS (router, Pi-hole, Technitium) answer it with the NAS's address; the certificate works without, but the browser cannot find the NAS by that name.
+      </p>
+      <p v-else-if="status.host && !status.here" class="muted small">
+        The NAS itself cannot look up <span class="mono">{{ status.host }}</span>: it asks its own DNS servers, which may not be your local DNS.
+        That is fine as long as your devices find the NAS by that name; if they do not, let your local DNS (router, Pi-hole, Technitium) answer it with the NAS's address.
       </p>
       <p v-else-if="status.host" class="muted small"><span class="mono">{{ status.host }}</span> leads to this NAS on this network.</p>
       <div v-if="status.last" :class="['callout', status.running ? '' : status.last.ok ? 'callout--ok' : 'callout--warn']" role="status">
         <p>
           <template v-if="status.running">Requesting a certificate…</template>
           <template v-else>{{ status.last.ok ? 'Last request worked' : 'Last request failed' }} ({{ ago(status.last.at) }}): {{ status.last.message }}</template>
-          <button v-if="status.last.log?.length" type="button" class="linklike small" @click="showLog = !showLog">{{ showLog ? 'Hide' : 'Show' }} the steps</button>
+          <template v-if="!status.running && !status.last.ok && /authentication/i.test(status.last.message)">
+            {{ ' ' }}ClouDNS refused the login itself: check the sub-user's password, that it is active, and its allowed IP addresses (API &amp; Resellers in ClouDNS).
+          </template>
+          {{ ' ' }}<button v-if="status.last.log?.length" type="button" class="linklike small" @click="showLog = !showLog">{{ showLog ? 'Hide' : 'Show' }} the steps</button>
         </p>
         <pre v-if="showLog && status.last.log?.length" class="console">{{ status.last.log.join('\n') }}</pre>
       </div>
