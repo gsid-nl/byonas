@@ -9,9 +9,12 @@ import (
 
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
 	"github.com/gsid-nl/byonas/internal/stacks"
+	"github.com/gsid-nl/byonas/internal/updates"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -61,6 +64,38 @@ func (a *app) pools(w http.ResponseWriter, r *http.Request) {
 	var pools []zfs.Pool
 	if a.call(w, r, "pools.list", nil, &pools) {
 		writeJSON(w, http.StatusOK, pools)
+	}
+}
+
+func (a *app) services(w http.ResponseWriter, r *http.Request) {
+	var list []services.Service
+	if a.call(w, r, "services.list", nil, &list) {
+		writeJSON(w, http.StatusOK, list)
+	}
+}
+
+func (a *app) serviceLogs(w http.ResponseWriter, r *http.Request) {
+	lines, err := strconv.Atoi(r.URL.Query().Get("lines"))
+	if err != nil {
+		lines = 100
+	}
+	var out services.Logs
+	if a.call(w, r, "services.logs", services.LogsArgs{Unit: r.PathValue("unit"), Lines: lines}, &out) {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+func (a *app) updates(w http.ResponseWriter, r *http.Request) {
+	var st updates.Status
+	if a.call(w, r, "updates.status", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+func (a *app) network(w http.ResponseWriter, r *http.Request) {
+	var st network.Status
+	if a.call(w, r, "network.status", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
 	}
 }
 

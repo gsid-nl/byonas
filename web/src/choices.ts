@@ -605,3 +605,50 @@ export const SCRUB_MAIL: Topic = {
     },
   ],
 }
+
+export const UPDATE_SCOPE: Topic = {
+  title: 'Install',
+  intro: 'Debian stable only takes fixes: an update makes a package safer or less buggy, never different to use.',
+  choices: [
+    {
+      value: 'security',
+      name: 'Security updates',
+      summary: 'Only the updates Debian marks as security fixes.',
+      pros: ['Closes known holes with as few changes as possible'],
+      cons: ['Other fixes wait, such as those of the next point release'],
+    },
+    {
+      value: 'all',
+      name: 'All updates',
+      summary: 'Everything newer in the stable release, security fixes included.',
+      pros: ['The machine is fully up to date, kernel included'],
+      cons: [
+        'More changes at once; Docker restarts when it is updated, and the apps with it',
+        'A new kernel needs a reboot, and ZFS must be built for it first',
+      ],
+      best: 'Every month or so, at a quiet moment.',
+    },
+  ],
+}
+
+export const AUTO_UPDATES: Topic = {
+  title: 'Automatic security updates',
+  intro: '',
+  choices: [
+    {
+      value: 'on',
+      name: 'Automatic',
+      summary: 'unattended-upgrades installs the security updates by itself, once a day.',
+      pros: ['Holes are closed within a day, also when nobody looks'],
+      cons: ['An update may restart a service while it is busy', 'It does not reboot: a new kernel still waits for you'],
+      best: 'A NAS that is on all the time.',
+    },
+    {
+      value: 'off',
+      name: 'By hand',
+      summary: 'Updates wait until you install them here.',
+      pros: ['Nothing changes unless you choose it'],
+      cons: ['Security fixes wait until you look'],
+    },
+  ],
+}

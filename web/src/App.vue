@@ -9,6 +9,7 @@ import DisksPage from './DisksPage.vue'
 import AppsPage from './AppsPage.vue'
 import SharesPage from './SharesPage.vue'
 import AlertsPage from './AlertsPage.vue'
+import SystemPage from './SystemPage.vue'
 import BrandName from './BrandName.vue'
 import Icon from './Icon.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
@@ -16,7 +17,7 @@ import ThemeSwitch from './ThemeSwitch.vue'
 // undefined while the session is being checked, null when logged out.
 const user = ref<string | null | undefined>(undefined)
 const error = ref('')
-type Page = 'overview' | 'storage' | 'disks' | 'shares' | 'apps' | 'alerts' | 'passkeys'
+type Page = 'overview' | 'storage' | 'disks' | 'shares' | 'apps' | 'alerts' | 'system' | 'passkeys'
 const page = ref<Page>('overview')
 const tabs: { id: Page; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -25,6 +26,7 @@ const tabs: { id: Page; label: string }[] = [
   { id: 'shares', label: 'Shares' },
   { id: 'apps', label: 'Apps' },
   { id: 'alerts', label: 'Alerts' },
+  { id: 'system', label: 'System' },
   { id: 'passkeys', label: 'Passkeys' },
 ]
 
@@ -92,6 +94,7 @@ onMounted(check)
       <SharesPage v-else-if="page === 'shares'" @unauthorized="user = null" />
       <AppsPage v-else-if="page === 'apps'" @unauthorized="user = null" />
       <AlertsPage v-else-if="page === 'alerts'" @unauthorized="user = null" />
+      <SystemPage v-else-if="page === 'system'" @unauthorized="user = null" />
       <PasskeysPage v-else @unauthorized="user = null" />
     </main>
   </template>

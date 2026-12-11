@@ -23,12 +23,15 @@ import (
 	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
+	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
+	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
+	"github.com/gsid-nl/byonas/internal/updates"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -100,6 +103,17 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker) {
 		}
 		return schedule.ReadStatus(ctx)
 	})
+	units := services.NewManager(log)
+	srv.Handle("services.list", units.HandleList)
+	srv.Handle("services.action", units.HandleAction)
+	srv.Handle("services.logs", units.HandleLogs)
+	apt := updates.NewManager(log)
+	srv.Handle("updates.status", apt.HandleStatus)
+	srv.Handle("updates.refresh", apt.HandleRefresh)
+	srv.Handle("updates.install", apt.HandleInstall)
+	srv.Handle("updates.auto", apt.HandleAuto)
+	srv.Handle("updates.reboot", apt.HandleReboot)
+	srv.Handle("network.status", network.NewReader().HandleStatus)
 	mail := alerts.NewManager(log)
 	srv.Handle("alerts.status", mail.HandleStatus)
 	srv.Handle("alerts.mail", mail.HandleMail)

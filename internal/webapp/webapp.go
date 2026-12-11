@@ -19,10 +19,12 @@ import (
 	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
+	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
+	"github.com/gsid-nl/byonas/internal/updates"
 	"github.com/gsid-nl/byonas/web"
 )
 
@@ -97,6 +99,16 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/disks", a.requireSession(a.disks))
 	mux.HandleFunc("POST /api/disks/{disk}/test", a.requireSession(act(a, "disks.test",
 		func(v *disks.TestArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
+	mux.HandleFunc("GET /api/services", a.requireSession(a.services))
+	mux.HandleFunc("POST /api/services/{unit}/action", a.requireSession(act(a, "services.action",
+		func(v *services.ActionArgs, r *http.Request) { v.Unit = r.PathValue("unit") })))
+	mux.HandleFunc("GET /api/services/{unit}/logs", a.requireSession(a.serviceLogs))
+	mux.HandleFunc("GET /api/updates", a.requireSession(a.updates))
+	mux.HandleFunc("POST /api/updates/refresh", a.requireSession(act[struct{}](a, "updates.refresh", nil)))
+	mux.HandleFunc("POST /api/updates/install", a.requireSession(act[updates.InstallArgs](a, "updates.install", nil)))
+	mux.HandleFunc("PUT /api/updates/auto", a.requireSession(act[updates.AutoArgs](a, "updates.auto", nil)))
+	mux.HandleFunc("POST /api/system/reboot", a.requireSession(act[struct{}](a, "updates.reboot", nil)))
+	mux.HandleFunc("GET /api/network", a.requireSession(a.network))
 	mux.HandleFunc("GET /api/alerts", a.requireSession(a.alerts))
 	mux.HandleFunc("PUT /api/alerts/mail", a.requireSession(act[alerts.MailArgs](a, "alerts.mail", nil)))
 	mux.HandleFunc("PUT /api/alerts/scrubs", a.requireSession(act[alerts.ScrubArgs](a, "alerts.scrubs", nil)))

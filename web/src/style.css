@@ -1627,3 +1627,42 @@ td.empty {
     animation: none;
   }
 }
+
+/* Addresses of an interface, one per line. */
+.net-addr {
+  display: block;
+}
+
+.net-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.net-facts p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin: 0;
+}
+
+.net-facts p > .muted:first-child {
+  min-width: 5rem;
+}
+
+.callout--bad {
+  color: var(--bad);
+  background: var(--bad-bg);
+}
+
+/* A callout with several paragraphs and a button. */
+.callout--stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.callout--stack p {
+  margin: 0;
+}

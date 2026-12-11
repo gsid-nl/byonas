@@ -76,6 +76,18 @@ on the [GSID blog](https://gsid.nl/en/blog).
   zed.rc. The Alerts tab sends a test mail the way the alerts go (`msmtp root`), says which
   program mails what and why one does not, and lists the open alerts: what the overview finds
   wrong now, so they close by themselves once fixed.
+- **System** shows the apt updates (`apt-get -s dist-upgrade`, security fixes marked) and
+  installs the security ones or all of them. apt runs in a transient unit,
+  `byonas-apt.service` (systemd-run), not under byonasd: an upgrade that restarts byonasd must
+  not take apt down with it. Its output goes to `/var/lib/byonas/apt.log`, which ends with
+  apt's exit code, so the page follows the run and knows how it ended. A changed configuration
+  file keeps your version, and needrestart only lists what to restart. When a newer kernel is
+  installed the page asks for a reboot, and refuses it while there is no ZFS module for that
+  kernel yet: the pools would not import. Automatic security updates are unattended-upgrades,
+  switched in `/etc/apt/apt.conf.d/20auto-upgrades`. The services a NAS depends on, and every
+  failed unit, are listed with their log; the safe ones can be started, restarted or stopped
+  (byonas itself and stopping ssh are not offered). The network (interfaces, addresses,
+  gateway, DNS) is shown, not changed.
 - **Automatic snapshots** follow the ZFS user property `byonas:snapshots`, for example
   `hourly=24,daily=14,weekly=8,monthly=12` (how many of each to keep). ZFS inherits it, so
   setting it on a pool covers every dataset in it; `off` stops it for a subtree. The timer

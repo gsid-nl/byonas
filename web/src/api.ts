@@ -383,3 +383,82 @@ export const getAlerts = () => request<AlertsStatus>('GET', '/api/alerts')
 export const setMail = (m: MailSettings) => request<void>('PUT', '/api/alerts/mail', m)
 export const setScrubMail = (always: boolean) => request<void>('PUT', '/api/alerts/scrubs', { always })
 export const testMail = () => request<void>('POST', '/api/alerts/test', {})
+
+export interface ServiceUnit {
+  unit: string
+  description: string
+  role?: string
+  active: string
+  sub: string
+  enabled: string
+  since?: number
+  result?: string
+  actions: ('start' | 'restart' | 'stop')[]
+}
+
+export const getServices = () => request<ServiceUnit[]>('GET', '/api/services')
+export const serviceAction = (unit: string, action: string) =>
+  request<void>('POST', `/api/services/${encodeURIComponent(unit)}/action`, { action })
+export const getServiceLogs = (unit: string, lines = 100) =>
+  request<{ text: string }>('GET', `/api/services/${encodeURIComponent(unit)}/logs?lines=${lines}`)
+
+export interface AptPackage {
+  name: string
+  from?: string
+  to: string
+  origin: string
+  security: boolean
+}
+
+export interface AptJob {
+  what: 'refresh' | 'security' | 'all'
+  started: number
+  running: boolean
+  ok: boolean
+  output: string
+}
+
+export interface UpdatesStatus {
+  checked: number
+  packages: AptPackage[]
+  removals: string[]
+  reboot: { needed: boolean; why?: string; running: string; newest: string; zfs_ready: boolean }
+  auto: { installed: boolean; enabled: boolean }
+  job?: AptJob
+}
+
+export const getUpdates = () => request<UpdatesStatus>('GET', '/api/updates')
+export const refreshUpdates = () => request<void>('POST', '/api/updates/refresh', {})
+export const installUpdates = (what: string) => request<void>('POST', '/api/updates/install', { what })
+export const setAutoUpdates = (enabled: boolean) => request<void>('PUT', '/api/updates/auto', { enabled })
+export const rebootNow = () => request<void>('POST', '/api/system/reboot', {})
+
+export interface NetAddress {
+  family: 'inet' | 'inet6'
+  address: string
+  prefix: number
+  scope: string
+  dynamic: boolean
+}
+
+export interface NetInterface {
+  name: string
+  kind: string
+  state: string
+  mac?: string
+  mtu: number
+  speed?: number
+  master?: string
+  docker?: boolean
+  rx: number
+  tx: number
+  addresses: NetAddress[]
+}
+
+export interface NetworkStatus {
+  interfaces: NetInterface[]
+  gateways: { family: string; address: string; interface: string }[]
+  dns: string[]
+}
+
+export const getNetwork = () => request<NetworkStatus>('GET', '/api/network')
