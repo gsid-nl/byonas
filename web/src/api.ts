@@ -198,6 +198,8 @@ export const getSession = () => request<Session>('GET', '/api/session')
 export const login = (user: string, password: string) => request<Session>('POST', '/api/login', { user, password })
 export const logout = () => request<void>('POST', '/api/logout')
 export const getProfile = () => request<Profile>('GET', '/api/profile')
+export const setProfileName = (full_name: string) => request<void>('PUT', '/api/profile/name', { full_name })
+export const setLoginPassword = (current: string, password: string) => request<void>('PUT', '/api/profile/password', { current, password })
 export const getOverview = (signal?: AbortSignal) => request<Overview>('GET', '/api/overview', undefined, signal)
 
 // The last hour (one point per 5 s) or day (per minute), kept by byonasd

@@ -27,7 +27,12 @@ import (
 // call runs a byonasd action for a request and writes its result, or its
 // error with a status that fits: byonasd's own message reaches the user.
 func (a *app) call(w http.ResponseWriter, r *http.Request, action string, args, result any) bool {
-	err := a.daemon.Call(r.Context(), action, args, result)
+	return a.answer(w, action, a.daemon.Call(r.Context(), action, args, result))
+}
+
+// answer writes the error of a byonasd action, if any, and reports whether
+// there was none.
+func (a *app) answer(w http.ResponseWriter, action string, err error) bool {
 	if err == nil {
 		return true
 	}

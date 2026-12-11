@@ -53,6 +53,8 @@ type Checker struct {
 	Account    func(service, user, rhost string) error
 	Locked     func(user string) (bool, error)
 	InGroup    func(user, group string) (bool, error)
+	// Run runs chfn and chpasswd (SetName, SetPassword).
+	Run func(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error)
 }
 
 // NewChecker returns a Checker that uses the system's PAM, shadow and group
@@ -60,7 +62,7 @@ type Checker struct {
 func NewChecker(log *slog.Logger, service, adminGroup string) *Checker {
 	return &Checker{
 		Service: service, AdminGroup: adminGroup, Log: log,
-		PAM: pam.Check, Account: pam.Account, Locked: shadowLocked, InGroup: inGroup,
+		PAM: pam.Check, Account: pam.Account, Locked: shadowLocked, InGroup: inGroup, Run: run,
 	}
 }
 

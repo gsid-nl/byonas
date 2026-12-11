@@ -126,6 +126,8 @@ var reads = []string{
 func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hardware.Reader) *alerts.Manager {
 	srv.Handle("auth.login", logins.Handle)
 	srv.Handle("auth.account", logins.HandleAccount)
+	srv.Handle("auth.name", logins.HandleName())
+	srv.Handle("auth.password", logins.HandlePassword())
 	storageActions := storage.New(log)
 	srv.Handle("pools.scrub", storageActions.HandleScrub)
 	srv.Handle("pools.create", storageActions.HandleCreatePool)

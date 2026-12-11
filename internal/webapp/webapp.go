@@ -92,6 +92,8 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("DELETE /api/passkeys/{id}", a.requireSession(a.deletePasskey))
 	mux.HandleFunc("GET /api/overview", a.requireSession(a.overview))
 	mux.HandleFunc("GET /api/profile", a.requireSession(a.profile))
+	mux.HandleFunc("PUT /api/profile/name", a.requireSession(a.profileName))
+	mux.HandleFunc("PUT /api/profile/password", a.requireSession(a.profilePassword))
 	mux.HandleFunc("GET /api/hardware/history", a.requireSession(a.hardwareHistory))
 	mux.HandleFunc("GET /api/pools", a.requireSession(a.pools))
 	// Each change takes its arguments from the JSON body, with the name of

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { getProfile, getSmb, setSmbPassword, Unauthorized, type Profile, type SmbUser } from './api'
+import { getProfile, getSmb, setLoginPassword, setProfileName, setSmbPassword, Unauthorized, type Profile, type SmbUser } from './api'
 import { useLive } from './live'
 
 // The account that is logged in: as Linux knows it, and its Samba password
@@ -61,6 +61,61 @@ async function savePassword() {
     busy.value = false
   }
 }
+
+// The full name, and the login password.
+const nameOpen = ref(false)
+const nameValue = ref('')
+const nameError = ref('')
+
+function startName() {
+  nameValue.value = profile.value?.name ?? ''
+  nameError.value = ''
+  nameOpen.value = true
+}
+
+async function saveName() {
+  nameError.value = ''
+  busy.value = true
+  try {
+    await setProfileName(nameValue.value)
+    nameOpen.value = false
+    await load()
+  } catch (e) {
+    if (e instanceof Unauthorized) emit('unauthorized')
+    else nameError.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+const loginOpen = ref(false)
+const login = ref({ current: '', a: '', b: '' })
+const loginError = ref('')
+const loginDone = ref(false)
+
+async function saveLogin() {
+  loginError.value = ''
+  if (login.value.a.length < 8) {
+    loginError.value = 'The new password needs at least 8 characters.'
+    return
+  }
+  if (login.value.a !== login.value.b) {
+    loginError.value = 'The two new passwords differ.'
+    return
+  }
+  busy.value = true
+  try {
+    await setLoginPassword(login.value.current, login.value.a)
+    loginOpen.value = false
+    login.value = { current: '', a: '', b: '' }
+    loginDone.value = true
+  } catch (e) {
+    if (e instanceof Unauthorized) emit('unauthorized')
+    else loginError.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
@@ -97,10 +152,55 @@ async function savePassword() {
             </dd>
           </div>
         </dl>
-        <p class="muted small">
-          This is a Linux account of this machine. Its name and login password are changed over SSH, with
-          <code>chfn</code> and <code>passwd</code>.
-        </p>
+        <form v-if="nameOpen" class="form-row" @submit.prevent="saveName">
+          <label class="field">
+            Name
+            <input v-model="nameValue" maxlength="100" autocomplete="name" />
+          </label>
+          <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : 'Save' }}</button>
+          <button type="button" class="ghost" @click="nameOpen = false">Cancel</button>
+        </form>
+        <p v-if="nameError" class="error small">{{ nameError }}</p>
+        <div v-if="!nameOpen" class="form-row">
+          <button type="button" class="ghost compact" @click="startName">Change name</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card__head">
+        <h2>Login password</h2>
+        <div class="actions">
+          <button v-if="!loginOpen" type="button" class="ghost compact" @click="(loginOpen = true), (loginDone = false), (loginError = '')">
+            Change password
+          </button>
+        </div>
+      </header>
+      <div class="card__body">
+        <p v-if="loginDone" class="callout callout--ok" role="status">The login password is changed. It counts for byonas and for SSH.</p>
+        <p v-else class="muted">The password you log in with here and over SSH. Passkeys keep working.</p>
+        <form v-if="loginOpen" class="form-stack" @submit.prevent="saveLogin">
+          <input :value="profile.user" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" />
+          <label class="field">
+            Current password
+            <input v-model="login.current" type="password" autocomplete="current-password" required />
+          </label>
+          <div class="form-row">
+            <label class="field">
+              New password
+              <input v-model="login.a" type="password" autocomplete="new-password" minlength="8" required />
+            </label>
+            <label class="field">
+              Again
+              <input v-model="login.b" type="password" autocomplete="new-password" minlength="8" required />
+            </label>
+          </div>
+          <p v-if="loginError" class="error small">{{ loginError }}</p>
+          <div class="form-row">
+            <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : 'Change password' }}</button>
+            <button type="button" class="ghost" @click="loginOpen = false">Cancel</button>
+          </div>
+        </form>
       </div>
     </section>
 
