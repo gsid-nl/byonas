@@ -2321,3 +2321,8 @@ td.empty {
 .wg-key .mono {
   word-break: break-all;
 }
+
+/* A compose file needs room. */
+.modal--wide {
+  width: min(84rem, 96vw);
+}

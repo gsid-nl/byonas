@@ -2,12 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import {
   checkUpdates,
-  createStack,
-  getCompose,
   getDatasets,
   getStackLogs,
   getStacks,
-  saveCompose,
   stackAction,
   Unauthorized,
   type Container,
@@ -17,7 +14,7 @@ import {
 } from './api'
 import { ago, bytes } from './format'
 import Icon from './Icon.vue'
-import ComposeEditor from './ComposeEditor.vue'
+import ComposeDialog from './ComposeDialog.vue'
 import { useLive } from './live'
 
 // Apps are Docker Compose stacks: one folder per app in /opt/stacks, as
@@ -57,9 +54,9 @@ watch([filter, sortKey, sortDesc], () =>
 
 // The open row and what its detail shows.
 const open = ref('')
-const tab = ref<'logs' | 'compose'>('logs')
 const logs = ref({ output: '', lines: 300, loading: false })
-const compose = ref({ file: '', content: '', saved: false, loaded: false, saving: false })
+// The compose dialog: an app's name, or '' for a new app.
+const editing = ref<{ name: string; dir: string; running: boolean } | null>(null)
 const detailError = ref('')
 
 // What the compose editor suggests and warns about: the datasets as
@@ -77,9 +74,10 @@ function usedPorts(except = ''): Record<string, string> {
   return out
 }
 
-// The new app form.
-const creating = ref<{ name: string; content: string } | null>(null)
-const createError = ref('')
+function edit(s: Stack | null) {
+  loadFolders()
+  editing.value = s ? { name: s.name, dir: s.dir, running: s.state === 'running' || s.state === 'partial' } : { name: '', dir: '', running: false }
+}
 
 
 const key = (s: Stack) => `${s.name}@${s.dir}`
@@ -279,77 +277,45 @@ async function toggle(s: Stack) {
   open.value = key(s)
   detailError.value = ''
   logs.value = { output: '', lines: 300, loading: false }
-  compose.value = { file: '', content: '', saved: false, loaded: false, saving: false }
-  const t = s.containers.length ? 'logs' : 'compose'
-  if (tab.value === t) loadTab()
-  else tab.value = t
+  loadLogs()
 }
 
-async function loadTab() {
+async function loadLogs() {
   const s = current.value
-  if (!s?.managed) return
+  if (!s?.managed || !s.containers.length) return
   detailError.value = ''
   try {
-    if (tab.value === 'logs') {
-      logs.value.loading = true
-      const { output } = await getStackLogs(s.name, logs.value.lines)
-      logs.value.output = output || '(no output yet)'
-    } else if (!compose.value.loaded) {
-      loadFolders()
-      const { file, content } = await getCompose(s.name)
-      compose.value = { file, content, saved: false, loaded: true, saving: false }
-    }
+    logs.value.loading = true
+    const { output } = await getStackLogs(s.name, logs.value.lines)
+    logs.value.output = output || '(no output yet)'
   } catch (e) {
     fail(e, detailError)
   } finally {
     logs.value.loading = false
   }
 }
-watch(tab, loadTab)
 
 // The open logs follow along, quietly.
 async function liveLogs() {
   const s = current.value
-  if (!s?.managed || tab.value !== 'logs' || logs.value.loading) return
+  if (!s?.managed || !s.containers.length || logs.value.loading) return
   try {
     const { output } = await getStackLogs(s.name, logs.value.lines)
-    if (current.value && key(current.value) === key(s) && tab.value === 'logs') logs.value.output = output || '(no output yet)'
+    if (current.value && key(current.value) === key(s)) logs.value.output = output || '(no output yet)'
   } catch {
     // The next run tries again; Refresh shows what is wrong.
   }
 }
 useLive(liveLogs, 5_000)
 
-async function saveFile(s: Stack) {
-  compose.value.saving = true
-  detailError.value = ''
-  try {
-    await saveCompose(s.name, compose.value.content)
-    compose.value.saved = true
-    await load()
-  } catch (e) {
-    fail(e, detailError)
-  } finally {
-    compose.value.saving = false
-  }
+async function saved() {
+  await load()
 }
 
-async function create() {
-  const c = creating.value
-  if (!c) return
-  busy.value = 'create'
-  createError.value = ''
-  try {
-    await createStack(c.name.trim(), c.content)
-    creating.value = null
-    await load()
-  } catch (e) {
-    fail(e, createError)
-  } finally {
-    busy.value = ''
-  }
+function applyNow(name: string) {
+  const s = stacks.value?.find((x) => x.name === name)
+  if (s) act(s, 'up')
 }
-
 </script>
 
 <template>
@@ -359,32 +325,11 @@ async function create() {
       <p>Docker Compose stacks, one folder per app in /opt/stacks. byonas adds no files of its own: each folder also works with plain docker compose.</p>
     </div>
     <div class="actions">
-      <button type="button" @click="(creating = creating ? null : { name: '', content: NEW_APP }), loadFolders()"><Icon name="plus" />New app</button>
+      <button type="button" @click="edit(null)"><Icon name="plus" />New app</button>
     </div>
   </header>
 
   <p v-if="error" class="error" role="alert">{{ error }}</p>
-
-  <section v-if="creating" class="card">
-    <header class="card__head">
-      <h2>New app</h2>
-      <div class="actions">
-        <button type="button" class="ghost compact" @click="creating = null">Cancel</button>
-      </div>
-    </header>
-    <form class="card__body" @submit.prevent="create">
-      <label class="field">
-        Name (also the folder in /opt/stacks)
-        <input v-model="creating.name" required pattern="[a-z0-9][a-z0-9_\-]*" maxlength="63" placeholder="for example: jellyfin" spellcheck="false" />
-      </label>
-      <ComposeEditor v-model="creating.content" :used-ports="usedPorts()" :folders="folders" />
-      <pre v-if="createError" class="error console">{{ createError }}</pre>
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy === 'create'">{{ busy === 'create' ? 'Checking…' : 'Create' }}</button>
-        <span class="muted small">docker compose checks the file first; a file it rejects is not saved.</span>
-      </div>
-    </form>
-  </section>
 
   <section class="card">
     <div class="toolbar">
@@ -411,7 +356,6 @@ async function create() {
           <tr>
             <th scope="col" :aria-sort="ariaSort('name')"><button type="button" class="sort" @click="sortBy('name')">App</button></th>
             <th scope="col" :aria-sort="ariaSort('status')"><button type="button" class="sort" @click="sortBy('status')">Status</button></th>
-            <th scope="col">Image</th>
             <th scope="col">Version</th>
             <th scope="col">Endpoint</th>
             <th scope="col" class="num" :aria-sort="ariaSort('memory')"><button type="button" class="sort" @click="sortBy('memory')">Memory</button></th>
@@ -434,13 +378,6 @@ async function create() {
               </th>
               <td>
                 <span :class="['badge', status(s).cls]" :title="s.problems.join('\n') || main(s)?.status">{{ status(s).text }}</span>
-              </td>
-              <td>
-                <template v-if="main(s)">
-                  <span class="mono small">{{ shortImage(main(s)!.image) }}</span>
-                  <span v-if="s.containers.length > 1" class="more" :title="s.containers.map((c) => shortImage(c.image)).join('\n')">+{{ s.containers.length - 1 }}</span>
-                </template>
-                <span v-else class="muted">–</span>
               </td>
               <td class="mono small">{{ main(s)?.version || '–' }}</td>
               <td class="links">
@@ -481,15 +418,18 @@ async function create() {
                   >
                     <Icon name="download" />
                   </button>
+                  <button type="button" class="ghost compact" @click="edit(s)">Edit</button>
                 </template>
               </td>
             </tr>
 
             <template v-if="open === key(s)">
               <tr v-for="c in s.containers" :key="c.name" class="row--child">
-                <th scope="row" class="mono">{{ c.service || c.name }}</th>
+                <th scope="row">
+                  <span class="mono">{{ c.service || c.name }}</span>
+                  <span class="sub mono" :title="c.image">{{ shortImage(c.image) }}<template v-if="c.image.includes('@sha256:')">, pinned to a digest</template></span>
+                </th>
                 <td :class="['small', { 'bad-text': c.state === 'restarting' || c.health === 'unhealthy' }]">{{ c.status }}</td>
-                <td class="mono small">{{ shortImage(c.image) }}</td>
                 <td class="mono small">{{ c.version || '–' }}</td>
                 <td class="links">
                   <a v-for="l in links([c])" :key="l.href" :href="l.href" target="_blank" rel="noopener">{{ l.text }}</a>
@@ -506,7 +446,7 @@ async function create() {
               </tr>
 
               <tr class="detail">
-                <td colspan="9">
+                <td colspan="8">
                   <div class="stack">
                     <ul v-if="s.problems.length" class="callout callout--warn problems">
                       <li v-for="p in s.problems" :key="p">{{ p }}</li>
@@ -532,18 +472,16 @@ async function create() {
 
                     <template v-else>
                       <div class="form-row">
-                        <div class="segmented" role="group" aria-label="Show">
-                          <button v-if="s.containers.length" type="button" :aria-pressed="tab === 'logs'" @click="tab = 'logs'">Logs</button>
-                          <button type="button" :aria-pressed="tab === 'compose'" @click="tab = 'compose'">Compose file</button>
-                        </div>
-                        <template v-if="tab === 'logs'">
-                          <select v-model.number="logs.lines" aria-label="Lines" @change="loadTab">
+                        <template v-if="s.containers.length">
+                          <strong>Logs</strong>
+                          <select v-model.number="logs.lines" aria-label="Lines" @change="loadLogs">
                             <option :value="100">last 100 lines</option>
                             <option :value="300">last 300 lines</option>
                             <option :value="1000">last 1000 lines</option>
                           </select>
-                          <button type="button" class="compact" :disabled="logs.loading" @click="loadTab"><Icon name="refresh" />Refresh</button>
+                          <button type="button" class="compact" :disabled="logs.loading" @click="loadLogs"><Icon name="refresh" />Refresh</button>
                         </template>
+                        <button type="button" class="compact" @click="edit(s)">Edit the compose file</button>
                         <span class="actions">
                           <button v-if="s.state === 'stopped'" type="button" class="compact danger" :disabled="busy === key(s) || jobRunning(s)" @click="act(s, 'down')">
                             Remove containers
@@ -553,20 +491,8 @@ async function create() {
 
                       <pre v-if="detailError" class="error console">{{ detailError }}</pre>
 
-                      <pre v-if="tab === 'logs'" class="console">{{ logs.output || (logs.loading ? 'Reading…' : '') }}</pre>
-
-                      <template v-else-if="compose.loaded">
-                        <label class="small muted mono">{{ s.dir }}/{{ compose.file }}</label>
-                        <ComposeEditor v-model="compose.content" :used-ports="usedPorts(s.name)" :folders="folders" @update:model-value="compose.saved = false" />
-                        <div class="form-row">
-                          <button type="button" class="primary" :disabled="compose.saving" @click="saveFile(s)">{{ compose.saving ? 'Checking…' : 'Save' }}</button>
-                          <span class="muted small">docker compose checks the file first; a file it rejects is not saved.</span>
-                        </div>
-                        <p v-if="compose.saved" class="callout callout--ok">
-                          Saved. Running containers keep the old settings until the app is started again:
-                          <button type="button" class="compact" :disabled="jobRunning(s)" @click="act(s, 'up')">Apply now</button>
-                        </p>
-                      </template>
+                      <pre v-if="s.containers.length" class="console">{{ logs.output || (logs.loading ? 'Reading…' : '') }}</pre>
+                      <p v-else class="muted">No containers yet: start the app, or edit its compose file first.</p>
                     </template>
                   </div>
                 </td>
@@ -575,7 +501,7 @@ async function create() {
           </template>
 
           <tr v-if="!rows.length">
-            <td colspan="9" class="empty">
+            <td colspan="8" class="empty">
               No apps match.
               <button type="button" class="ghost compact" @click="(filter = 'all'), (query = '')">Show all</button>
             </td>
@@ -586,4 +512,18 @@ async function create() {
     <p v-else-if="stacks" class="empty">No apps yet. A folder in /opt/stacks with a compose.yaml is an app.</p>
     <p v-else-if="!error" class="empty">Reading the apps…</p>
   </section>
+
+  <ComposeDialog
+    v-if="editing"
+    :name="editing.name || undefined"
+    :dir="editing.dir"
+    :running="editing.running"
+    :template="NEW_APP"
+    :used-ports="usedPorts(editing.name)"
+    :folders="folders"
+    @close="editing = null"
+    @saved="saved"
+    @apply="applyNow"
+    @unauthorized="emit('unauthorized')"
+  />
 </template>
