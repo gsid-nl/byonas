@@ -20,6 +20,15 @@ const testing = ref('')
 const testKind = ref('short')
 // The disk being erased, and its name as typed to confirm.
 const erasing = ref('')
+// The maker and product line, when SMART names them and the model does
+// not say it already.
+function maker(d: Disk): string {
+  const x = d.smart?.details
+  if (x?.family) return x.family
+  if (x?.brand && !(d.model ?? '').toLowerCase().startsWith(x.brand.toLowerCase())) return x.brand
+  return ''
+}
+
 // Disks whose full SMART details are open.
 const open = ref<string[]>([])
 function toggleDetails(name: string) {
@@ -162,6 +171,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
         <span class="actions muted small">{{ bytes(d.size) }} {{ diskKind(d) }}</span>
       </header>
       <div class="card__body">
+        <p v-if="maker(d)" class="disk-maker">{{ maker(d) }}</p>
         <p v-if="d.model || d.serial" class="muted small">
           {{ d.model }}<template v-if="d.serial">, serial {{ d.serial }}</template>
         </p>

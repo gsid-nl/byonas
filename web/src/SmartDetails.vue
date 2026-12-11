@@ -35,6 +35,7 @@ const facts = computed<Fact[]>(() => {
   }
   if (d.ssd) f.push({ label: 'Kind', value: 'SSD' })
   else if (d.rpm) f.push({ label: 'Kind', value: `Hard disk, ${num(d.rpm)} rpm` })
+  if (d.form_factor) f.push({ label: 'Form factor', value: d.form_factor })
   if (d.interface) f.push({ label: 'Connected as', value: d.interface })
   if (d.logical_sector) {
     const p = d.physical_sector && d.physical_sector !== d.logical_sector ? `, ${d.physical_sector} physical` : ''

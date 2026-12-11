@@ -135,6 +135,21 @@ func TestDetails(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("hdd details\n got %v\nwant %v", got, want)
 	}
+	if hdd.Brand != "Western Digital" || hdd.Family != "Western Digital Red Plus" || hdd.Model != "WDC WD40EFZX-68AWUN0" || hdd.FormFactor != "3.5 inches" {
+		t.Errorf("hdd identity = %q %q %q %q", hdd.Brand, hdd.Family, hdd.Model, hdd.FormFactor)
+	}
+	for _, c := range [][3]string{
+		{"", "ST4000VN006-3CW104", "Seagate"},
+		{"", "STORAGE X", ""},
+		{"", "CT1000MX500SSD1", "Crucial"},
+		{"", "KINGSTON SKC3000D2048G", "Kingston"},
+		{"Toshiba N300/MN NAS HDD", "TOSHIBA HDWG480", "Toshiba"},
+		{"", "Some Disk", ""},
+	} {
+		if got := brand(c[0], c[1]); got != c[2] {
+			t.Errorf("brand(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
 	if a := hdd.Attributes[2]; a.ID != 5 || a.Thresh != 140 || !a.Prefailure || a.Raw != "8" {
 		t.Errorf("attribute 5 = %+v", a)
 	}

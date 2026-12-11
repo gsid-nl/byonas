@@ -46,6 +46,12 @@ type SMART struct {
 // what it is, how it was used, and the counters that rise before it fails.
 // A counter is nil when the disk does not keep it.
 type Details struct {
+	// Brand is the maker; Family the product line as smartctl's drive
+	// database knows it ("Western Digital Red Plus", "Seagate IronWolf").
+	Brand          string `json:"brand,omitempty"`
+	Family         string `json:"family,omitempty"`
+	Model          string `json:"model,omitempty"`
+	FormFactor     string `json:"form_factor,omitempty"` // 3.5 inches, M.2
 	Firmware       string `json:"firmware,omitempty"`
 	SSD            bool   `json:"ssd,omitempty"`
 	RPM            int    `json:"rpm,omitempty"`
@@ -105,7 +111,12 @@ type smartDoc struct {
 	Device *struct {
 		Protocol string `json:"protocol"`
 	} `json:"device"`
-	Firmware       string `json:"firmware_version"`
+	Firmware    string `json:"firmware_version"`
+	ModelName   string `json:"model_name"`
+	ModelFamily string `json:"model_family"`
+	FormFactor  *struct {
+		Name string `json:"name"`
+	} `json:"form_factor"`
 	RotationRate   *int   `json:"rotation_rate"`
 	LogicalSector  int    `json:"logical_block_size"`
 	PhysicalSector int    `json:"physical_block_size"`
@@ -315,10 +326,43 @@ func parseSMART(out []byte) (*SMART, error) {
 
 func ptr[T any](v T) *T { return &v }
 
+// brands are the makers of disks, by how their product lines (smartctl's
+// model family) or model names start.
+var brands = []struct{ prefix, name string }{
+	{"Western Digital", "Western Digital"}, {"WDC ", "Western Digital"}, {"WD_", "Western Digital"}, {"WD ", "Western Digital"},
+	{"Seagate", "Seagate"}, {"ST", "Seagate"}, {"Toshiba", "Toshiba"}, {"TOSHIBA", "Toshiba"},
+	{"HGST", "HGST"}, {"Hitachi", "Hitachi"}, {"Samsung", "Samsung"}, {"SAMSUNG", "Samsung"},
+	{"Kingston", "Kingston"}, {"KINGSTON", "Kingston"}, {"Crucial", "Crucial"}, {"CT", "Crucial"},
+	{"Micron", "Micron"}, {"Intel", "Intel"}, {"INTEL", "Intel"}, {"SanDisk", "SanDisk"},
+	{"SK hynix", "SK hynix"}, {"SKHynix", "SK hynix"}, {"Lexar", "Lexar"}, {"Corsair", "Corsair"},
+	{"ADATA", "ADATA"}, {"Transcend", "Transcend"}, {"Patriot", "Patriot"}, {"TEAM", "Team Group"}, {"QEMU", "QEMU"},
+}
+
+// brand names the maker of a disk, or "" when its family and model do not
+// say. Seagate (ST) and Crucial (CT) models start with letters and digits.
+func brand(family, model string) string {
+	for _, s := range []string{family, model} {
+		for _, b := range brands {
+			if !strings.HasPrefix(s, b.prefix) {
+				continue
+			}
+			if (b.prefix == "ST" || b.prefix == "CT") && (len(s) < 3 || s[2] < '0' || s[2] > '9') {
+				continue
+			}
+			return b.name
+		}
+	}
+	return ""
+}
+
 // details reads the facts and counters of a disk out of smartctl's
 // document.
 func details(d *smartDoc) *Details {
-	x := &Details{Firmware: d.Firmware, LogicalSector: d.LogicalSector, PhysicalSector: d.PhysicalSector, PowerCycles: d.PowerCycles}
+	x := &Details{Firmware: d.Firmware, Model: d.ModelName, Family: d.ModelFamily, Brand: brand(d.ModelFamily, d.ModelName),
+		LogicalSector: d.LogicalSector, PhysicalSector: d.PhysicalSector, PowerCycles: d.PowerCycles}
+	if f := d.FormFactor; f != nil {
+		x.FormFactor = f.Name
+	}
 	if r := d.RotationRate; r != nil {
 		x.RPM, x.SSD = *r, *r == 0
 	}

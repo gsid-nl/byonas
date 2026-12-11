@@ -940,6 +940,11 @@ input[type='checkbox'] {
   padding-left: 2rem;
 }
 
+.disk-maker {
+  margin: 0;
+  font-weight: 600;
+}
+
 .smartdetails {
   display: flex;
   flex-direction: column;

@@ -240,6 +240,10 @@ export interface Smart {
 
 // Counters are absent when the disk does not keep them.
 export interface SmartDetails {
+  brand?: string
+  family?: string // product line, such as Western Digital Red Plus
+  model?: string
+  form_factor?: string
   firmware?: string
   ssd?: boolean
   rpm?: number
