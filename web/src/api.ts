@@ -235,6 +235,44 @@ export interface Smart {
   short_minutes?: number
   long_minutes?: number
   read: number
+  details?: SmartDetails
+}
+
+// Counters are absent when the disk does not keep them.
+export interface SmartDetails {
+  firmware?: string
+  ssd?: boolean
+  rpm?: number
+  interface?: string
+  logical_sector?: number
+  physical_sector?: number
+  power_cycles?: number
+  start_stops?: number
+  load_cycles?: number
+  reallocated?: number
+  pending?: number
+  uncorrectable?: number
+  crc_errors?: number
+  error_log?: number
+  written?: number
+  read_bytes?: number
+  percent_used?: number
+  available_spare?: number
+  spare_threshold?: number
+  unsafe_shutdowns?: number
+  media_errors?: number
+  attributes?: SmartAttribute[]
+}
+
+export interface SmartAttribute {
+  id: number
+  name: string
+  value: number
+  worst: number
+  thresh: number
+  raw: string
+  failed?: string // now, past
+  prefailure?: boolean
 }
 
 export interface Disk {

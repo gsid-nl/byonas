@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { eraseDisk, getDisks, startSelfTest, Unauthorized, type Disk, type DiskUse } from './api'
 import { ago, bytes, diskKind, hours } from './format'
 import ChoicePicker from './ChoicePicker.vue'
+import SmartDetails from './SmartDetails.vue'
 import { SELFTEST } from './choices'
 
 // Every physical disk: what it is, what it is used for, and what it says
@@ -19,6 +20,11 @@ const testing = ref('')
 const testKind = ref('short')
 // The disk being erased, and its name as typed to confirm.
 const erasing = ref('')
+// Disks whose full SMART details are open.
+const open = ref<string[]>([])
+function toggleDetails(name: string) {
+  open.value = open.value.includes(name) ? open.value.filter((n) => n !== name) : [...open.value, name]
+}
 const eraseName = ref('')
 
 let timer: number | undefined
@@ -209,6 +215,18 @@ onBeforeUnmount(() => window.clearInterval(timer))
             <li v-for="p in d.smart.problems" :key="p">{{ p }}</li>
           </ul>
           <p v-if="!d.smart.passed" class="error">The disk itself expects to fail. Copy what only it holds and replace it.</p>
+
+          <div v-if="d.smart.details">
+            <button type="button" class="ghost compact" :aria-expanded="open.includes(d.name)" @click="toggleDetails(d.name)">
+              {{ open.includes(d.name) ? 'Fewer details' : 'All details' }}
+            </button>
+          </div>
+          <SmartDetails
+            v-if="d.smart.details && open.includes(d.name)"
+            :details="d.smart.details"
+            :power-on-hours="d.smart.power_on_hours"
+            :nvme="d.transport === 'nvme'"
+          />
 
           <div v-if="d.smart.can_test" class="scrub">
             <span v-if="d.smart.testing">Self-test running: {{ d.smart.testing }}% to go.</span>

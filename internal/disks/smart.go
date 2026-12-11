@@ -38,6 +38,52 @@ type SMART struct {
 	ShortMinutes int   `json:"short_minutes,omitempty"`
 	LongMinutes  int   `json:"long_minutes,omitempty"`
 	Read         int64 `json:"read"` // unix time of the reading
+	// Details are the rest of what the disk reports, for the expanded view.
+	Details *Details `json:"details,omitempty"`
+}
+
+// Details are what a disk says about itself beyond its health verdict:
+// what it is, how it was used, and the counters that rise before it fails.
+// A counter is nil when the disk does not keep it.
+type Details struct {
+	Firmware       string `json:"firmware,omitempty"`
+	SSD            bool   `json:"ssd,omitempty"`
+	RPM            int    `json:"rpm,omitempty"`
+	Interface      string `json:"interface,omitempty"` // SATA 3.3 at 6.0 Gb/s, NVMe 1.4
+	LogicalSector  int    `json:"logical_sector,omitempty"`
+	PhysicalSector int    `json:"physical_sector,omitempty"`
+	PowerCycles    *int64 `json:"power_cycles,omitempty"`
+	StartStops     *int64 `json:"start_stops,omitempty"`   // spin-ups (ATA 4)
+	LoadCycles     *int64 `json:"load_cycles,omitempty"`   // head parkings (ATA 193)
+	Reallocated    *int64 `json:"reallocated,omitempty"`   // ATA 5
+	Pending        *int64 `json:"pending,omitempty"`       // ATA 197
+	Uncorrectable  *int64 `json:"uncorrectable,omitempty"` // ATA 198
+	CRCErrors      *int64 `json:"crc_errors,omitempty"`    // ATA 199: cable or connector
+	ErrorLog       *int64 `json:"error_log,omitempty"`     // entries in the disk's error log
+	Written        *int64 `json:"written,omitempty"`       // bytes
+	ReadBytes      *int64 `json:"read_bytes,omitempty"`
+	PercentUsed    *int   `json:"percent_used,omitempty"` // of the rated writes (NVMe)
+	AvailableSpare *int   `json:"available_spare,omitempty"`
+	SpareThreshold *int   `json:"spare_threshold,omitempty"`
+	Unsafe         *int64 `json:"unsafe_shutdowns,omitempty"`
+	MediaErrors    *int64 `json:"media_errors,omitempty"`
+	// Attributes is the ATA attribute table as the disk reports it.
+	Attributes []Attribute `json:"attributes,omitempty"`
+}
+
+// Attribute is one row of the ATA SMART attribute table.
+type Attribute struct {
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Value  int    `json:"value"` // normalised: higher is better
+	Worst  int    `json:"worst"`
+	Thresh int    `json:"thresh"` // the disk counts as failing below this
+	Raw    string `json:"raw"`
+	// Failed: "now" or "past" when Value is or was at or below Thresh.
+	Failed string `json:"failed,omitempty"`
+	// Prefailure: dropping below the threshold predicts failure (rather
+	// than old age).
+	Prefailure bool `json:"prefailure,omitempty"`
 }
 
 // SelfTest is one entry of a disk's self-test log.
@@ -59,6 +105,27 @@ type smartDoc struct {
 	Device *struct {
 		Protocol string `json:"protocol"`
 	} `json:"device"`
+	Firmware       string `json:"firmware_version"`
+	RotationRate   *int   `json:"rotation_rate"`
+	LogicalSector  int    `json:"logical_block_size"`
+	PhysicalSector int    `json:"physical_block_size"`
+	PowerCycles    *int64 `json:"power_cycle_count"`
+	SATAVersion    *struct {
+		String string `json:"string"`
+	} `json:"sata_version"`
+	InterfaceSpeed *struct {
+		Current struct {
+			String string `json:"string"`
+		} `json:"current"`
+	} `json:"interface_speed"`
+	NVMeVersion *struct {
+		String string `json:"string"`
+	} `json:"nvme_version"`
+	ATAErrorLog *struct {
+		Summary *struct {
+			Count int64 `json:"count"`
+		} `json:"summary"`
+	} `json:"ata_smart_error_log"`
 	SmartSupport *struct {
 		Available bool `json:"available"`
 		Enabled   bool `json:"enabled"`
@@ -91,9 +158,16 @@ type smartDoc struct {
 		Table []struct {
 			ID         int    `json:"id"`
 			Name       string `json:"name"`
+			Value      int    `json:"value"`
+			Worst      int    `json:"worst"`
+			Thresh     int    `json:"thresh"`
 			WhenFailed string `json:"when_failed"`
-			Raw        struct {
-				Value int64 `json:"value"`
+			Flags      struct {
+				Prefailure bool `json:"prefailure"`
+			} `json:"flags"`
+			Raw struct {
+				Value  int64  `json:"value"`
+				String string `json:"string"`
 			} `json:"raw"`
 		} `json:"table"`
 	} `json:"ata_smart_attributes"`
@@ -117,6 +191,10 @@ type smartDoc struct {
 		SpareThreshold  int   `json:"available_spare_threshold"`
 		PercentageUsed  int   `json:"percentage_used"`
 		MediaErrors     int64 `json:"media_errors"`
+		DataRead        int64 `json:"data_units_read"`
+		DataWritten     int64 `json:"data_units_written"`
+		UnsafeShutdowns int64 `json:"unsafe_shutdowns"`
+		ErrorLog        int64 `json:"num_err_log_entries"`
 	} `json:"nvme_smart_health_information_log"`
 	NVMeSelfTestLog *struct {
 		Current struct {
@@ -220,6 +298,7 @@ func parseSMART(out []byte) (*SMART, error) {
 			s.Problems = append(s.Problems, fmt.Sprintf("worn out: %d%% of its rated writes used", h.PercentageUsed))
 		}
 	}
+	s.Details = details(&d)
 	if l := d.NVMeSelfTestLog; l != nil {
 		s.CanTest = true
 		if l.Current.Value != 0 {
@@ -232,6 +311,74 @@ func parseSMART(out []byte) (*SMART, error) {
 		}
 	}
 	return s, nil
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// details reads the facts and counters of a disk out of smartctl's
+// document.
+func details(d *smartDoc) *Details {
+	x := &Details{Firmware: d.Firmware, LogicalSector: d.LogicalSector, PhysicalSector: d.PhysicalSector, PowerCycles: d.PowerCycles}
+	if r := d.RotationRate; r != nil {
+		x.RPM, x.SSD = *r, *r == 0
+	}
+	if v := d.SATAVersion; v != nil {
+		x.Interface = v.String
+		if sp := d.InterfaceSpeed; sp != nil && sp.Current.String != "" {
+			x.Interface += " at " + sp.Current.String
+		}
+	}
+	if l := d.ATAErrorLog; l != nil && l.Summary != nil {
+		x.ErrorLog = ptr(l.Summary.Count)
+	}
+	if a := d.ATAAttributes; a != nil {
+		for _, t := range a.Table {
+			x.Attributes = append(x.Attributes, Attribute{ID: t.ID, Name: t.Name, Value: t.Value, Worst: t.Worst, Thresh: t.Thresh,
+				Raw: t.Raw.String, Failed: strings.TrimSpace(t.WhenFailed), Prefailure: t.Flags.Prefailure})
+			raw := t.Raw.Value
+			switch t.ID {
+			case 4:
+				x.StartStops = ptr(raw)
+			case 5:
+				x.Reallocated = ptr(raw)
+			case 193:
+				x.LoadCycles = ptr(raw)
+			case 197:
+				x.Pending = ptr(raw)
+			case 198:
+				x.Uncorrectable = ptr(raw)
+			case 199:
+				x.CRCErrors = ptr(raw)
+			case 241, 242:
+				// The unit is in the name, where makers say it at all.
+				unit := int64(0)
+				switch {
+				case strings.HasPrefix(t.Name, "Total_LBAs_"):
+					unit = int64(max(d.LogicalSector, 512))
+				case strings.Contains(t.Name, "32MiB"):
+					unit = 32 << 20
+				case strings.HasSuffix(t.Name, "_GiB"):
+					unit = 1 << 30
+				}
+				if unit > 0 && t.ID == 241 {
+					x.Written = ptr(raw * unit)
+				} else if unit > 0 {
+					x.ReadBytes = ptr(raw * unit)
+				}
+			}
+		}
+	}
+	if h := d.NVMeHealth; h != nil {
+		x.SSD = true
+		if v := d.NVMeVersion; v != nil {
+			x.Interface = "NVMe " + v.String
+		}
+		// Data units are thousands of 512-byte blocks.
+		x.Written, x.ReadBytes = ptr(h.DataWritten*512000), ptr(h.DataRead*512000)
+		x.PercentUsed, x.AvailableSpare, x.SpareThreshold = ptr(h.PercentageUsed), ptr(h.AvailableSpare), ptr(h.SpareThreshold)
+		x.Unsafe, x.MediaErrors, x.ErrorLog = ptr(h.UnsafeShutdowns), ptr(h.MediaErrors), ptr(h.ErrorLog)
+	}
+	return x
 }
 
 // nvmeWarning reads the critical warning bits of an NVMe health log.

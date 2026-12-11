@@ -1,0 +1,29 @@
+{
+  "_comment": "Made by hand in the shape of smartctl 7.4 output for a 4 TB NAS hard disk, to test the details; not from a real disk.",
+  "smartctl": {"exit_status": 64, "messages": []},
+  "device": {"name": "/dev/sdc", "protocol": "ATA"},
+  "firmware_version": "82.00A82",
+  "rotation_rate": 5400,
+  "logical_block_size": 512,
+  "physical_block_size": 4096,
+  "power_cycle_count": 112,
+  "sata_version": {"string": "SATA 3.1", "value": 127},
+  "interface_speed": {"max": {"string": "6.0 Gb/s"}, "current": {"string": "6.0 Gb/s"}},
+  "smart_support": {"available": true, "enabled": true},
+  "smart_status": {"passed": true},
+  "temperature": {"current": 34},
+  "power_on_time": {"hours": 31012},
+  "ata_smart_error_log": {"summary": {"revision": 1, "count": 3}},
+  "ata_smart_attributes": {"revision": 16, "table": [
+    {"id": 1, "name": "Raw_Read_Error_Rate", "value": 200, "worst": 200, "thresh": 51, "when_failed": "", "flags": {"prefailure": true}, "raw": {"value": 0, "string": "0"}},
+    {"id": 4, "name": "Start_Stop_Count", "value": 100, "worst": 100, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 140, "string": "140"}},
+    {"id": 5, "name": "Reallocated_Sector_Ct", "value": 200, "worst": 200, "thresh": 140, "when_failed": "", "flags": {"prefailure": true}, "raw": {"value": 8, "string": "8"}},
+    {"id": 9, "name": "Power_On_Hours", "value": 58, "worst": 58, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 31012, "string": "31012"}},
+    {"id": 193, "name": "Load_Cycle_Count", "value": 191, "worst": 191, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 27405, "string": "27405"}},
+    {"id": 194, "name": "Temperature_Celsius", "value": 118, "worst": 103, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 34, "string": "34"}},
+    {"id": 197, "name": "Current_Pending_Sector", "value": 200, "worst": 200, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 0, "string": "0"}},
+    {"id": 198, "name": "Offline_Uncorrectable", "value": 100, "worst": 253, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 0, "string": "0"}},
+    {"id": 199, "name": "UDMA_CRC_Error_Count", "value": 200, "worst": 200, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 2, "string": "2"}},
+    {"id": 241, "name": "Total_LBAs_Written", "value": 100, "worst": 100, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 1000, "string": "1000"}}
+  ]}
+}

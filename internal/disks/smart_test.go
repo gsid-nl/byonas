@@ -3,6 +3,7 @@ package disks
 import (
 	"encoding/json"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -104,5 +105,41 @@ func TestSMARTStandby(t *testing.T) {
 	s, err := parseSMART([]byte(out))
 	if err != nil || !s.Standby || s.Available {
 		t.Fatalf("%+v, %v", s, err)
+	}
+}
+
+func TestDetails(t *testing.T) {
+	read := func(f string) *Details {
+		t.Helper()
+		b, err := os.ReadFile("testdata/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := parseSMART(b)
+		if err != nil || s.Details == nil {
+			t.Fatalf("%s: %v, details %v", f, err, s.Details)
+		}
+		return s.Details
+	}
+	hdd := read("smart-hdd-made.json")
+	n := func(p *int64) any {
+		if p == nil {
+			return nil
+		}
+		return *p
+	}
+	got := []any{hdd.Firmware, hdd.SSD, hdd.RPM, hdd.Interface, hdd.PhysicalSector, n(hdd.PowerCycles), n(hdd.StartStops), n(hdd.LoadCycles),
+		n(hdd.Reallocated), n(hdd.Pending), n(hdd.Uncorrectable), n(hdd.CRCErrors), n(hdd.ErrorLog), n(hdd.Written), n(hdd.ReadBytes), len(hdd.Attributes)}
+	want := []any{"82.00A82", false, 5400, "SATA 3.1 at 6.0 Gb/s", 4096, int64(112), int64(140), int64(27405),
+		int64(8), int64(0), int64(0), int64(2), int64(3), int64(512000), nil, 10}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("hdd details\n got %v\nwant %v", got, want)
+	}
+	if a := hdd.Attributes[2]; a.ID != 5 || a.Thresh != 140 || !a.Prefailure || a.Raw != "8" {
+		t.Errorf("attribute 5 = %+v", a)
+	}
+	nvme := read("smart-nvme0n1.json")
+	if !nvme.SSD || nvme.Written == nil || *nvme.Written != 3*512000 || nvme.PercentUsed == nil || nvme.Unsafe == nil || len(nvme.Attributes) != 0 {
+		t.Errorf("nvme details = %+v", nvme)
 	}
 }
