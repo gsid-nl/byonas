@@ -40,6 +40,7 @@ type fake struct {
 	stdin []byte
 	args  []string
 	fail  string // msmtp fails with this output
+	mails []string
 }
 
 func (f *fake) run(_ context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -48,6 +49,7 @@ func (f *fake) run(_ context.Context, stdin []byte, name string, args ...string)
 		return []byte(f.units[args[len(args)-1]]), nil
 	case "msmtp":
 		f.stdin, f.args = stdin, args
+		f.mails = append(f.mails, string(stdin))
 		if f.fail != "" {
 			return []byte(f.fail), errors.New("exit status 69")
 		}
@@ -83,9 +85,9 @@ func setup(t *testing.T) (*Manager, *fake, string) {
 		Mdadm: filepath.Join(dir, "mdadm.conf"), Cron: filepath.Join(dir, "cron"),
 		Timers:       filepath.Join(dir, "timers"),
 		SendmailPath: filepath.Join(dir, "bin/sendmail"), Msmtp: filepath.Join(dir, "bin/msmtp"),
-		MailCmd: filepath.Join(dir, "bin/mail"),
-		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
-		run:     f.run,
+		MailCmd: filepath.Join(dir, "bin/mail"), WatchFile: filepath.Join(dir, "state/alerts.json"),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		run: f.run,
 	}
 	return m, f, dir
 }
@@ -288,7 +290,7 @@ func TestStatus(t *testing.T) {
 		return out
 	}
 	// zed has no address yet: Debian ships it commented out.
-	if got := ids(st); !slices.Equal(got, []string{"zed=no", "scrub=no", "smartd=ok"}) {
+	if got := ids(st); !slices.Equal(got, []string{"zed=no", "scrub=no", "smartd=ok", "byonas=ok"}) {
 		t.Errorf("senders %v", got)
 	}
 	if notes := st.Notes(); len(notes) != 3 || !strings.Contains(notes[0], "no mail is set up") {
@@ -302,7 +304,7 @@ func TestStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ = m.Status(context.Background())
-	if got := ids(st); !slices.Equal(got, []string{"zed=ok", "scrub=ok", "smartd=ok"}) || len(st.Notes()) != 0 || !st.ScrubsAlways {
+	if got := ids(st); !slices.Equal(got, []string{"zed=ok", "scrub=ok", "smartd=ok", "byonas=ok"}) || len(st.Notes()) != 0 || !st.ScrubsAlways {
 		t.Errorf("senders %v, notes %q, always %v", got, st.Notes(), st.ScrubsAlways)
 	}
 	if !strings.Contains(st.Senders[1].Text, "second Sunday") || !strings.Contains(st.Senders[1].Text, "every finished scrub") {
@@ -323,7 +325,7 @@ func TestStatus(t *testing.T) {
 	os.Remove(m.MailCmd)
 	os.WriteFile(m.Mdadm, []byte("MAILADDR root\n"), 0o644)
 	st, _ = m.Status(context.Background())
-	if got := ids(st); !slices.Equal(got, []string{"zed=no", "scrub=no", "smartd=no", "mdadm=ok"}) {
+	if got := ids(st); !slices.Equal(got, []string{"zed=no", "scrub=no", "smartd=no", "mdadm=ok", "byonas=ok"}) {
 		t.Errorf("without mail and smartd: %v", got)
 	}
 	if st.Senders[0].Fix != "apt install bsd-mailx" || st.Senders[2].Fix != "systemctl enable --now smartmontools" {

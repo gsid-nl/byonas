@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { getAlerts, getOverview, setMail, setScrubMail, testMail, Unauthorized, type AlertsStatus, type MailSettings, type Overview } from './api'
+import { getAlerts, getOverview, setMail, setScrubMail, testMail, Unauthorized, type AlertsStatus, type MailSettings, type Overview, type WatchedAlert } from './api'
+import { ago, hours } from './format'
 import { MAIL_SECURITY, SCRUB_MAIL } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
@@ -121,6 +122,17 @@ const SENDERS: Record<string, string> = {
   scrub: 'Scrubs',
   smartd: 'Disk health (smartd)',
   mdadm: 'RAID arrays (mdadm)',
+  byonas: 'byonas itself',
+}
+
+function watched(a: WatchedAlert): string {
+  if (a.solved) return 'solved; the mail that says so goes out with the next check'
+  if (a.mailed) return `opened ${ago(a.since)}, mailed`
+  const m = status.value?.mail
+  if (!m || m.sendmail !== 'msmtp' || !m.host || !m.to) return `opened ${ago(a.since)}, mailed once the mail is set up`
+  const left = a.since + a.after - Date.now() / 1000
+  if (left > 3600) return `opened ${ago(a.since)}, mailed if it still is in ${hours(Math.ceil(left / 3600))}`
+  return `opened ${ago(a.since)}, mailed with the next check`
 }
 
 const tab = useTab('alerts', ['open', 'mail', 'senders'] as const)
@@ -271,6 +283,11 @@ useLive(load, 15_000)
           <strong>{{ SENDERS[s.id] }}</strong>
           <p class="small">{{ s.text }}</p>
           <p v-if="s.fix" class="small muted">To fix, as root: <code>{{ s.fix }}</code></p>
+          <ul v-if="s.id === 'byonas' && status.open.length" class="watched small">
+            <li v-for="a in status.open" :key="a.key">
+              <strong>{{ a.subject }}</strong> <span class="muted">{{ watched(a) }}</span>
+            </li>
+          </ul>
           <ChoicePicker
             v-if="s.id === 'scrub'"
             :model-value="status.scrubs_always ? 'always' : 'problems'"

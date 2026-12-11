@@ -226,3 +226,24 @@ func errorCode(e *Error) string {
 	}
 	return e.Code
 }
+
+// Call runs action inside the process, the way Client.Call runs it over
+// the socket: for byonasd's own checks, which read what the pages read.
+func (s *Server) Call(ctx context.Context, action string, args, result any) error {
+	req := Request{Action: action}
+	if args != nil {
+		raw, err := json.Marshal(args)
+		if err != nil {
+			return fmt.Errorf("encoding arguments: %w", err)
+		}
+		req.Args = raw
+	}
+	resp := s.Dispatch(ctx, req)
+	if !resp.OK {
+		return resp.Error
+	}
+	if result == nil {
+		return nil
+	}
+	return json.Unmarshal(resp.Result, result)
+}

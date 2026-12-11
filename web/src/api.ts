@@ -561,7 +561,7 @@ export interface MailSetup {
 }
 
 export interface AlertSender {
-  id: 'zed' | 'scrub' | 'smartd' | 'mdadm'
+  id: 'zed' | 'scrub' | 'smartd' | 'mdadm' | 'byonas'
   ok: boolean
   text: string
   fix?: string
@@ -571,6 +571,17 @@ export interface AlertsStatus {
   mail: MailSetup
   senders: AlertSender[]
   scrubs_always: boolean
+  // open: the alerts byonas itself watches and mails
+  open: WatchedAlert[]
+}
+
+export interface WatchedAlert {
+  key: string
+  subject: string
+  since: number
+  after: number // seconds open before it is mailed
+  mailed: boolean
+  solved?: boolean // closed, the mail that says so not sent yet
 }
 
 export interface MailSettings {

@@ -61,6 +61,8 @@ type Status struct {
 	// ScrubsAlways: zed mails every finished scrub, not only one that
 	// found a problem (ZED_NOTIFY_VERBOSE).
 	ScrubsAlways bool `json:"scrubs_always"`
+	// Open are the alerts byonas itself watches and mails (Watch).
+	Open []Open `json:"open"`
 }
 
 // Notes are the lines the overview shows about alerts: what keeps them
@@ -85,10 +87,13 @@ type Manager struct {
 	Zed, Smartd, Mdadm, Cron     string
 	Timers                       string // where enabled systemd timers are linked
 	SendmailPath, Msmtp, MailCmd string
-	Log                          *slog.Logger
+	// WatchFile keeps the alerts byonas itself mails (Watch).
+	WatchFile string
+	Log       *slog.Logger
 
-	mu  sync.Mutex
-	run func(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error)
+	mu      sync.Mutex
+	watchMu sync.Mutex
+	run     func(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error)
 }
 
 // NewManager returns the Manager of this machine.
@@ -104,6 +109,7 @@ func NewManager(log *slog.Logger) *Manager {
 		SendmailPath: "/usr/sbin/sendmail",
 		Msmtp:        "/usr/bin/msmtp",
 		MailCmd:      "/usr/bin/mail",
+		WatchFile:    "/var/lib/byonas/alerts.json",
 		Log:          log,
 		run:          run,
 	}
@@ -277,7 +283,7 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	st := Status{Mail: ml, Senders: []Sender{}}
+	st := Status{Mail: ml, Senders: []Sender{}, Open: []Open{}}
 	mailFix := ""
 	if !ml.MailCommand {
 		mailFix = "apt install bsd-mailx"
@@ -332,6 +338,16 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 			s.OK, s.Text = true, "mdadm mails when a RAID array degrades or fails, to "+to+"."
 		}
 		st.Senders = append(st.Senders, s)
+	}
+	// byonas itself, last: what it mails, Watch does.
+	to := "as soon as the mail is set up"
+	if ml.Configured() {
+		to = "to " + ml.To
+	}
+	st.Senders = append(st.Senders, Sender{ID: "byonas", OK: true,
+		Text: "byonas mails when a pool is over 90% full, when automatic snapshots stop, and when a disk shows warnings for 3 days, and once more when that is solved, " + to + "."})
+	if w, err := m.readWatch(); err == nil && w.Open != nil {
+		st.Open = w.Open
 	}
 	return st, nil
 }

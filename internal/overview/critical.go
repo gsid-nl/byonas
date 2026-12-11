@@ -1,0 +1,99 @@
+package overview
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/schedule"
+)
+
+// MailPercent is how full a pool gets before byonas mails about it. The
+// alert stays open until the pool is back under HoldPercent, so a pool
+// around the line does not mail every hour.
+const (
+	MailPercent = 90
+	HoldPercent = 85
+)
+
+// DiskWarningAfter is how long a disk shows warnings before they are
+// mailed: a passing warning, or a self-test that fails once, mails nobody.
+const DiskWarningAfter = 72 * time.Hour
+
+// SnapshotsAfter is how long automatic snapshots have to be stopped before
+// that is mailed: one failed hourly run is not worth a mail.
+const SnapshotsAfter = 3 * time.Hour
+
+// Critical is what byonas mails about itself, because nothing else does:
+// a pool over MailPercent full, automatic snapshots that stopped, and a
+// disk that shows warnings or says it will fail. The rest of what the
+// overview finds stays on the overview. The parts that could not be read
+// come back as unknown, so their alerts are not taken as solved.
+func Critical(in Input) alerts.Check {
+	var c alerts.Check
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if in.PoolsErr != nil {
+		c.Unknown = append(c.Unknown, "pool-full:", "snapshots")
+	}
+	for _, p := range in.Pools {
+		pct := percent(p.Alloc, p.Size)
+		if pct < HoldPercent {
+			continue
+		}
+		subject := fmt.Sprintf("Pool %s is %d%% full", p.Name, pct)
+		c.Findings = append(c.Findings, alerts.Finding{
+			Key: "pool-full:" + p.Name, Subject: subject, Hold: pct < MailPercent,
+			Text: subject + ". ZFS slows down as a pool fills up, and a full pool takes no new files or snapshots. Remove snapshots or files that are no longer needed, or add disks.",
+		})
+	}
+
+	if in.PoolsErr == nil && len(in.Pools) > 0 {
+		if in.SnapshotsErr != nil {
+			c.Unknown = append(c.Unknown, "snapshots")
+		} else if why := schedule.Stopped(now, in.Datasets, in.Snapshots, in.SnapshotStatus); len(why) > 0 {
+			c.Findings = append(c.Findings, alerts.Finding{Key: "snapshots", Subject: "Automatic snapshots have stopped",
+				Text: strings.Join(why, "\n\n"), After: SnapshotsAfter})
+		}
+	}
+
+	if in.DisksErr != nil {
+		c.Unknown = append(c.Unknown, "disk:")
+	}
+	for _, d := range in.Disks {
+		id := d.Serial
+		if id == "" {
+			id = d.Name
+		}
+		s := d.SMART
+		if s == nil || !s.Available {
+			// Asleep (not woken up for this), or SMART not read: what it
+			// said before still holds.
+			c.Unknown = append(c.Unknown, "disk:"+id)
+			continue
+		}
+		var why []string
+		after := DiskWarningAfter
+		if !s.Passed {
+			why = append(why, "It says it is about to fail. Copy what only it holds and replace it.")
+			after = 0
+		}
+		for _, p := range s.Problems {
+			why = append(why, p+".")
+		}
+		if t := s.LastTest; t != nil && !t.Passed && s.Testing == 0 {
+			why = append(why, "Its last self-test failed: "+t.Status+".")
+		}
+		if len(why) == 0 {
+			continue
+		}
+		name := disks.Label(d)
+		c.Findings = append(c.Findings, alerts.Finding{Key: "disk:" + id, Subject: "Disk " + name + " shows warnings",
+			Text: "Disk " + name + ":\n\n" + strings.Join(why, "\n"), After: after})
+	}
+	return c
+}

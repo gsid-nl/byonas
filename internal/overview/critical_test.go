@@ -1,0 +1,51 @@
+package overview
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/schedule"
+	"github.com/gsid-nl/byonas/internal/zfs"
+)
+
+// TestCritical: only the serious checks mail, a pool between 85 and 90%
+// holds, a disk warning waits for days, and parts that failed to read
+// are unknown.
+func TestCritical(t *testing.T) {
+	in := Input{
+		Now:            time.Unix(1_800_000_000, 0),
+		Pools:          []zfs.Pool{{Name: "full", Size: 100, Alloc: 91}, {Name: "near", Size: 100, Alloc: 87}, {Name: "ok", Size: 100, Alloc: 80}},
+		Datasets:       []zfs.Dataset{{Name: "full", Schedule: zfs.Prop{Value: "hourly=24", Source: "local"}}},
+		SnapshotStatus: &schedule.Status{TimerActive: false},
+		Disks: []disks.Disk{
+			{Name: "sda", Serial: "A1", SMART: &disks.SMART{Available: true, Passed: true, Problems: []string{"12 reallocated sectors"}}},
+			{Name: "sdb", Serial: "B1", SMART: &disks.SMART{Available: true, Passed: false, Problems: []string{}}},
+			{Name: "sdc", Serial: "C1", SMART: &disks.SMART{Available: true, Passed: true, Problems: []string{}}},
+			{Name: "sdd", Serial: "D1", SMART: &disks.SMART{Standby: true}},
+		},
+	}
+	c := Critical(in)
+	got := map[string]string{}
+	for _, f := range c.Findings {
+		got[f.Key] = f.After.String()
+		if f.Hold {
+			got[f.Key] = "hold"
+		}
+	}
+	want := map[string]string{"pool-full:full": "0s", "pool-full:near": "hold", "snapshots": "3h0m0s", "disk:A1": "72h0m0s", "disk:B1": "0s"}
+	if len(got) != len(want) || len(c.Unknown) != 1 || c.Unknown[0] != "disk:D1" {
+		t.Fatalf("findings %v, unknown %v", got, c.Unknown)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, want %q", k, got[k], v)
+		}
+	}
+
+	c = Critical(Input{PoolsErr: errors.New("zpool hangs"), DisksErr: errors.New("lsblk")})
+	if len(c.Findings) != 0 || len(c.Unknown) != 3 {
+		t.Errorf("unreadable: %+v", c)
+	}
+}

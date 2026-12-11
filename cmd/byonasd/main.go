@@ -28,6 +28,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/openvpn"
+	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/services"
@@ -89,7 +90,8 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker, readOnly
 	// The processor's use is the share busy between two samples.
 	hw := hardware.NewReader()
 	go hw.Run(ctx, 5*time.Second)
-	register(log, srv, logins, hw)
+	mail := register(log, srv, logins, hw)
+	go watch(ctx, log, srv, mail)
 	srv.Handle("daemon.mode", func(context.Context, json.RawMessage) (any, error) {
 		return struct {
 			ReadOnly bool `json:"read_only"`
@@ -121,7 +123,7 @@ var reads = []string{
 
 // register is the complete list of what byonasd will do. Adding an action is
 // a deliberate change to this function, never something a request can cause.
-func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hardware.Reader) {
+func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hardware.Reader) *alerts.Manager {
 	srv.Handle("auth.login", logins.Handle)
 	srv.Handle("auth.account", logins.HandleAccount)
 	storageActions := storage.New(log)
@@ -255,6 +257,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 		}
 		return mounts.List()
 	})
+	return mail
 }
 
 // listen creates the socket with mode 0660, owned by root and group. A socket
@@ -304,4 +307,39 @@ func lookupGroup(name string) (int, error) {
 		return 0, err
 	}
 	return strconv.Atoi(g.Gid)
+}
+
+// watch mails the alerts nothing else mails (overview.Critical): once an
+// hour, the first time a few minutes after byonasd starts, so a reboot
+// does not mail before the pools are imported. It reads through the
+// actions the pages use, so also with -read-only: a mail changes nothing.
+func watch(ctx context.Context, log *slog.Logger, srv *rpc.Server, mail *alerts.Manager) {
+	t := time.NewTimer(5 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		check, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		in, err := overview.Gather(check, srv.Call)
+		if err == nil {
+			c := overview.Critical(in)
+			host := in.System.FQDN
+			if in.Cert != nil && in.Cert.Host != "" {
+				host = in.Cert.Host
+			}
+			if host == "" {
+				host = in.System.Hostname
+			}
+			c.Link = "https://" + host + "/#alerts"
+			err = mail.Watch(check, time.Now(), c)
+		}
+		cancel()
+		if err != nil {
+			log.Warn("alert watch", "err", err)
+		}
+		t.Reset(time.Hour)
+	}
 }

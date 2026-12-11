@@ -90,6 +90,19 @@ func Scheduled(datasets []zfs.Dataset) []string {
 // Check says what is wrong with automatic snapshots (attention) and what is
 // good to know (notes). status is nil when systemd could not be asked.
 func Check(now time.Time, datasets []zfs.Dataset, snaps []zfs.Snapshot, status *Status) (attention, notes []string) {
+	unreadable, stopped, notes := check(now, datasets, snaps, status)
+	return append(unreadable, stopped...), notes
+}
+
+// Stopped is what Check says about automatic snapshots not being taken:
+// the timer is off, the last run failed, or datasets have fallen behind
+// their schedule. Empty when they are taken as planned.
+func Stopped(now time.Time, datasets []zfs.Dataset, snaps []zfs.Snapshot, status *Status) []string {
+	_, stopped, _ := check(now, datasets, snaps, status)
+	return stopped
+}
+
+func check(now time.Time, datasets []zfs.Dataset, snaps []zfs.Snapshot, status *Status) (unreadable, stopped, notes []string) {
 	newest := map[string]int64{} // dataset@kind
 	for _, s := range snaps {
 		for _, k := range Kinds {
@@ -108,7 +121,7 @@ func Check(now time.Time, datasets []zfs.Dataset, snaps []zfs.Snapshot, status *
 			scheduled++ // meant to have one: no "no schedule" note
 			// Once, where it is set, not on every dataset that inherits it.
 			if d.Schedule.Source == "local" {
-				attention = append(attention, fmt.Sprintf("Dataset %s has a snapshot schedule byonas cannot read: %v.", d.Name, err))
+				unreadable = append(unreadable, fmt.Sprintf("Dataset %s has a snapshot schedule byonas cannot read: %v.", d.Name, err))
 			}
 			continue
 		}
@@ -127,21 +140,21 @@ func Check(now time.Time, datasets []zfs.Dataset, snaps []zfs.Snapshot, status *
 		if len(datasets) > 0 {
 			notes = append(notes, "No dataset has automatic snapshots. A schedule on a pool covers every dataset in it.")
 		}
-		return attention, notes
+		return unreadable, nil, notes
 	}
 	if status != nil && !status.TimerActive {
-		attention = append(attention, "Automatic snapshots are not being taken: "+Unit+".timer is not running. systemctl enable --now "+Unit+".timer starts it.")
+		stopped = append(stopped, "Automatic snapshots are not being taken: "+Unit+".timer is not running. systemctl enable --now "+Unit+".timer starts it.")
 	}
 	if status != nil && status.LastFailed {
-		attention = append(attention, "The last automatic snapshot run failed. journalctl -u "+Unit+" says why.")
+		stopped = append(stopped, "The last automatic snapshot run failed. journalctl -u "+Unit+" says why.")
 	}
 	switch {
 	case len(overdue) > 3:
-		attention = append(attention, fmt.Sprintf("Automatic snapshots have stopped for %d datasets, among them %s.", len(overdue), overdue[0]))
+		stopped = append(stopped, fmt.Sprintf("Automatic snapshots have stopped for %d datasets, among them %s.", len(overdue), overdue[0]))
 	case len(overdue) > 0:
-		attention = append(attention, "Automatic snapshots have stopped for "+strings.Join(overdue, ", ")+".")
+		stopped = append(stopped, "Automatic snapshots have stopped for "+strings.Join(overdue, ", ")+".")
 	}
-	return attention, notes
+	return unreadable, stopped, notes
 }
 
 func shortest(s Schedule) string {

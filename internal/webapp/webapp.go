@@ -16,19 +16,16 @@ import (
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/disks"
-	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
 	"github.com/gsid-nl/byonas/internal/rpc"
-	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
 	"github.com/gsid-nl/byonas/internal/smb"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
-	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/updates"
 	"github.com/gsid-nl/byonas/internal/wireguard"
 	"github.com/gsid-nl/byonas/web"
@@ -214,43 +211,13 @@ func (a *app) overview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), callTimeout)
 	defer cancel()
 
-	var info system.Info
-	if err := a.daemon.Call(ctx, "system.info", nil, &info); err != nil {
+	in, err := overview.Gather(ctx, a.daemon.Call)
+	if err != nil {
 		// Without byonasd there is nothing to show at all, not even the
 		// hostname. Say so plainly instead of an empty overview.
 		a.log.Warn("byonasd unreachable", "err", err)
 		writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "byonasd is not answering. Is the byonasd service running?"})
 		return
-	}
-	in := overview.Input{System: info}
-	in.PoolsErr = a.daemon.Call(ctx, "pools.list", nil, &in.Pools)
-	in.ArraysErr = a.daemon.Call(ctx, "arrays.list", nil, &in.Arrays)
-	in.FilesystemsErr = a.daemon.Call(ctx, "filesystems.list", nil, &in.Filesystems)
-	in.DisksErr = a.daemon.Call(ctx, "disks.list", nil, &in.Disks)
-	in.StacksErr = a.daemon.Call(ctx, "stacks.list", nil, &in.Stacks)
-	if in.PoolsErr == nil && len(in.Pools) > 0 {
-		in.SnapshotsErr = a.daemon.Call(ctx, "datasets.list", nil, &in.Datasets)
-		// Only the snapshots of datasets with a schedule matter here; all
-		// of them can be thousands, and take most of a minute to list.
-		if names := schedule.Scheduled(in.Datasets); in.SnapshotsErr == nil && len(names) > 0 {
-			in.SnapshotsErr = a.daemon.Call(ctx, "snapshots.list", storage.SnapshotsArgs{Datasets: names}, &in.Snapshots)
-		}
-		var st schedule.Status
-		if a.daemon.Call(ctx, "snapshots.status", nil, &st) == nil {
-			in.SnapshotStatus = &st
-		}
-	}
-	var al alerts.Status
-	if a.daemon.Call(ctx, "alerts.status", nil, &al) == nil {
-		in.Alerts = &al
-	}
-	var hw hardware.Info
-	if a.daemon.Call(ctx, "hardware.info", nil, &hw) == nil {
-		in.Hardware = &hw
-	}
-	var cert certs.Status
-	if a.daemon.Call(ctx, "certs.status", nil, &cert) == nil {
-		in.Cert = &cert
 	}
 	writeJSON(w, http.StatusOK, overview.Build(in))
 }
