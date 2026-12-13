@@ -914,3 +914,55 @@ export const bootOpenvpn = (name: string, on: boolean) => request<void>('PUT', o
 export const keepOpenvpn = (name: string) => request<void>('POST', ovpn(name, '/keep'), {})
 export const deleteOpenvpn = (name: string) => request<void>('DELETE', ovpn(name), {})
 export const getOpenvpnLogs = (name: string) => request<{ output: string }>('GET', ovpn(name, '/logs'))
+
+// Backups of other machines: restic's REST server on the NAS
+// (internal/backup).
+export interface BackupSnapshot {
+  id: string
+  time: string
+  host: string
+  paths: string[]
+  summary?: { files_new: number; files_changed: number; data_added: number; files: number; bytes: number }
+  duration?: number
+}
+
+export interface BackupMachine {
+  name: string
+  state: 'ok' | 'late' | 'overdue' | 'error'
+  access: boolean
+  snapshots: number
+  last?: BackupSnapshot
+  created: string
+  size: number
+  error?: string
+}
+
+export interface BackupStatus {
+  installed: boolean
+  dir?: string
+  byonas: boolean
+  running: boolean
+  port?: number
+  tls?: 'letsencrypt' | 'self-signed'
+  fingerprint?: string
+  certificate?: string
+  machines: BackupMachine[]
+  retention: string
+}
+
+export interface BackupAdded {
+  name: string
+  user: string
+  password: string
+  repo_password: string
+  path: string
+  port: number
+  fingerprint?: string
+  certificate?: string
+}
+
+export const getBackup = () => request<BackupStatus>('GET', '/api/backup')
+export const setupBackup = (dir: string) => request<void>('PUT', '/api/backup', { dir })
+export const addBackupMachine = (name: string) => request<BackupAdded>('POST', '/api/backup/machines', { name })
+export const removeBackupMachine = (name: string, data: boolean) =>
+  request<void>('DELETE', `/api/backup/machines/${encodeURIComponent(name)}`, { data })

@@ -46,5 +46,8 @@ func Gather(ctx context.Context, call Caller) (Input, error) {
 	if err := call(ctx, "certs.status", nil, &in.Cert); err != nil {
 		in.Cert = nil
 	}
+	if err := call(ctx, "backup.status", nil, &in.Backups); err != nil {
+		in.Backups = nil
+	}
 	return in, nil
 }

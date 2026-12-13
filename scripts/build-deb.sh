@@ -41,6 +41,7 @@ GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
 
 install -m 0644 packaging/systemd/byonasd.service packaging/systemd/byonas-web.service \
 	packaging/systemd/byonas-snapshots.service packaging/systemd/byonas-snapshots.timer \
+	packaging/systemd/byonas-backup.service packaging/systemd/byonas-backup.timer \
 	"$root/usr/lib/systemd/system/"
 install -m 0644 LICENSE "$root/usr/share/doc/byonas/copyright"
 mkdir -p "$root/etc/default"

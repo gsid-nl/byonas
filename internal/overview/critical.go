@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/schedule"
 )
@@ -94,6 +95,19 @@ func Critical(in Input) alerts.Check {
 		name := disks.Label(d)
 		c.Findings = append(c.Findings, alerts.Finding{Key: "disk:" + id, Subject: "Disk " + name + " shows warnings",
 			Text: "Disk " + name + ":\n\n" + strings.Join(why, "\n"), After: after})
+	}
+	if in.Backups == nil {
+		c.Unknown = append(c.Unknown, "backup:")
+	} else {
+		for _, m := range in.Backups.Machines {
+			switch m.State {
+			case backup.StateOverdue:
+				c.Findings = append(c.Findings, alerts.Finding{Key: "backup:" + m.Name, Subject: "No backup of " + m.Name,
+					Text: BackupLate(m, now) + ". Its files are only on the machine itself until it backs up again. Check that the machine is on and that its backup runs."})
+			case backup.StateError:
+				c.Unknown = append(c.Unknown, "backup:"+m.Name)
+			}
+		}
 	}
 	return c
 }

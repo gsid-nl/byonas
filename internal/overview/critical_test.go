@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -25,6 +26,11 @@ func TestCritical(t *testing.T) {
 			{Name: "sdc", Serial: "C1", SMART: &disks.SMART{Available: true, Passed: true, Problems: []string{}}},
 			{Name: "sdd", Serial: "D1", SMART: &disks.SMART{Standby: true}},
 		},
+		Backups: &backup.Status{Machines: []backup.Machine{
+			{Name: "old", State: backup.StateOverdue, Last: &backup.Snapshot{Time: time.Unix(1_800_000_000-4*86400, 0)}},
+			{Name: "late", State: backup.StateLate},
+			{Name: "broken", State: backup.StateError},
+		}},
 	}
 	c := Critical(in)
 	got := map[string]string{}
@@ -34,8 +40,9 @@ func TestCritical(t *testing.T) {
 			got[f.Key] = "hold"
 		}
 	}
-	want := map[string]string{"pool-full:full": "0s", "pool-full:near": "hold", "snapshots": "3h0m0s", "disk:A1": "72h0m0s", "disk:B1": "0s"}
-	if len(got) != len(want) || len(c.Unknown) != 1 || c.Unknown[0] != "disk:D1" {
+	want := map[string]string{"pool-full:full": "0s", "pool-full:near": "hold", "snapshots": "3h0m0s", "disk:A1": "72h0m0s", "disk:B1": "0s",
+		"backup:old": "0s"}
+	if len(got) != len(want) || len(c.Unknown) != 2 || c.Unknown[0] != "disk:D1" || c.Unknown[1] != "backup:broken" {
 		t.Fatalf("findings %v, unknown %v", got, c.Unknown)
 	}
 	for k, v := range want {
@@ -45,7 +52,7 @@ func TestCritical(t *testing.T) {
 	}
 
 	c = Critical(Input{PoolsErr: errors.New("zpool hangs"), DisksErr: errors.New("lsblk")})
-	if len(c.Findings) != 0 || len(c.Unknown) != 3 {
+	if len(c.Findings) != 0 || len(c.Unknown) != 4 {
 		t.Errorf("unreadable: %+v", c)
 	}
 }

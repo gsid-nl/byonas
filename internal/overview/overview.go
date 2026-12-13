@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
@@ -105,6 +106,9 @@ type Input struct {
 	Hardware *hardware.Info
 	// Cert is the Let's Encrypt certificate; nil when unknown.
 	Cert *certs.Status
+	// Backups are the other machines that back up to the NAS; nil when
+	// unknown.
+	Backups *backup.Status
 }
 
 // Build makes the overview.
@@ -142,9 +146,43 @@ func Build(in Input) Overview {
 	if in.Alerts != nil {
 		o.Notes = append(o.Notes, in.Alerts.Notes()...)
 	}
+	o.addBackups(in.Backups, now)
 	o.addHardware(in.Hardware)
 	o.Safe = len(o.Attention) == 0
 	return o
+}
+
+// addBackups: a machine that has not backed up for Overdue needs
+// attention, one that is late is a note.
+func (o *Overview) addBackups(st *backup.Status, now time.Time) {
+	if st == nil {
+		return
+	}
+	for _, m := range st.Machines {
+		switch m.State {
+		case backup.StateOverdue:
+			o.Attention = append(o.Attention, BackupLate(m, now)+".")
+		case backup.StateLate:
+			o.Notes = append(o.Notes, BackupLate(m, now)+".")
+		case backup.StateError:
+			o.Notes = append(o.Notes, "The backups of "+m.Name+" could not be read: "+m.Error)
+		}
+	}
+}
+
+// BackupLate says how long a machine has not backed up.
+func BackupLate(m backup.Machine, now time.Time) string {
+	if m.Last == nil {
+		return fmt.Sprintf("%s has not made its first backup, %s after it was added", m.Name, ago(now.Sub(m.Created)))
+	}
+	return fmt.Sprintf("%s has not backed up for %s", m.Name, ago(now.Sub(m.Last.Time)))
+}
+
+func ago(d time.Duration) string {
+	if h := int(d.Hours()); h < 48 {
+		return fmt.Sprintf("%d hours", h)
+	}
+	return fmt.Sprintf("%d days", int(d.Hours()/24))
 }
 
 func (o *Overview) addPools(pools []zfs.Pool, err error, now time.Time) {

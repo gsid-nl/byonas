@@ -1,0 +1,12 @@
+[Unit]
+Description=byonas backups of other machines: retention, every day
+Documentation=https://github.com/gsid-nl/byonas
+
+[Timer]
+OnCalendar=*-*-* 12:30
+# A run missed while the machine was off happens at the next boot.
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

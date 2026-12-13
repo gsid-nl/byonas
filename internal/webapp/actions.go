@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
@@ -122,6 +123,27 @@ func (a *app) alerts(w http.ResponseWriter, r *http.Request) {
 	var st alerts.Status
 	if a.call(w, r, "alerts.status", nil, &st) {
 		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+func (a *app) backup(w http.ResponseWriter, r *http.Request) {
+	var st backup.Status
+	if a.call(w, r, "backup.status", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+// backupAdd makes a machine and answers with its passwords, which byonas
+// does not show again.
+func (a *app) backupAdd(w http.ResponseWriter, r *http.Request) {
+	var args backup.NameArgs
+	if !readBody(w, r, &args) {
+		return
+	}
+	var out backup.Added
+	if a.call(w, r, "backup.add", args, &out) {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, out)
 	}
 }
 

@@ -111,6 +111,19 @@ on the [GSID blog](https://gsid.nl/en/blog).
   removes the oldest automatic snapshots past the number to keep. Only snapshots named
   `byonas-<kind>-...` are ever removed. There is no database: `zfs get byonas:snapshots` shows
   the whole schedule.
+- **Backups of other machines** go to restic's REST server as Debian ships it
+  (`restic-rest-server` and `restic`, suggested packages). byonas sets `BACKUP_DIR` and the
+  options in `/etc/default/restic-rest-server`: `--append-only` (a machine adds backups but
+  cannot remove or change them), `--private-repos` (it reaches only its own) and TLS with a copy
+  of byonas's certificate in `/etc/restic-rest-server/byonas`. Each machine gets an account in
+  `/etc/restic-rest-server/users.htpasswd` (bcrypt) and a repository `BACKUP_DIR/<name>` with
+  two keys: the machine's, shown once, and byonas's own in `/etc/byonas/backup` (mode 0600).
+  With its key byonas reads the snapshots for the Backups page and the overview, and mails when
+  a machine has not backed up for three days. The timer `byonas-backup.timer` runs
+  `byonasd -backup-run` once a day: it keeps one backup per day for 7 days, per week for 5 weeks
+  and per month for 12 months (`restic forget --prune`, which an append-only machine cannot run),
+  and gives the server a renewed certificate. byonas runs restic as the server's own account, so
+  every file in a repository stays the server's. A server set up by hand is shown, not changed.
 
 ## Building
 

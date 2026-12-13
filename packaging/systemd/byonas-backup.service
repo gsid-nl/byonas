@@ -1,0 +1,14 @@
+[Unit]
+Description=byonas backups of other machines: retention and certificate
+Documentation=https://github.com/gsid-nl/byonas
+After=zfs.target
+# Backups not set up, nothing to do; the run is skipped, not failed.
+ConditionPathExists=/usr/bin/restic
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/byonasd
+ExecStart=/usr/sbin/byonasd -backup-run $BYONASD_ARGS
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes

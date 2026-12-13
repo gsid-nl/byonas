@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/netconf"
@@ -128,6 +129,11 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("POST /api/alerts/smartd", a.requireSession(act[struct{}](a, "alerts.smartd", nil)))
 	mux.HandleFunc("POST /api/disks/{disk}/erase", a.requireSession(act(a, "disks.erase",
 		func(v *disks.EraseArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
+	mux.HandleFunc("GET /api/backup", a.requireSession(a.backup))
+	mux.HandleFunc("PUT /api/backup", a.requireSession(act[backup.SetupArgs](a, "backup.setup", nil)))
+	mux.HandleFunc("POST /api/backup/machines", a.requireSession(a.backupAdd))
+	mux.HandleFunc("DELETE /api/backup/machines/{name}", a.requireSession(act(a, "backup.remove",
+		func(v *backup.RemoveArgs, r *http.Request) { v.Name = r.PathValue("name") })))
 	mux.HandleFunc("GET /api/shares", a.requireSession(a.shares))
 	mux.HandleFunc("PUT /api/shares/{path...}", a.requireSession(act(a, "shares.set",
 		func(v *shares.SetArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))

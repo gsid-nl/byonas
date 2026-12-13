@@ -53,6 +53,35 @@ on Debian means DKMS from contrib, which is reason enough for some people to ski
 - Managing pools, datasets and snapshots stays ZFS-only in v1. btrfs management comes later if
   people ask for it.
 
+## Backups of other machines, and cloud sync
+
+Decided on 2026-12-13, on top of the v1 table. A NAS also keeps the data of the other machines in
+the house safe, so byonas manages both ends from its own UI: a backup target on the NAS and a
+small agent on each machine.
+
+- **Engine: restic.** restic and restic-rest-server are in Debian 13 (main), Kopia is not. With
+  byonas' own UI, Kopia's desktop app is no longer a reason to pick it. Borg has no Windows client.
+- **NAS side**: restic-rest-server as Debian ships it, configured in
+  `/etc/default/restic-rest-server` and `/etc/restic-rest-server/users.htpasswd`, with
+  `--append-only`, `--private-repos` and TLS from the byonas certificate. One account and one
+  repository per machine, in a dataset the user picks. The machine has its own repository key;
+  byonas holds a second one, so it can read the snapshots for the overview, run the retention
+  (forget and prune, which an append-only client cannot) and serve restores.
+- **Agent**: byonas-agent in Go, as a Windows service, a launchd job and a systemd unit. It
+  connects out to byonas, is paired with a one-time code, ships its own restic binary, runs
+  backups at low priority and only knows a fixed list of actions. The byonas UI offers the
+  installer, with the NAS address and the code already in it.
+- **Restore**: browsing and downloading files on the NAS; restoring a folder through the agent,
+  into a separate folder unless asked otherwise.
+- **Reporting**: one row per machine (green, orange, red) with the last backup, its size and what
+  changed; one mail when a backup is late and one when it runs again; the date of the last
+  restore test.
+- **Cloud sync** (Google Drive, Dropbox, OneDrive) runs on the NAS, not in the agent, near real
+  time through file watching and the providers' change feeds. Linux machines get Google Drive
+  through the NAS, with the agent keeping a folder in sync with the NAS (later). Debian's rclone
+  (1.60) is too old for a dependable two-way sync. Full Drive access needs Google's verification
+  of the byonas OAuth app.
+
 ## Architecture
 
 - **byonasd**: runs as root, listens on a unix socket only, JSON requests. Every action is a

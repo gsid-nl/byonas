@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
@@ -50,9 +51,17 @@ func main() {
 	pamService := flag.String("pam-service", "byonas", "PAM service for logins (/etc/pam.d/<name>)")
 	readOnly := flag.Bool("read-only", false, "show everything, change nothing: every action that would change the system is refused, and -snapshot-run does nothing")
 	snapshotRun := flag.Bool("snapshot-run", false, "take and prune automatic snapshots once, then exit ("+schedule.Unit+".timer runs this every hour)")
+	backupRun := flag.Bool("backup-run", false, "give restic-rest-server the current certificate and run the retention of every machine's backups once, then exit (byonas-backup.timer runs this every day)")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if *backupRun {
+		if *readOnly {
+			log.Info("read-only: no backups removed")
+			return
+		}
+		os.Exit(runBackup(log))
+	}
 	if *snapshotRun {
 		if *readOnly {
 			log.Info("read-only: no snapshots taken or removed")
@@ -73,6 +82,17 @@ func runSchedule(log *slog.Logger) int {
 	defer stop()
 	if err := schedule.Run(ctx, log, schedule.System, time.Now()); err != nil {
 		log.Error("snapshot run", "err", err)
+		return 1
+	}
+	return 0
+}
+
+// runBackup is one daily run of the backups of other machines.
+func runBackup(log *slog.Logger) int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := backup.NewManager(log).Run(ctx); err != nil {
+		log.Error("backup run", "err", err)
 		return 1
 	}
 	return 0
@@ -115,7 +135,7 @@ var reads = []string{
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
-	"alerts.status", "shares.list", "smb.list", "power.status",
+	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
@@ -198,6 +218,11 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("alerts.scrubs", mail.HandleScrubs)
 	srv.Handle("alerts.test", mail.HandleTest)
 	srv.Handle("alerts.smartd", mail.HandleSmartd)
+	backups := backup.NewManager(log)
+	srv.Handle("backup.status", backups.HandleStatus)
+	srv.Handle("backup.setup", backups.HandleSetup)
+	srv.Handle("backup.add", backups.HandleAdd)
+	srv.Handle("backup.remove", backups.HandleRemove)
 	pw := power.NewManager(log)
 	srv.Handle("power.status", pw.HandleStatus)
 	srv.Handle("power.set", pw.HandleSet)
