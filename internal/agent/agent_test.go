@@ -79,3 +79,9 @@ func TestOutputProgress(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestLastLine(t *testing.T) {
+	if got := lastLine("repository opened\n\x1b[2Ksignal interrupt received, cleaning up\n", nil); got != "signal interrupt received, cleaning up" {
+		t.Errorf("lastLine = %q", got)
+	}
+}

@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -547,9 +548,10 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	return run
 }
 
-// lastLine is the last thing restic said on stderr, else the error.
+// lastLine is the last thing restic said on stderr, else the error,
+// without the terminal codes restic writes to clear its progress line.
 func lastLine(stderr string, err error) string {
-	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	lines := strings.Split(strings.TrimSpace(terminalCodes.ReplaceAllString(stderr, "")), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		if l := strings.TrimSpace(lines[i]); l != "" {
 			return l
@@ -557,6 +559,8 @@ func lastLine(stderr string, err error) string {
 	}
 	return err.Error()
 }
+
+var terminalCodes = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 
 // FindRestic is the restic to use: one next to byonas-agent first, else the
 // system's.

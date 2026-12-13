@@ -579,6 +579,12 @@ func (m *Manager) Run(ctx context.Context) error {
 		if err != nil {
 			continue // not byonas's
 		}
+		if snaps, _ := os.ReadDir(filepath.Join(cfg.Dir, name, "snapshots")); len(snaps) == 0 {
+			// Nothing to forget, and prune would throw away what an
+			// unfinished first backup sent, which the next one goes on
+			// from.
+			continue
+		}
 		args := append([]string{"forget", "--prune"}, Retention...)
 		if _, err := r.run(ctx, filepath.Join(cfg.Dir, name), strings.TrimSpace(string(key)), "", args...); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))

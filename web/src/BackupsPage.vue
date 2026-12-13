@@ -260,19 +260,27 @@ async function copy(text: string) {
 }
 
 function badge(m: BackupMachine): { text: string; cls: string } {
+  if (!m.last && agent(m.name)?.running) return { text: 'First backup', cls: 'info' }
+  const none = m.size ? 'Not finished yet' : 'No backup yet'
   switch (m.state) {
     case 'ok':
       return { text: 'Up to date', cls: 'ok' }
     case 'late':
-      return { text: m.last ? 'Late' : 'No backup yet', cls: 'warn' }
+      return { text: m.last ? 'Late' : none, cls: 'warn' }
     case 'overdue':
-      return { text: m.last ? 'Overdue' : 'No backup yet', cls: 'bad' }
+      return { text: m.last ? 'Overdue' : none, cls: 'bad' }
     default:
       return { text: 'Cannot read', cls: 'bad' }
   }
 }
 
 const unix = (t: string) => Date.parse(t) / 1000
+
+// clean drops terminal codes an older agent passed on from restic.
+// eslint-disable-next-line no-control-regex
+const clean = (t: string) => t.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/^\[[0-9;]*K/, '').trim()
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 // Faster while a backup runs, so its progress moves.
 useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
@@ -349,7 +357,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
         </div>
       </header>
       <div v-if="status.machines.length" class="table-wrap">
-        <table>
+        <table class="machines">
           <thead>
             <tr>
               <th scope="col">Machine</th>
@@ -365,7 +373,9 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                 {{ m.name }}
                 <span v-if="!m.access" class="sub">No account: its backups stay, it cannot add new ones.</span>
                 <span v-if="agent(m.name)" :class="['sub', agentState(agent(m.name)!).cls]">{{ agentState(agent(m.name)!).text }}</span>
-                <span v-if="agent(m.name)" class="sub">{{ agent(m.name)!.settings.paths.join(', ') }}, every {{ agent(m.name)!.settings.every_hours }} h</span>
+                <span v-if="agent(m.name)" class="sub" :title="agent(m.name)!.settings.paths.join('\n')">
+                  {{ plural(agent(m.name)!.settings.paths.length, 'folder') }}, every {{ agent(m.name)!.settings.every_hours }} h
+                </span>
               </th>
               <td>
                 <template v-if="m.last">
@@ -385,20 +395,23 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                     {{ agent(m.name)!.progress!.current_files![0] }}
                   </span>
                 </div>
-                <span v-if="agent(m.name)?.last?.stopped && !agent(m.name)!.running" class="sub warn-text">
-                  Last backup stopped {{ ago(unix(agent(m.name)!.last!.end)) }}; the next starts on schedule, or with Back up now
-                </span>
-                <span v-else-if="agent(m.name)?.last?.error" :class="['sub', agent(m.name)!.last!.ok ? 'warn-text' : 'bad-text']">
-                  {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ agent(m.name)!.last!.error }}
-                </span>
-                <span v-else-if="m.error" class="sub bad-text">{{ m.error }}</span>
-                <span v-else class="muted">Added {{ ago(unix(m.created)) }}, nothing yet</span>
+                <template v-if="!agent(m.name)?.running">
+                  <span v-if="agent(m.name)?.last?.stopped" class="sub warn-text">
+                    Last backup stopped {{ ago(unix(agent(m.name)!.last!.end)) }}; the next starts on schedule, or with Back up now
+                  </span>
+                  <span v-else-if="agent(m.name)?.last?.error" :class="['sub', agent(m.name)!.last!.ok ? 'warn-text' : 'bad-text']">
+                    {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ clean(agent(m.name)!.last!.error!) }}
+                  </span>
+                  <span v-else-if="m.error" class="sub bad-text">{{ m.error }}</span>
+                  <span v-else-if="!m.last && m.size" class="sub">The first backup did not finish: {{ bytes(m.size) }} sent so far, the next one goes on from there.</span>
+                  <span v-else-if="!m.last" class="muted">Added {{ ago(unix(m.created)) }}, nothing yet</span>
+                </template>
               </td>
               <td>
                 <span :class="['badge', badge(m).cls]">{{ badge(m).text }}</span>
               </td>
-              <td>{{ m.size ? bytes(m.size) : '' }}</td>
-              <td class="row-actions">
+              <td class="nowrap">{{ m.size ? bytes(m.size) : '' }}</td>
+              <td class="row-actions nowrap">
                 <template v-if="agent(m.name)">
                   <button
                     v-if="agent(m.name)!.running && agent(m.name)!.features.includes('stop')"
@@ -610,3 +623,15 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
     </form>
   </EditDialog>
 </template>
+
+<style scoped>
+/* A row has lines of different length in each cell: all start at the top. */
+.machines td,
+.machines th[scope='row'] {
+  vertical-align: top;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+</style>
