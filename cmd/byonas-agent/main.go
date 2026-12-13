@@ -196,7 +196,9 @@ func install(ctx context.Context, dirs agent.Dirs, args []string) error {
 	if err := os.WriteFile(unitFile, []byte(unit), 0o644); err != nil {
 		return err
 	}
-	for _, c := range [][]string{{"daemon-reload"}, {"enable", "--now", "byonas-agent.service"}} {
+	// restart, not start: when the agent is already running this is an
+	// update, and the old binary has to go.
+	for _, c := range [][]string{{"daemon-reload"}, {"enable", "byonas-agent.service"}, {"restart", "byonas-agent.service"}} {
 		if out, err := exec.CommandContext(ctx, "systemctl", c...).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl %v: %s", c, out)
 		}
