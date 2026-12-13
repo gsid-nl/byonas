@@ -16,8 +16,12 @@ const (
 	CheckinPath = "/api/agent/checkin"
 )
 
-// CheckinEvery is how often an agent checks in.
-const CheckinEvery = time.Minute
+// CheckinEvery is how often an agent checks in; ProgressEvery while a
+// backup runs, so the page can follow it.
+const (
+	CheckinEvery  = time.Minute
+	ProgressEvery = 10 * time.Second
+)
 
 // PairRequest is the first thing an agent sends: the code shown in byonas.
 type PairRequest struct {
@@ -91,8 +95,24 @@ type CheckinRequest struct {
 	Version  string `json:"version"`
 	// Running is the start of the backup that runs now, nil when none.
 	Running *time.Time `json:"running,omitempty"`
+	// Progress is how far the running backup is, nil when none runs.
+	Progress *Progress `json:"progress,omitempty"`
 	// Last is the last backup that ended, nil before the first.
 	Last *Run `json:"last,omitempty"`
+}
+
+// Progress is restic's last status line of a running backup. Until restic
+// has scanned everything, the totals still grow.
+type Progress struct {
+	Percent          float64  `json:"percent"`
+	FilesDone        int      `json:"files_done"`
+	TotalFiles       int      `json:"total_files"`
+	BytesDone        int64    `json:"bytes_done"`
+	TotalBytes       int64    `json:"total_bytes"`
+	SecondsElapsed   int      `json:"seconds_elapsed"`
+	SecondsRemaining int      `json:"seconds_remaining,omitempty"`
+	ErrorCount       int      `json:"error_count,omitempty"`
+	CurrentFiles     []string `json:"current_files,omitempty"`
 }
 
 // Run is one backup on the machine.

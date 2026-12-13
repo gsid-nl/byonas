@@ -206,10 +206,14 @@ type Agent struct {
 	Restic string
 	Log    *slog.Logger
 
-	mu      sync.Mutex
-	cfg     *Config
-	running *time.Time
-	now     func() time.Time
+	mu       sync.Mutex
+	cfg      *Config
+	running  *time.Time
+	progress *agentproto.Progress
+	now      func() time.Time
+	// started wakes the loop when a backup begins, so byonas hears of it
+	// at once.
+	started chan struct{}
 }
 
 // New returns an agent for the config in d.
@@ -218,7 +222,7 @@ func New(log *slog.Logger, d Dirs, restic string) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{Dirs: d, Restic: restic, Log: log, cfg: cfg, now: time.Now}, nil
+	return &Agent{Dirs: d, Restic: restic, Log: log, cfg: cfg, now: time.Now, started: make(chan struct{}, 1)}, nil
 }
 
 // due says whether a backup should start: none yet, the last good one is
@@ -244,6 +248,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			return nil
 		case <-t.C:
 		case <-done:
+		case <-a.started:
 		}
 		runNow, err := a.checkin(ctx)
 		var he *HTTPError
@@ -265,13 +270,19 @@ func (a *Agent) Run(ctx context.Context) error {
 				}()
 			}
 		}
-		t.Reset(agentproto.CheckinEvery)
+		a.mu.Lock()
+		every := agentproto.CheckinEvery
+		if a.running != nil {
+			every = agentproto.ProgressEvery
+		}
+		a.mu.Unlock()
+		t.Reset(every)
 	}
 }
 
 func (a *Agent) checkin(ctx context.Context) (bool, error) {
 	a.mu.Lock()
-	req := agentproto.CheckinRequest{Hostname: hostname(), OS: runtime.GOOS, Version: Version, Running: a.running, Last: a.cfg.Last}
+	req := agentproto.CheckinRequest{Hostname: hostname(), OS: runtime.GOOS, Version: Version, Running: a.running, Progress: a.progress, Last: a.cfg.Last}
 	url, token, fp := a.cfg.URL, a.cfg.Token, a.cfg.Fingerprint
 	a.mu.Unlock()
 	var resp agentproto.CheckinResponse
@@ -312,32 +323,66 @@ func backupArgs(s agentproto.Settings) []string {
 	return append(append(args, "--"), s.Paths...)
 }
 
-// summary reads restic backup --json: the summary line at the end, and the
-// errors about files it could not read.
-func summary(out []byte) (agentproto.Run, int) {
-	var run agentproto.Run
-	errs := 0
-	sc := bufio.NewScanner(bytes.NewReader(out))
+// output follows restic backup --json as it runs: each status line is the
+// progress, the summary line at the end says what the backup did, and
+// error lines are files it could not read.
+type output struct {
+	run      agentproto.Run
+	errs     int
+	progress func(agentproto.Progress)
+}
+
+func (o *output) line(b []byte) {
+	var line struct {
+		MessageType string `json:"message_type"`
+		// status
+		PercentDone      float64  `json:"percent_done"`
+		FilesDone        int      `json:"files_done"`
+		TotalFiles       int      `json:"total_files"`
+		BytesDone        int64    `json:"bytes_done"`
+		TotalBytes       int64    `json:"total_bytes"`
+		SecondsElapsed   int      `json:"seconds_elapsed"`
+		SecondsRemaining int      `json:"seconds_remaining"`
+		ErrorCount       int      `json:"error_count"`
+		CurrentFiles     []string `json:"current_files"`
+		// summary
+		FilesNew     int    `json:"files_new"`
+		FilesChanged int    `json:"files_changed"`
+		DataAdded    int64  `json:"data_added"`
+		SnapshotID   string `json:"snapshot_id"`
+	}
+	if json.Unmarshal(b, &line) != nil {
+		return
+	}
+	switch line.MessageType {
+	case "status":
+		if o.progress != nil {
+			o.progress(agentproto.Progress{Percent: line.PercentDone * 100, FilesDone: line.FilesDone, TotalFiles: line.TotalFiles,
+				BytesDone: line.BytesDone, TotalBytes: line.TotalBytes, SecondsElapsed: line.SecondsElapsed,
+				SecondsRemaining: line.SecondsRemaining, ErrorCount: line.ErrorCount, CurrentFiles: line.CurrentFiles})
+		}
+	case "summary":
+		o.run.FilesNew, o.run.FilesChanged, o.run.DataAdded, o.run.Snapshot = line.FilesNew, line.FilesChanged, line.DataAdded, line.SnapshotID
+	case "error":
+		o.errs++
+	}
+}
+
+// read follows r to its end.
+func (o *output) read(r io.Reader) {
+	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	for sc.Scan() {
-		var line struct {
-			MessageType  string `json:"message_type"`
-			FilesNew     int    `json:"files_new"`
-			FilesChanged int    `json:"files_changed"`
-			DataAdded    int64  `json:"data_added"`
-			SnapshotID   string `json:"snapshot_id"`
-		}
-		if json.Unmarshal(sc.Bytes(), &line) != nil {
-			continue
-		}
-		switch line.MessageType {
-		case "summary":
-			run.FilesNew, run.FilesChanged, run.DataAdded, run.Snapshot = line.FilesNew, line.FilesChanged, line.DataAdded, line.SnapshotID
-		case "error":
-			errs++
-		}
+		o.line(sc.Bytes())
 	}
-	return run, errs
+	io.Copy(io.Discard, r) // a line past the buffer: keep restic from blocking
+}
+
+// summary reads a whole restic backup --json at once.
+func summary(out []byte) (agentproto.Run, int) {
+	var o output
+	o.read(bytes.NewReader(out))
+	return o.run, o.errs
 }
 
 // Backup runs one backup now and keeps how it went.
@@ -345,8 +390,13 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	a.mu.Lock()
 	start := a.now()
 	a.running = &start
+	a.progress = &agentproto.Progress{}
 	cfg := *a.cfg
 	a.mu.Unlock()
+	select {
+	case a.started <- struct{}{}:
+	default:
+	}
 
 	a.Log.Info("backup started", "paths", cfg.Settings.Paths)
 	cmd := exec.CommandContext(ctx, a.Restic, backupArgs(cfg.Settings)...)
@@ -354,15 +404,27 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 		"RESTIC_REPOSITORY="+cfg.Repository.URL(),
 		"RESTIC_PASSWORD="+cfg.Repository.RepoPassword,
 		"RESTIC_CACHE_DIR="+a.Dirs.Cache,
-		"RESTIC_PROGRESS_FPS=0.016",
+		"RESTIC_PROGRESS_FPS=1",
 	)
 	if cfg.Repository.Certificate != "" {
 		cmd.Env = append(cmd.Env, "RESTIC_CACERT="+a.Dirs.cert())
 	}
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	err := cmd.Run()
-	run, fileErrors := summary(out.Bytes())
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	o := &output{progress: func(p agentproto.Progress) {
+		a.mu.Lock()
+		a.progress = &p
+		a.mu.Unlock()
+	}}
+	stdout, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err == nil {
+		o.read(stdout)
+		err = cmd.Wait()
+	}
+	run, fileErrors := o.run, o.errs
 	run.Start, run.End = start, a.now()
 	var exit *exec.ExitError
 	switch {
@@ -376,7 +438,7 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 		run.Error = lastLine(errOut.String(), err)
 	}
 	a.mu.Lock()
-	a.running = nil
+	a.running, a.progress = nil, nil
 	a.cfg.Last = &run
 	if run.OK {
 		a.cfg.LastGood = run.End

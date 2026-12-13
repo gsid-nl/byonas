@@ -11,6 +11,7 @@ import {
   setupBackup,
   Unauthorized,
   type AgentInfo,
+  type AgentProgress,
   type BackupAdded,
   type BackupMachine,
   type BackupStatus,
@@ -166,6 +167,17 @@ function agentState(a: AgentInfo): { text: string; cls: string } {
   return { text: `Agent last seen ${ago(unix(a.seen))}`, cls: 'warn-text' }
 }
 
+// progressText is restic's progress in words: while it still scans, the
+// totals grow, and there is no time left to tell yet.
+function progressText(p: AgentProgress): string {
+  const done = `${Math.floor(p.percent)}%, ${bytes(p.bytes_done)} of ${bytes(p.total_bytes)}, ${p.files_done.toLocaleString()} of ${p.total_files.toLocaleString()} files`
+  const left = p.seconds_remaining ? `, about ${duration(Math.max(60, p.seconds_remaining))} left` : ''
+  const errs = p.error_count ? `, ${p.error_count} unreadable` : ''
+  return done + left + errs
+}
+
+const anyRunning = computed(() => Object.values(status.value?.agents ?? {}).some((a) => a.running || a.run_now))
+
 // The commands that fetch, check and install the agent on a Linux machine.
 const installCommands = computed(() => {
   const p = pairing.value
@@ -223,7 +235,8 @@ function badge(m: BackupMachine): { text: string; cls: string } {
 
 const unix = (t: string) => Date.parse(t) / 1000
 
-useLive(load, 30_000)
+// Faster while a backup runs, so its progress moves.
+useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
 </script>
 
 <template>
@@ -324,6 +337,15 @@ useLive(load, 30_000)
                   </span>
                   <span class="sub">{{ m.snapshots }} backups kept</span>
                 </template>
+                <div v-if="agent(m.name)?.progress" class="meter backup-progress">
+                  <div class="bar" role="progressbar" :aria-valuenow="Math.round(agent(m.name)!.progress!.percent)" aria-valuemin="0" aria-valuemax="100" :aria-label="`Backup of ${m.name}`">
+                    <div class="bar__fill" :style="{ width: `${agent(m.name)!.progress!.percent}%` }" />
+                  </div>
+                  <span class="bar__text">{{ progressText(agent(m.name)!.progress!) }}</span>
+                  <span v-if="agent(m.name)!.progress!.current_files?.length" class="sub mono" :title="agent(m.name)!.progress!.current_files!.join('\n')">
+                    {{ agent(m.name)!.progress!.current_files![0] }}
+                  </span>
+                </div>
                 <span v-if="agent(m.name)?.last?.error" :class="['sub', agent(m.name)!.last!.ok ? 'warn-text' : 'bad-text']">
                   {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ agent(m.name)!.last!.error }}
                 </span>

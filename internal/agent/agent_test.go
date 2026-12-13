@@ -68,3 +68,12 @@ func TestPinned(t *testing.T) {
 		t.Error("other certificate accepted")
 	}
 }
+
+func TestOutputProgress(t *testing.T) {
+	var got []agentproto.Progress
+	o := &output{progress: func(p agentproto.Progress) { got = append(got, p) }}
+	o.line([]byte(`{"message_type":"status","percent_done":0.25,"files_done":10,"total_files":40,"bytes_done":1000,"total_bytes":4000,"seconds_elapsed":30,"seconds_remaining":90,"current_files":["/home/a/big.iso"]}`))
+	if len(got) != 1 || got[0].Percent != 25 || got[0].TotalFiles != 40 || got[0].SecondsRemaining != 90 || got[0].CurrentFiles[0] != "/home/a/big.iso" {
+		t.Errorf("got %+v", got)
+	}
+}

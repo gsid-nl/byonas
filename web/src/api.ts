@@ -955,6 +955,18 @@ export interface AgentRun {
   data_added: number
 }
 
+export interface AgentProgress {
+  percent: number
+  files_done: number
+  total_files: number
+  bytes_done: number
+  total_bytes: number
+  seconds_elapsed: number
+  seconds_remaining?: number
+  error_count?: number
+  current_files?: string[]
+}
+
 export interface AgentInfo {
   hostname: string
   os: string
@@ -962,6 +974,7 @@ export interface AgentInfo {
   paired: string
   seen?: string
   running?: string
+  progress?: AgentProgress
   last?: AgentRun
   settings: AgentSettings
   run_now: boolean

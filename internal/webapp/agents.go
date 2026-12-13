@@ -61,20 +61,22 @@ type agentStore struct {
 	machines map[string]*agentRecord
 	seen     map[string]time.Time
 	running  map[string]*time.Time
+	progress map[string]*agentproto.Progress
 	pairings map[string]pairing
 }
 
 // AgentInfo is what the Backups page shows of a machine's agent.
 type AgentInfo struct {
-	Hostname string              `json:"hostname"`
-	OS       string              `json:"os"`
-	Version  string              `json:"version"`
-	Paired   time.Time           `json:"paired"`
-	Seen     *time.Time          `json:"seen,omitempty"`
-	Running  *time.Time          `json:"running,omitempty"`
-	Last     *agentproto.Run     `json:"last,omitempty"`
-	Settings agentproto.Settings `json:"settings"`
-	RunNow   bool                `json:"run_now"`
+	Hostname string               `json:"hostname"`
+	OS       string               `json:"os"`
+	Version  string               `json:"version"`
+	Paired   time.Time            `json:"paired"`
+	Seen     *time.Time           `json:"seen,omitempty"`
+	Running  *time.Time           `json:"running,omitempty"`
+	Progress *agentproto.Progress `json:"progress,omitempty"`
+	Last     *agentproto.Run      `json:"last,omitempty"`
+	Settings agentproto.Settings  `json:"settings"`
+	RunNow   bool                 `json:"run_now"`
 }
 
 // PendingPairing is a code that waits for its machine.
@@ -86,7 +88,8 @@ type PendingPairing struct {
 
 func openAgents(log *slog.Logger, file string) *agentStore {
 	s := &agentStore{log: log, file: file, now: time.Now, machines: map[string]*agentRecord{},
-		seen: map[string]time.Time{}, running: map[string]*time.Time{}, pairings: map[string]pairing{}}
+		seen: map[string]time.Time{}, running: map[string]*time.Time{}, progress: map[string]*agentproto.Progress{},
+		pairings: map[string]pairing{}}
 	if file == "" {
 		return s
 	}
@@ -220,6 +223,7 @@ func (s *agentStore) remove(name string) {
 		delete(s.machines, name)
 		delete(s.seen, name)
 		delete(s.running, name)
+		delete(s.progress, name)
 		s.save()
 	}
 }
@@ -248,6 +252,10 @@ func (s *agentStore) checkin(name string, req agentproto.CheckinRequest) agentpr
 	rec := s.machines[name]
 	s.seen[name] = s.now()
 	s.running[name] = req.Running
+	s.progress[name] = req.Progress
+	if req.Running == nil {
+		s.progress[name] = nil
+	}
 	changed := rec.Hostname != req.Hostname || rec.OS != req.OS || rec.Version != req.Version
 	rec.Hostname, rec.OS, rec.Version = req.Hostname, req.OS, req.Version
 	if req.Last != nil && (rec.Last == nil || !req.Last.End.Equal(rec.Last.End)) {
@@ -281,7 +289,7 @@ func (s *agentStore) info() map[string]AgentInfo {
 	out := map[string]AgentInfo{}
 	for name, rec := range s.machines {
 		i := AgentInfo{Hostname: rec.Hostname, OS: rec.OS, Version: rec.Version, Paired: rec.Paired, Last: rec.Last,
-			Settings: rec.Settings, RunNow: rec.RunNow, Running: s.running[name]}
+			Settings: rec.Settings, RunNow: rec.RunNow, Running: s.running[name], Progress: s.progress[name]}
 		if t, ok := s.seen[name]; ok {
 			i.Seen = &t
 		}
