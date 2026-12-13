@@ -101,7 +101,8 @@ func configText(dir, htpasswd, tlsDir string, port int) string {
 // in users.htpasswd and the folder of its repository.
 var machineName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
-func checkName(name string) error {
+// CheckName refuses a machine name byonas would not make.
+func CheckName(name string) error {
 	if !machineName.MatchString(name) {
 		return fmt.Errorf("a machine name is 1 to 32 lowercase letters, digits and dashes, starting with a letter or digit")
 	}

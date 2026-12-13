@@ -937,7 +937,59 @@ export interface BackupMachine {
   error?: string
 }
 
+export interface AgentSettings {
+  paths: string[]
+  excludes: string[]
+  every_hours: number
+  limit_upload_kib: number
+}
+
+export interface AgentRun {
+  start: string
+  end: string
+  ok: boolean
+  error?: string
+  snapshot?: string
+  files_new: number
+  files_changed: number
+  data_added: number
+}
+
+export interface AgentInfo {
+  hostname: string
+  os: string
+  version: string
+  paired: string
+  seen?: string
+  running?: string
+  last?: AgentRun
+  settings: AgentSettings
+  run_now: boolean
+}
+
+export interface PendingPairing {
+  name: string
+  code: string
+  expires: string
+}
+
+export interface AgentDownload {
+  os: string
+  arch: string
+  file: string
+  size: number
+  sha256: string
+}
+
+export interface Pairing extends PendingPairing {
+  url: string
+  fingerprint?: string
+  downloads: AgentDownload[]
+}
+
 export interface BackupStatus {
+  agents: Record<string, AgentInfo>
+  pairings: PendingPairing[]
   installed: boolean
   dir?: string
   byonas: boolean
@@ -964,5 +1016,9 @@ export interface BackupAdded {
 export const getBackup = () => request<BackupStatus>('GET', '/api/backup')
 export const setupBackup = (dir: string) => request<void>('PUT', '/api/backup', { dir })
 export const addBackupMachine = (name: string) => request<BackupAdded>('POST', '/api/backup/machines', { name })
+export const createPairing = (name: string) => request<Pairing>('POST', '/api/backup/pairings', { name })
+export const runBackupNow = (name: string) => request<void>('POST', `/api/backup/machines/${encodeURIComponent(name)}/run`, {})
+export const setBackupSettings = (name: string, s: AgentSettings) =>
+  request<void>('PUT', `/api/backup/machines/${encodeURIComponent(name)}/settings`, s)
 export const removeBackupMachine = (name: string, data: boolean) =>
   request<void>('DELETE', `/api/backup/machines/${encodeURIComponent(name)}`, { data })

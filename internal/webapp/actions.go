@@ -126,13 +126,6 @@ func (a *app) alerts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *app) backup(w http.ResponseWriter, r *http.Request) {
-	var st backup.Status
-	if a.call(w, r, "backup.status", nil, &st) {
-		writeJSON(w, http.StatusOK, st)
-	}
-}
-
 // backupAdd makes a machine and answers with its passwords, which byonas
 // does not show again.
 func (a *app) backupAdd(w http.ResponseWriter, r *http.Request) {

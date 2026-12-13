@@ -13,6 +13,7 @@ import (
 	"path"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/agentproto"
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
@@ -47,6 +48,10 @@ type app struct {
 	passkeys    *passkey.Store
 	passkeyHost func(host string) bool
 	ceremonies  *ceremonies
+	agents      *agentStore
+	// certFingerprint is the SHA-256 of the certificate served for a host.
+	certFingerprint func(host string) string
+	agentDir        string
 }
 
 // Options configure the handler.
@@ -62,6 +67,14 @@ type Options struct {
 	// SessionFile keeps sessions over a restart; "" keeps them in memory
 	// only.
 	SessionFile string
+	// AgentFile keeps the machines that run byonas-agent; "" keeps them in
+	// memory only.
+	AgentFile string
+	// CertFingerprint is the SHA-256 (hex) of the certificate served for a
+	// host name, for agents that pin it; nil without TLS.
+	CertFingerprint func(host string) string
+	// AgentDir holds the byonas-agent builds the Backups page offers.
+	AgentDir string
 }
 
 // NewHandler returns the complete handler: /api/* and the app around it.
@@ -80,6 +93,10 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		passkeys:    opts.Passkeys,
 		passkeyHost: opts.PasskeyHost,
 		ceremonies:  &ceremonies{m: map[string]*ceremony{}},
+		agents:      openAgents(log, opts.AgentFile),
+
+		certFingerprint: opts.CertFingerprint,
+		agentDir:        opts.AgentDir,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)
@@ -132,8 +149,14 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/backup", a.requireSession(a.backup))
 	mux.HandleFunc("PUT /api/backup", a.requireSession(act[backup.SetupArgs](a, "backup.setup", nil)))
 	mux.HandleFunc("POST /api/backup/machines", a.requireSession(a.backupAdd))
-	mux.HandleFunc("DELETE /api/backup/machines/{name}", a.requireSession(act(a, "backup.remove",
-		func(v *backup.RemoveArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("DELETE /api/backup/machines/{name}", a.requireSession(a.backupRemove))
+	mux.HandleFunc("POST /api/backup/machines/{name}/run", a.requireSession(a.backupRunNow))
+	mux.HandleFunc("PUT /api/backup/machines/{name}/settings", a.requireSession(a.backupSettings))
+	mux.HandleFunc("POST /api/backup/pairings", a.requireSession(a.backupPair))
+	// byonas-agent: no session, a pairing code or the machine's token.
+	mux.HandleFunc("POST "+agentproto.PairPath, a.agentPair)
+	mux.HandleFunc("POST "+agentproto.CheckinPath, a.agentCheckin)
+	mux.HandleFunc("GET /agent/{file}", a.agentDownload)
 	mux.HandleFunc("GET /api/shares", a.requireSession(a.shares))
 	mux.HandleFunc("PUT /api/shares/{path...}", a.requireSession(act(a, "shares.set",
 		func(v *shares.SetArgs, r *http.Request) { v.Path = "/" + r.PathValue("path") })))

@@ -1,0 +1,70 @@
+package agent
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/gsid-nl/byonas/internal/agentproto"
+)
+
+func TestDue(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	s := agentproto.Settings{EveryHours: 24}
+	failed := func(ago time.Duration) *agentproto.Run { return &agentproto.Run{End: now.Add(-ago)} }
+	for _, c := range []struct {
+		name     string
+		lastGood time.Time
+		last     *agentproto.Run
+		want     bool
+	}{
+		{"never", time.Time{}, nil, true},
+		{"recent", now.Add(-2 * time.Hour), &agentproto.Run{OK: true}, false},
+		{"a day old", now.Add(-25 * time.Hour), &agentproto.Run{OK: true}, true},
+		{"failed just now", now.Add(-25 * time.Hour), failed(10 * time.Minute), false},
+		{"failed an hour ago", now.Add(-25 * time.Hour), failed(61 * time.Minute), true},
+	} {
+		if got := due(now, s, c.lastGood, c.last); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
+	}
+}
+
+func TestBackupArgs(t *testing.T) {
+	args := backupArgs(agentproto.Settings{Paths: []string{"/home", "-odd"}, Excludes: []string{"node_modules"}, LimitUploadKiB: 2048})
+	i := slices.Index(args, "--")
+	if i < 0 || !slices.Equal(args[i+1:], []string{"/home", "-odd"}) {
+		t.Fatalf("paths not after --: %v", args)
+	}
+	for _, want := range [][]string{{"--exclude", "node_modules"}, {"--limit-upload", "2048"}, {"--exclude-if-present", ".nobackup"}} {
+		j := slices.Index(args, want[0])
+		if j < 0 || j > i || args[j+1] != want[1] {
+			t.Errorf("missing %v in %v", want, args)
+		}
+	}
+}
+
+func TestSummary(t *testing.T) {
+	out := []byte(`{"message_type":"status","percent_done":0.5}
+{"message_type":"error","error":{"message":"permission denied"},"during":"archival","item":"/home/x/secret"}
+{"message_type":"summary","files_new":4,"files_changed":2,"data_added":1234,"snapshot_id":"abcdef"}
+`)
+	run, errs := summary(out)
+	if run.FilesNew != 4 || run.FilesChanged != 2 || run.DataAdded != 1234 || run.Snapshot != "abcdef" || errs != 1 {
+		t.Errorf("got %+v, %d errors", run, errs)
+	}
+}
+
+func TestPinned(t *testing.T) {
+	cert := []byte("certificate bytes")
+	sum := sha256.Sum256(cert)
+	fp := hex.EncodeToString(sum[:])
+	if err := pinned(fp)([][]byte{cert}, nil); err != nil {
+		t.Errorf("right certificate refused: %v", err)
+	}
+	if pinned(fp)([][]byte{[]byte("another")}, nil) == nil {
+		t.Error("other certificate accepted")
+	}
+}

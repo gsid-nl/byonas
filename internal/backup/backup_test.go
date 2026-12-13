@@ -148,12 +148,12 @@ func TestCheckDir(t *testing.T) {
 
 func TestCheckName(t *testing.T) {
 	for _, ok := range []string{"laptop", "guido-pc", "nas2"} {
-		if checkName(ok) != nil {
+		if CheckName(ok) != nil {
 			t.Errorf("%q refused", ok)
 		}
 	}
 	for _, bad := range []string{"", "Laptop", "-pc", "a:b", "a/b", strings.Repeat("a", 33)} {
-		if checkName(bad) == nil {
+		if CheckName(bad) == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}

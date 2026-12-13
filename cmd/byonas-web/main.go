@@ -9,7 +9,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"log/slog"
@@ -34,6 +36,7 @@ func main() {
 	keyFile := flag.String("tls-key", "", "private key file (PEM) for -tls-cert")
 	stateDir := flag.String("state-dir", "/var/lib/byonas", "where byonas-web keeps passkeys, sessions and its self-signed certificate")
 	acmeDir := flag.String("acme-dir", "/etc/byonas/acme", "where byonasd puts the certificate it gets from Let's Encrypt; served once it is there")
+	agentDir := flag.String("agent-dir", "/usr/share/byonas/agent", "the byonas-agent builds the Backups page offers")
 	redirect := flag.String("redirect", "", "also serve plain HTTP on this address, such as :80, that only sends browsers to HTTPS")
 	flag.Parse()
 
@@ -48,7 +51,11 @@ func main() {
 		log.Error("cannot read the passkeys", "err", err)
 		os.Exit(1)
 	}
-	opts := webapp.Options{Socket: *socket, Passkeys: passkeys, SessionFile: filepath.Join(*stateDir, "sessions.json")}
+	opts := webapp.Options{Socket: *socket, Passkeys: passkeys, SessionFile: filepath.Join(*stateDir, "sessions.json"),
+		AgentFile: filepath.Join(*stateDir, "agents.json"), AgentDir: *agentDir}
+	if tlsConfig != nil {
+		opts.CertFingerprint = func(host string) string { return fingerprint(tlsConfig, host) }
+	}
 	switch {
 	case *certFile != "":
 		opts.PasskeyHost = func(host string) bool { return tlsconf.Covers(tlsConfig, host) }
@@ -156,4 +163,20 @@ func isLoopback(listen string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// fingerprint is the SHA-256 of the certificate served for host, as an
+// agent pins it.
+func fingerprint(cfg *tls.Config, host string) string {
+	var cert *tls.Certificate
+	if cfg.GetCertificate != nil {
+		cert, _ = cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: host})
+	} else if len(cfg.Certificates) > 0 {
+		cert = &cfg.Certificates[0]
+	}
+	if cert == nil || len(cert.Certificate) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(cert.Certificate[0])
+	return hex.EncodeToString(sum[:])
 }

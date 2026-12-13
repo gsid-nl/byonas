@@ -38,6 +38,14 @@ GOOS=linux GOARCH="$arch" CGO_ENABLED=1 \
 	go build -trimpath -ldflags "-s -w" -o "$root/usr/sbin/byonasd" ./cmd/byonasd
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
 	go build -trimpath -ldflags "-s -w" -o "$root/usr/bin/byonas-web" ./cmd/byonas-web
+# byonas-agent, for the machines that back up to the NAS: byonas-web offers
+# it on the Backups page. Pure Go, so every architecture builds here.
+mkdir -p "$root/usr/share/byonas/agent"
+for a in amd64 arm64; do
+	GOOS=linux GOARCH="$a" CGO_ENABLED=0 \
+		go build -trimpath -ldflags "-s -w -X github.com/gsid-nl/byonas/internal/agent.Version=$VERSION" \
+		-o "$root/usr/share/byonas/agent/byonas-agent-linux-$a" ./cmd/byonas-agent
+done
 
 install -m 0644 packaging/systemd/byonasd.service packaging/systemd/byonas-web.service \
 	packaging/systemd/byonas-snapshots.service packaging/systemd/byonas-snapshots.timer \

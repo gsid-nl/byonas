@@ -124,6 +124,18 @@ on the [GSID blog](https://gsid.nl/en/blog).
   and per month for 12 months (`restic forget --prune`, which an append-only machine cannot run),
   and gives the server a renewed certificate. byonas runs restic as the server's own account, so
   every file in a repository stays the server's. A server set up by hand is shown, not changed.
+- **byonas-agent** runs on the machines that back up (Linux for now; Windows and macOS follow).
+  The .deb carries it for amd64 and arm64 in `/usr/share/byonas/agent`, and byonas-web serves it
+  at `/agent/<file>`; the Backups page shows the commands with its SHA-256, a one-time pairing
+  code (valid for an hour) and, for a self-signed certificate, the fingerprint the agent pins.
+  `byonas-agent install` pairs: byonas-web makes the machine's account and repository and gives
+  the agent a token (kept as a hash in `/var/lib/byonas/agents.json`, with the machine's
+  settings). The agent then runs as the systemd service `byonas-agent` (root, Nice=19, idle I/O)
+  with its config in `/etc/byonas-agent`. Every minute it checks in over HTTPS: it reports its
+  last backup and whether one runs, and gets its settings back (folders, what to skip, every how
+  many hours, an upload limit), which are set per machine on the Backups page. It runs
+  `restic backup` when one is due, or at once after "Back up now", and only when it reaches the
+  NAS. restic is the system's (`apt install restic`) or one next to the agent.
 
 ## Building
 

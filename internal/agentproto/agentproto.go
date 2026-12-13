@@ -1,0 +1,115 @@
+// Package agentproto is what byonas-agent and byonas-web say to each other.
+// The agent runs on a machine that backs up to the NAS: it pairs once with a
+// one-time code, then checks in every minute over HTTPS with its token. It
+// gets its settings back and says how its backups go; the backups themselves
+// go from restic on the machine to the REST server on the NAS.
+package agentproto
+
+import (
+	"strconv"
+	"time"
+)
+
+// Paths on byonas-web.
+const (
+	PairPath    = "/api/agent/pair"
+	CheckinPath = "/api/agent/checkin"
+)
+
+// CheckinEvery is how often an agent checks in.
+const CheckinEvery = time.Minute
+
+// PairRequest is the first thing an agent sends: the code shown in byonas.
+type PairRequest struct {
+	Code     string `json:"code"`
+	Hostname string `json:"hostname"`
+	OS       string `json:"os"`
+	Version  string `json:"version"`
+}
+
+// PairResponse is everything the agent keeps: its name and token for
+// byonas-web, and the way to its repository.
+type PairResponse struct {
+	Name       string     `json:"name"`
+	Token      string     `json:"token"`
+	Repository Repository `json:"repository"`
+	Settings   Settings   `json:"settings"`
+}
+
+// Repository is the machine's repository on the NAS's REST server.
+type Repository struct {
+	Host         string `json:"host"`
+	Port         int    `json:"port"`
+	Path         string `json:"path"`
+	User         string `json:"user"`
+	Password     string `json:"password"`
+	RepoPassword string `json:"repo_password"`
+	// Certificate is the server's self-signed certificate (PEM), for
+	// restic's --cacert; "" when the server's certificate is trusted.
+	Certificate string `json:"certificate,omitempty"`
+}
+
+// URL is the repository for restic, login included.
+func (r Repository) URL() string {
+	return "rest:https://" + r.User + ":" + r.Password + "@" + r.Host + ":" + strconv.Itoa(r.Port) + r.Path
+}
+
+// Settings say what a machine backs up and when. byonas keeps them; the
+// agent gets them at every check-in.
+type Settings struct {
+	Paths    []string `json:"paths"`
+	Excludes []string `json:"excludes"`
+	// EveryHours: a backup is due this long after the last good one.
+	EveryHours int `json:"every_hours"`
+	// LimitUploadKiB caps the upload in KiB/s; 0 is no cap.
+	LimitUploadKiB int `json:"limit_upload_kib"`
+}
+
+// DefaultSettings are what a new machine backs up: the users' folders,
+// without what is rebuilt or downloaded again anyway. restic also skips
+// folders with a CACHEDIR.TAG (as cargo's target) or a .nobackup file.
+func DefaultSettings(os string) Settings {
+	s := Settings{EveryHours: 24, Excludes: []string{"node_modules", "__pycache__", ".venv", ".cache"}}
+	switch os {
+	case "windows":
+		s.Paths = []string{`C:\Users`}
+		s.Excludes = append(s.Excludes, `AppData\Local\Temp`, `AppData\Local\Microsoft\Windows\INetCache`)
+	case "darwin":
+		s.Paths = []string{"/Users"}
+		s.Excludes = append(s.Excludes, "Library/Caches", ".Trash")
+	default:
+		s.Paths = []string{"/home"}
+		s.Excludes = append(s.Excludes, ".local/share/Trash")
+	}
+	return s
+}
+
+// CheckinRequest is what the agent says every minute.
+type CheckinRequest struct {
+	Hostname string `json:"hostname"`
+	OS       string `json:"os"`
+	Version  string `json:"version"`
+	// Running is the start of the backup that runs now, nil when none.
+	Running *time.Time `json:"running,omitempty"`
+	// Last is the last backup that ended, nil before the first.
+	Last *Run `json:"last,omitempty"`
+}
+
+// Run is one backup on the machine.
+type Run struct {
+	Start        time.Time `json:"start"`
+	End          time.Time `json:"end"`
+	OK           bool      `json:"ok"`
+	Error        string    `json:"error,omitempty"`
+	Snapshot     string    `json:"snapshot,omitempty"`
+	FilesNew     int       `json:"files_new"`
+	FilesChanged int       `json:"files_changed"`
+	DataAdded    int64     `json:"data_added"`
+}
+
+// CheckinResponse is byonas's answer: the settings, and whether to back up
+// now instead of waiting until one is due.
+type CheckinResponse struct {
+	Settings Settings `json:"settings"`
+	RunNow   bool     `json:"run_now"`
+}

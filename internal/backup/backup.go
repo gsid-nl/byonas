@@ -423,7 +423,7 @@ func secret() (string, error) {
 
 // Add makes an account and a repository for a machine.
 func (m *Manager) Add(ctx context.Context, a NameArgs) (Added, error) {
-	if err := checkName(a.Name); err != nil {
+	if err := CheckName(a.Name); err != nil {
 		return Added{}, rpc.BadRequest("%v", err)
 	}
 	m.mu.Lock()
@@ -501,7 +501,7 @@ func (m *Manager) setUser(r *runner, user, password string) error {
 // Remove takes away a machine's account and, with Data, its backups and
 // byonas's key to them.
 func (m *Manager) Remove(ctx context.Context, a RemoveArgs) error {
-	if err := checkName(a.Name); err != nil {
+	if err := CheckName(a.Name); err != nil {
 		return rpc.BadRequest("%v", err)
 	}
 	m.mu.Lock()
