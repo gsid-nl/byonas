@@ -7,14 +7,13 @@ sync). First person singular, English, about 2200 words.
 
 No screenshots yet. Good candidates: the Backups page with a backup running (progress bar), the
 folder tree in a machine's settings, the Cloud sync page with an account and a task. Take them on
-the dev VM, or on the NAS with no host names in view. Link "the previous post" to post 3 once it
-has its slug.
+the dev VM, or on the NAS with no host names in view.
 
 ---
 
 # Build Your Own NAS: backups of every machine, and the cloud
 
-In the previous post byonas took over my NAS, and I said Ubuntu support would come next. Then I looked at what was still missing on the machine itself. The NAS keeps its own data safe: ZFS snapshots, scrubs, alerts that arrive. The laptops and the desktop around it don't, and those are where the work happens. My Google Drive lived on the NAS too, through a systemd timer I had written by hand and nobody could see. So this post is about backups of the other machines, a small agent that runs on them, and cloud sync. All of it runs on my NAS now, and my own desktop was backing up while I wrote this.
+In the [previous post](https://gsid.nl/en/blog/byonas-runs-my-nas) byonas took over my NAS, and I said Ubuntu support would come next. Then I looked at what was still missing on the machine itself. The NAS keeps its own data safe: ZFS snapshots, scrubs, alerts that arrive. The laptops and the desktop around it don't, and those are where the work happens. My Google Drive lived on the NAS too, through a systemd timer I had written by hand and nobody could see. So this post is about backups of the other machines, a small agent that runs on them, and cloud sync. All of it runs on my NAS now, and my own desktop was backing up while I wrote this.
 
 ## Why restic
 
