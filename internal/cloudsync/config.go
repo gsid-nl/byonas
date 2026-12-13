@@ -169,9 +169,11 @@ func (t Task) rcloneRuns(kind string) [][]string {
 	if t.LimitKiB > 0 {
 		common = append(common, "--bwlimit", strconv.Itoa(t.LimitKiB)+"K")
 	}
-	if kind == "drive" && t.Direction != Down {
-		// Google Docs exist only in Drive. Uploading would make a
-		// second copy of each, and a sync up would delete them.
+	if kind == "drive" && t.Direction == Up {
+		// Google Docs exist only in Drive: a sync up would delete them.
+		// Down and both ways they come down as Word, Excel and
+		// PowerPoint files, with the time of the Doc, so the copy up
+		// that follows finds them the same and leaves them.
 		common = append(common, "--drive-skip-gdocs")
 	}
 	run := func(verb, src, dst string) []string {

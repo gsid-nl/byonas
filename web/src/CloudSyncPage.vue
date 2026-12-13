@@ -546,6 +546,9 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
           <template #help>
             <p>{{ DIRECTIONS[editing.task.direction].long }}</p>
             <p v-if="editing.task.direction === 'down'">
+              Google Docs, Sheets and Slides come down as Word, Excel and PowerPoint files.
+            </p>
+            <p v-if="editing.task.direction === 'down'">
               A file deleted in the cloud is deleted on the NAS too. Snapshots of the dataset keep what was there: give it a
               snapshot schedule on the Storage page.
             </p>
@@ -555,7 +558,8 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
             </p>
             <p v-else>
               Deleting or renaming a file on one side does not carry over: it comes back from the other side, under its old
-              name. Two-way sync with deletes needs a newer rclone than Debian's. Google Docs are left out.
+              name. Two-way sync with deletes needs a newer rclone than Debian's. Google Docs come down as Word, Excel and
+              PowerPoint files; a change to such a file on the NAS does not go back into the Doc.
             </p>
           </template>
         </HelpSection>

@@ -75,7 +75,7 @@ func TestUnitFiles(t *testing.T) {
 	if got := unescape(down[len(down)-1]); got != `/mnt/storage/My "Docs" 100%` {
 		t.Errorf("target down = %q", got)
 	}
-	if !slices.Contains(down, "--drive-skip-gdocs") || !slices.Contains(down, "500K") {
+	if slices.Contains(down, "--drive-skip-gdocs") || slices.Contains(up, "--drive-skip-gdocs") || !slices.Contains(down, "500K") {
 		t.Errorf("flags: %v", down)
 	}
 	if !strings.Contains(timer, "OnCalendar=hourly\n") || !strings.Contains(timer, "every 1 h") {
@@ -92,9 +92,13 @@ func TestUnitFiles(t *testing.T) {
 		t.Errorf("down: %v", cmds)
 	}
 	task.Direction = Up
+	service, _ = task.unitFiles("drive")
+	if cmds := execLines(service); len(cmds) != 1 || unescape(cmds[0][len(cmds[0])-1]) != "gd:Work $HOME" || !slices.Contains(cmds[0], "--drive-skip-gdocs") {
+		t.Errorf("up to Drive: %v", cmds)
+	}
 	service, _ = task.unitFiles("dropbox")
-	if cmds := execLines(service); len(cmds) != 1 || unescape(cmds[0][len(cmds[0])-1]) != "gd:Work $HOME" || slices.Contains(cmds[0], "--drive-skip-gdocs") {
-		t.Errorf("up: %v", cmds)
+	if cmds := execLines(service); slices.Contains(cmds[0], "--drive-skip-gdocs") {
+		t.Errorf("up to Dropbox: %v", cmds)
 	}
 }
 
