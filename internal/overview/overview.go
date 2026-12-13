@@ -17,6 +17,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
+	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
@@ -109,6 +110,8 @@ type Input struct {
 	// Backups are the other machines that back up to the NAS; nil when
 	// unknown.
 	Backups *backup.Status
+	// CloudSync is the cloud sync tasks; nil when unknown.
+	CloudSync *cloudsync.Status
 }
 
 // Build makes the overview.
@@ -147,6 +150,7 @@ func Build(in Input) Overview {
 		o.Notes = append(o.Notes, in.Alerts.Notes()...)
 	}
 	o.addBackups(in.Backups, now)
+	o.addCloudSync(in.CloudSync)
 	o.addHardware(in.Hardware)
 	o.Safe = len(o.Attention) == 0
 	return o
@@ -168,6 +172,36 @@ func (o *Overview) addBackups(st *backup.Status, now time.Time) {
 			o.Notes = append(o.Notes, "The backups of "+m.Name+" could not be read: "+m.Error)
 		}
 	}
+}
+
+// addCloudSync: a cloud sync task whose last run failed needs attention.
+func (o *Overview) addCloudSync(st *cloudsync.Status) {
+	if st == nil {
+		return
+	}
+	for _, t := range st.Tasks {
+		if t.Result == "failed" {
+			o.Attention = append(o.Attention, SyncFailed(t))
+		}
+	}
+}
+
+// SyncFailed says that the last run of a cloud sync task failed, and why.
+func SyncFailed(t cloudsync.TaskStatus) string {
+	s := "Cloud sync " + SyncName(t) + " failed"
+	if t.Error != "" {
+		return s + ": " + t.Error
+	}
+	return s + ". See its log under System > Services: " + t.Unit + "."
+}
+
+// SyncName is how the page names a task: its name, or the unit of one set
+// up by hand.
+func SyncName(t cloudsync.TaskStatus) string {
+	if t.Manual {
+		return strings.TrimSuffix(t.Unit, ".service")
+	}
+	return t.Name
 }
 
 // BackupLate says how long a machine has not backed up.

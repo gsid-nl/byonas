@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/backup"
+	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -31,6 +32,12 @@ func TestCritical(t *testing.T) {
 			{Name: "late", State: backup.StateLate},
 			{Name: "broken", State: backup.StateError},
 		}},
+		CloudSync: &cloudsync.Status{Tasks: []cloudsync.TaskStatus{
+			{Task: cloudsync.Task{Name: "photos"}, Unit: "byonas-sync-photos.service", Result: "failed", Error: "token expired"},
+			{Unit: "nas-gdrive-sync.service", Manual: true, Result: "failed"},
+			{Task: cloudsync.Task{Name: "docs"}, Unit: "byonas-sync-docs.service", Result: "success"},
+			{Task: cloudsync.Task{Name: "music"}, Unit: "byonas-sync-music.service", Running: true},
+		}},
 	}
 	c := Critical(in)
 	got := map[string]string{}
@@ -41,7 +48,7 @@ func TestCritical(t *testing.T) {
 		}
 	}
 	want := map[string]string{"pool-full:full": "0s", "pool-full:near": "hold", "snapshots": "3h0m0s", "disk:A1": "72h0m0s", "disk:B1": "0s",
-		"backup:old": "0s"}
+		"backup:old": "0s", "sync:photos": "0s", "sync:nas-gdrive-sync": "0s"}
 	if len(got) != len(want) || len(c.Unknown) != 2 || c.Unknown[0] != "disk:D1" || c.Unknown[1] != "backup:broken" {
 		t.Fatalf("findings %v, unknown %v", got, c.Unknown)
 	}
@@ -52,7 +59,7 @@ func TestCritical(t *testing.T) {
 	}
 
 	c = Critical(Input{PoolsErr: errors.New("zpool hangs"), DisksErr: errors.New("lsblk")})
-	if len(c.Findings) != 0 || len(c.Unknown) != 4 {
+	if len(c.Findings) != 0 || len(c.Unknown) != 5 {
 		t.Errorf("unreadable: %+v", c)
 	}
 }

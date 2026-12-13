@@ -10,6 +10,7 @@ import DisksPage from './DisksPage.vue'
 import AppsPage from './AppsPage.vue'
 import SharesPage from './SharesPage.vue'
 import BackupsPage from './BackupsPage.vue'
+import CloudSyncPage from './CloudSyncPage.vue'
 import AlertsPage from './AlertsPage.vue'
 import SystemPage from './SystemPage.vue'
 import BrandName from './BrandName.vue'
@@ -24,13 +25,14 @@ const user = ref<string | null | undefined>(undefined)
 const name = ref('') // the full name, when the account has one
 const readOnly = ref(false)
 const error = ref('')
-type Page = 'overview' | 'storage' | 'disks' | 'shares' | 'backups' | 'apps' | 'alerts' | 'system' | 'profile' | 'passkeys'
+type Page = 'overview' | 'storage' | 'disks' | 'shares' | 'backups' | 'cloudsync' | 'apps' | 'alerts' | 'system' | 'profile' | 'passkeys'
 const tabs: { id: Page; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'storage', label: 'Storage' },
   { id: 'disks', label: 'Disks' },
   { id: 'shares', label: 'Shares' },
   { id: 'backups', label: 'Backups' },
+  { id: 'cloudsync', label: 'Cloud sync' },
   { id: 'apps', label: 'Apps' },
   { id: 'alerts', label: 'Alerts' },
   { id: 'system', label: 'System' },
@@ -133,6 +135,7 @@ onMounted(() => {
       <DisksPage v-else-if="page === 'disks'" @unauthorized="user = null" />
       <SharesPage v-else-if="page === 'shares'" @unauthorized="user = null" />
       <BackupsPage v-else-if="page === 'backups'" @unauthorized="user = null" />
+      <CloudSyncPage v-else-if="page === 'cloudsync'" @unauthorized="user = null" />
       <AppsPage v-else-if="page === 'apps'" @unauthorized="user = null" />
       <AlertsPage v-else-if="page === 'alerts'" @unauthorized="user = null" />
       <SystemPage v-else-if="page === 'system'" @unauthorized="user = null" />

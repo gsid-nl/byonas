@@ -10,6 +10,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
+	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
@@ -77,6 +78,14 @@ func (a *app) pools(w http.ResponseWriter, r *http.Request) {
 	var pools []zfs.Pool
 	if a.call(w, r, "pools.list", nil, &pools) {
 		writeJSON(w, http.StatusOK, pools)
+	}
+}
+
+// cloudsync is the Cloud sync page, with how full each account is.
+func (a *app) cloudsync(w http.ResponseWriter, r *http.Request) {
+	var st cloudsync.Status
+	if a.call(w, r, "cloudsync.status", map[string]bool{"usage": true}, &st) {
+		writeJSON(w, http.StatusOK, st)
 	}
 }
 

@@ -363,6 +363,7 @@ var Installable = map[string][]string{
 	"bsd-mailx":           {"bsd-mailx"},
 	"unattended-upgrades": {"unattended-upgrades"},
 	"restic-rest-server":  {"restic-rest-server", "restic"},
+	"rclone":              {"rclone"},
 }
 
 // InstallPackage installs one of Installable in byonas-apt.service, after

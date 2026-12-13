@@ -21,6 +21,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
+	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/login"
@@ -135,7 +136,7 @@ var reads = []string{
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
-	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status",
+	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "cloudsync.status",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
@@ -223,6 +224,14 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("backup.setup", backups.HandleSetup)
 	srv.Handle("backup.add", backups.HandleAdd)
 	srv.Handle("backup.remove", backups.HandleRemove)
+	clouds := cloudsync.NewManager(log)
+	srv.Handle("cloudsync.status", clouds.HandleStatus)
+	srv.Handle("cloudsync.account.add", clouds.HandleAddAccount)
+	srv.Handle("cloudsync.account.token", clouds.HandleToken)
+	srv.Handle("cloudsync.account.remove", clouds.HandleRemoveAccount)
+	srv.Handle("cloudsync.task.save", clouds.HandleSaveTask)
+	srv.Handle("cloudsync.task.remove", clouds.HandleRemoveTask)
+	srv.Handle("cloudsync.run", clouds.HandleRun)
 	pw := power.NewManager(log)
 	srv.Handle("power.status", pw.HandleStatus)
 	srv.Handle("power.set", pw.HandleSet)

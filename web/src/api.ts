@@ -1035,3 +1035,94 @@ export const setBackupSettings = (name: string, s: AgentSettings) =>
   request<void>('PUT', `/api/backup/machines/${encodeURIComponent(name)}/settings`, s)
 export const removeBackupMachine = (name: string, data: boolean) =>
   request<void>('DELETE', `/api/backup/machines/${encodeURIComponent(name)}`, { data })
+
+// Cloud sync: folders on the NAS kept in step with Google Drive, Dropbox
+// and OneDrive through rclone.
+export interface CloudUsage {
+  total?: number
+  used?: number
+  free?: number
+  trashed?: number
+}
+
+export interface CloudAccount {
+  name: string
+  type: string
+  provider: string
+  own_app: boolean
+  usage?: CloudUsage
+  error?: string
+  used_by: string[]
+}
+
+export type SyncDirection = 'up' | 'down' | 'both'
+
+export interface SyncTask {
+  name: string
+  local: string
+  account: string
+  path: string
+  direction: SyncDirection
+  every_minutes: number
+  limit_kib: number
+}
+
+export interface SyncProgress {
+  step: number
+  steps: number
+  bytes: number
+  total_bytes: number
+  transfers: number
+  total_transfers: number
+  checks: number
+  total_checks: number
+  deletes: number
+  errors: number
+  speed: number
+  eta?: number
+  elapsed: number
+  current?: string[]
+}
+
+export interface SyncTaskStatus extends SyncTask {
+  unit: string
+  manual: boolean
+  description?: string
+  commands?: string[][]
+  schedule: string
+  scheduled: boolean
+  running: boolean
+  started?: number
+  ended?: number
+  result?: 'success' | 'failed'
+  next?: number
+  progress?: SyncProgress
+  last?: SyncProgress
+  error?: string
+}
+
+export interface CloudSyncStatus {
+  installed: boolean
+  accounts: CloudAccount[]
+  tasks: SyncTaskStatus[]
+  providers: Record<string, string>
+  every: number[]
+}
+
+export interface CloudAccountArgs {
+  name: string
+  provider: string
+  token: string
+  client_id: string
+  client_secret: string
+}
+
+export const getCloudSync = () => request<CloudSyncStatus>('GET', '/api/cloudsync')
+export const addCloudAccount = (a: CloudAccountArgs) => request<void>('POST', '/api/cloudsync/accounts', a)
+export const setCloudToken = (name: string, token: string) =>
+  request<void>('PUT', `/api/cloudsync/accounts/${encodeURIComponent(name)}/token`, { token })
+export const removeCloudAccount = (name: string) => request<void>('DELETE', `/api/cloudsync/accounts/${encodeURIComponent(name)}`, {})
+export const saveSyncTask = (t: SyncTask, isNew: boolean) =>
+  request<void>('PUT', `/api/cloudsync/tasks/${encodeURIComponent(t.name)}`, { ...t, new: isNew })
+export const removeSyncTask = (name: string) => request<void>('DELETE', `/api/cloudsync/tasks/${encodeURIComponent(name)}`, {})
+export const runSyncTask = (unit: string) => request<void>('POST', `/api/cloudsync/units/${encodeURIComponent(unit)}/run`, {})

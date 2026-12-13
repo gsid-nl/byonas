@@ -81,6 +81,10 @@ small agent on each machine.
   through the NAS, with the agent keeping a folder in sync with the NAS (later). Debian's rclone
   (1.60) is too old for a dependable two-way sync. Full Drive access needs Google's verification
   of the byonas OAuth app.
+  First step (2026-12-13): the Cloud sync page with accounts (the remotes in rclone.conf, logged
+  in with the token of `rclone authorize`), tasks as systemd timers (every 5 minutes at the
+  most often, up, down, or both ways without deletes), progress from rclone's JSON stats, and a
+  mail when a run fails. Near real time through file watching comes after that.
 
 ## Architecture
 

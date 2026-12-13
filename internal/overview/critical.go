@@ -109,5 +109,15 @@ func Critical(in Input) alerts.Check {
 			}
 		}
 	}
+	if in.CloudSync == nil {
+		c.Unknown = append(c.Unknown, "sync:")
+	} else {
+		for _, t := range in.CloudSync.Tasks {
+			if t.Result == "failed" {
+				c.Findings = append(c.Findings, alerts.Finding{Key: "sync:" + SyncName(t), Subject: "Cloud sync " + SyncName(t) + " failed",
+					Text: SyncFailed(t) + "\n\nThe files on the NAS and in the cloud are no longer in step until a run succeeds."})
+			}
+		}
+	}
 	return c
 }

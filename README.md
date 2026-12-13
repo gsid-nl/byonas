@@ -136,6 +136,17 @@ on the [GSID blog](https://gsid.nl/en/blog).
   many hours, an upload limit), which are set per machine on the Backups page. It runs
   `restic backup` when one is due, or at once after "Back up now", and only when it reaches the
   NAS. restic is the system's (`apt install restic`) or one next to the agent.
+- **Cloud sync** keeps folders on the NAS in step with Google Drive, Dropbox and OneDrive through
+  Debian's `rclone` (a suggested package). The accounts are the remotes in
+  `/etc/rclone/rclone.conf` (root only); one is added with the token that
+  `rclone authorize "<provider>"` prints on a computer with a browser, through rclone's own OAuth
+  app or one of your own. Each task is the systemd service `byonas-sync-<name>` with a timer of
+  the same name, written from `/etc/byonas/cloudsync.json`: `rclone sync` to or from the cloud,
+  or `rclone copy` both ways (nothing is deleted; Debian's rclone 1.60 has no dependable two-way
+  sync with deletes). rclone logs JSON stats every 5 seconds; byonas reads them from the
+  journal of the run for the progress and the totals on the Cloud sync page, and mails when a
+  run fails. Other units in `/etc/systemd/system` that run rclone are shown as set up by hand:
+  byonas starts them on request but does not change them.
 
 ## Building
 

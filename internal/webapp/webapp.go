@@ -17,6 +17,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
+	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/openvpn"
@@ -153,6 +154,18 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("POST /api/backup/machines/{name}/run", a.requireSession(a.backupRunNow))
 	mux.HandleFunc("PUT /api/backup/machines/{name}/settings", a.requireSession(a.backupSettings))
 	mux.HandleFunc("POST /api/backup/pairings", a.requireSession(a.backupPair))
+	mux.HandleFunc("GET /api/cloudsync", a.requireSession(a.cloudsync))
+	mux.HandleFunc("POST /api/cloudsync/accounts", a.requireSession(act[cloudsync.AccountArgs](a, "cloudsync.account.add", nil)))
+	mux.HandleFunc("PUT /api/cloudsync/accounts/{name}/token", a.requireSession(act(a, "cloudsync.account.token",
+		func(v *cloudsync.TokenArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("DELETE /api/cloudsync/accounts/{name}", a.requireSession(act(a, "cloudsync.account.remove",
+		func(v *cloudsync.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("PUT /api/cloudsync/tasks/{name}", a.requireSession(act(a, "cloudsync.task.save",
+		func(v *cloudsync.SaveArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("DELETE /api/cloudsync/tasks/{name}", a.requireSession(act(a, "cloudsync.task.remove",
+		func(v *cloudsync.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("POST /api/cloudsync/units/{unit}/run", a.requireSession(act(a, "cloudsync.run",
+		func(v *cloudsync.UnitArgs, r *http.Request) { v.Unit = r.PathValue("unit") })))
 	// byonas-agent: no session, a pairing code or the machine's token.
 	mux.HandleFunc("POST "+agentproto.PairPath, a.agentPair)
 	mux.HandleFunc("POST "+agentproto.CheckinPath, a.agentCheckin)

@@ -49,5 +49,8 @@ func Gather(ctx context.Context, call Caller) (Input, error) {
 	if err := call(ctx, "backup.status", nil, &in.Backups); err != nil {
 		in.Backups = nil
 	}
+	if err := call(ctx, "cloudsync.status", nil, &in.CloudSync); err != nil {
+		in.CloudSync = nil
+	}
 	return in, nil
 }
