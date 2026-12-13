@@ -9,6 +9,7 @@ import {
   runBackupNow,
   setBackupSettings,
   setupBackup,
+  stopBackup,
   Unauthorized,
   type AgentInfo,
   type AgentProgress,
@@ -18,6 +19,7 @@ import {
   type Pairing,
 } from './api'
 import EditDialog from './EditDialog.vue'
+import FolderPicker from './FolderPicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
@@ -44,7 +46,7 @@ const added = ref<BackupAdded | null>(null)
 const pairing = ref<Pairing | null>(null)
 const arch = ref('amd64')
 // The settings form: folders and excludes one per line.
-const editing = ref<{ name: string; paths: string; excludes: string; every: number; limit: number; error: string } | null>(null)
+const editing = ref<{ name: string; paths: string; excludes: string; every: number; limit: number; tree: boolean; error: string } | null>(null)
 const removing = ref<{ machine: BackupMachine; data: boolean; error: string } | null>(null)
 
 function fail(e: unknown) {
@@ -123,12 +125,48 @@ const host = window.location.hostname
 
 const agent = (name: string): AgentInfo | undefined => status.value?.agents[name]
 
+// canBrowse: the agent lists its folders, and is there to do it.
+function canBrowse(name: string): boolean {
+  const a = agent(name)
+  return !!a?.features.includes('browse') && !!a.seen && Date.now() - Date.parse(a.seen) < 60_000
+}
+
 function startSettings(name: string) {
   const s = agent(name)!.settings
-  editing.value = { name, paths: s.paths.join('\n'), excludes: s.excludes.join('\n'), every: s.every_hours, limit: s.limit_upload_kib, error: '' }
+  editing.value = {
+    name,
+    paths: s.paths.join('\n'),
+    excludes: s.excludes.join('\n'),
+    every: s.every_hours,
+    limit: s.limit_upload_kib,
+    tree: canBrowse(name),
+    error: '',
+  }
 }
 
 const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean)
+
+// The tree works on lists; the form keeps text, one per line.
+const pathList = computed({
+  get: () => lines(editing.value?.paths ?? ''),
+  set: (v: string[]) => (editing.value!.paths = v.join('\n')),
+})
+const excludeList = computed({
+  get: () => lines(editing.value?.excludes ?? ''),
+  set: (v: string[]) => (editing.value!.excludes = v.join('\n')),
+})
+
+async function stop(name: string) {
+  busy.value = name
+  try {
+    await stopBackup(name)
+    await load()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+  }
+}
 
 async function saveSettings() {
   const e = editing.value!
@@ -160,6 +198,7 @@ async function backupNow(name: string) {
 
 // agentState says whether the agent is there: it checks in every minute.
 function agentState(a: AgentInfo): { text: string; cls: string } {
+  if (a.running && a.stopping) return { text: 'Stopping the backup…', cls: 'warn-text' }
   if (a.running) return { text: `Backing up for ${duration(Math.max(60, Date.now() / 1000 - unix(a.running)))}`, cls: 'ok' }
   if (a.run_now) return { text: 'Backs up at its next check-in', cls: 'muted' }
   if (!a.seen) return { text: 'Agent not seen since byonas restarted', cls: 'muted' }
@@ -346,7 +385,10 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                     {{ agent(m.name)!.progress!.current_files![0] }}
                   </span>
                 </div>
-                <span v-if="agent(m.name)?.last?.error" :class="['sub', agent(m.name)!.last!.ok ? 'warn-text' : 'bad-text']">
+                <span v-if="agent(m.name)?.last?.stopped && !agent(m.name)!.running" class="sub warn-text">
+                  Last backup stopped {{ ago(unix(agent(m.name)!.last!.end)) }}; the next starts on schedule, or with Back up now
+                </span>
+                <span v-else-if="agent(m.name)?.last?.error" :class="['sub', agent(m.name)!.last!.ok ? 'warn-text' : 'bad-text']">
                   {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ agent(m.name)!.last!.error }}
                 </span>
                 <span v-else-if="m.error" class="sub bad-text">{{ m.error }}</span>
@@ -358,7 +400,16 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
               <td>{{ m.size ? bytes(m.size) : '' }}</td>
               <td class="row-actions">
                 <template v-if="agent(m.name)">
-                  <button type="button" class="ghost compact" :disabled="!!busy || !!agent(m.name)!.running" @click="backupNow(m.name)">Back up now</button>
+                  <button
+                    v-if="agent(m.name)!.running && agent(m.name)!.features.includes('stop')"
+                    type="button"
+                    class="ghost compact"
+                    :disabled="!!busy || agent(m.name)!.stopping"
+                    @click="stop(m.name)"
+                  >
+                    {{ agent(m.name)!.stopping ? 'Stopping…' : 'Stop' }}
+                  </button>
+                  <button v-else type="button" class="ghost compact" :disabled="!!busy || !!agent(m.name)!.running" @click="backupNow(m.name)">Back up now</button>
                   <button type="button" class="ghost compact" :disabled="!!busy" @click="startSettings(m.name)">Settings</button>
                 </template>
                 <button type="button" class="ghost compact" :disabled="!status.byonas || !!busy" @click="removing = { machine: m, data: false, error: '' }">Remove</button>
@@ -442,12 +493,38 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
     <form class="modal__body" @submit.prevent="saveSettings">
       <HelpForm>
         <HelpSection title="Folders">
-          <label class="field">
-            Folders, one per line
-            <textarea v-model="editing.paths" class="mono" rows="4" spellcheck="false" required />
-          </label>
+          <template v-if="editing.tree">
+            <FolderPicker
+              v-model:paths="pathList"
+              v-model:excludes="excludeList"
+              :machine="editing.name"
+              :os="agent(editing.name)!.os"
+              @unauthorized="emit('unauthorized')"
+            />
+            <p class="muted small">{{ pathList.length ? `Backed up: ${pathList.join(', ')}` : 'Nothing ticked yet: tick at least one folder.' }}</p>
+            <div class="form-row">
+              <button type="button" class="ghost compact" @click="editing.tree = false">Type the folders instead</button>
+            </div>
+          </template>
+          <template v-else>
+            <label class="field">
+              Folders, one per line
+              <textarea v-model="editing.paths" class="mono" rows="4" spellcheck="false" required />
+            </label>
+            <div v-if="canBrowse(editing.name)" class="form-row">
+              <button type="button" class="ghost compact" @click="editing.tree = true">Pick from the folders of {{ editing.name }}</button>
+            </div>
+          </template>
           <template #help>
-            <p>Everything in these folders is backed up, with the folders inside them. /home holds every user's files on Linux, C:\Users on Windows, /Users on macOS.</p>
+            <p v-if="editing.tree">
+              The folders of {{ editing.name }} itself. Tick a folder to back it up with everything in it; untick a folder inside a
+              ticked one to skip it. Greyed out: skipped by a name under Skip, such as node_modules.
+            </p>
+            <p v-else>Everything in these folders is backed up, with the folders inside them. /home holds every user's files on Linux, C:\Users on Windows, /Users on macOS.</p>
+            <p v-if="!agent(editing.name)?.features.includes('browse')" class="muted">
+              The agent on {{ editing.name }} is older than this byonas: with the new one (download it from this NAS and run
+              <code>sudo ./byonas-agent install</code> on the machine) you tick the folders in a tree instead.
+            </p>
           </template>
         </HelpSection>
         <HelpSection title="Skip">
@@ -456,7 +533,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
             <textarea v-model="editing.excludes" class="mono" rows="6" spellcheck="false" />
           </label>
           <template #help>
-            <p>restic's patterns: a name such as <code>node_modules</code> is skipped wherever it is; <code>*.iso</code> skips every ISO; a path starting with / is one folder.</p>
+            <p>A folder you untick in the tree shows up here as its full path. restic's patterns: a name such as <code>node_modules</code> is skipped wherever it is; <code>*.iso</code> skips every ISO; a path starting with / is one folder.</p>
             <p class="muted">Always skipped as well: folders with a CACHEDIR.TAG (caches, cargo's target) and folders with a file named .nobackup.</p>
           </template>
         </HelpSection>

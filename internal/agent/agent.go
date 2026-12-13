@@ -1,8 +1,9 @@
 // Package agent is byonas-agent: it runs on a machine that backs up to the
-// NAS. It pairs once with byonas-web, then checks in every minute: it gets
-// its settings, says how its backups go, and runs restic when a backup is
-// due or byonas asks for one. restic sends the backup straight to the REST
-// server on the NAS.
+// NAS. It pairs once with byonas-web, then keeps checking in: it gets its
+// settings, says how its backups go, lists folders for the tree on the
+// Backups page, and runs restic when a backup is due or byonas asks for
+// one (and stops it when asked). restic sends the backup straight to the
+// REST server on the NAS.
 package agent
 
 import (
@@ -121,7 +122,8 @@ func client(fingerprint string) *http.Client {
 		cfg.InsecureSkipVerify = true
 		cfg.VerifyPeerCertificate = pinned(fingerprint)
 	}
-	return &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg, Proxy: http.ProxyFromEnvironment}}
+	// Long enough for a check-in byonas holds (agentproto.MaxWait).
+	return &http.Client{Timeout: agentproto.MaxWait + 30*time.Second, Transport: &http.Transport{TLSClientConfig: cfg, Proxy: http.ProxyFromEnvironment}}
 }
 
 // pinned accepts only the certificate with this SHA-256.
@@ -214,7 +216,13 @@ type Agent struct {
 	// started wakes the loop when a backup begins, so byonas hears of it
 	// at once.
 	started chan struct{}
+	// stop ends the running backup; stopped says byonas asked for it.
+	stop    context.CancelFunc
+	stopped bool
 }
+
+// Features are what this agent tells byonas it can do.
+var Features = []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop}
 
 // New returns an agent for the config in d.
 func New(log *slog.Logger, d Dirs, restic string) (*Agent, error) {
@@ -226,68 +234,136 @@ func New(log *slog.Logger, d Dirs, restic string) (*Agent, error) {
 }
 
 // due says whether a backup should start: none yet, the last good one is
-// EveryHours old, but not within RetryAfter of a failed one.
+// EveryHours old, but not within RetryAfter of a failed one, nor within
+// EveryHours of one byonas stopped ("Back up now" still starts one).
 func due(now time.Time, s agentproto.Settings, lastGood time.Time, last *agentproto.Run) bool {
-	if last != nil && !last.OK && now.Sub(last.End) < RetryAfter {
+	every := time.Duration(max(s.EveryHours, 1)) * time.Hour
+	if last != nil && last.Stopped && now.Sub(last.End) < every {
 		return false
 	}
-	every := time.Duration(max(s.EveryHours, 1)) * time.Hour
+	if last != nil && !last.OK && !last.Stopped && now.Sub(last.End) < RetryAfter {
+		return false
+	}
 	return lastGood.IsZero() || now.Sub(lastGood) >= every
 }
 
-// Run checks in every minute until ctx ends, and starts a backup when one
-// is due or byonas asks for it. Without byonas-web (a laptop away from
-// home) nothing starts: the backup could not reach the NAS either.
+// Run checks in until ctx ends, and starts a backup when one is due or
+// byonas asks for it. byonas holds a check-in until it has something for
+// the agent (at most agentproto.MaxWait), so the agent checks in again at
+// once and hears of "Back up now", "Stop" or a folder to list within a
+// second; with an older byonas it checks in every minute. Without
+// byonas-web (a laptop away from home) nothing starts: the backup could not
+// reach the NAS either.
 func (a *Agent) Run(ctx context.Context) error {
 	done := make(chan struct{}, 1)
-	t := time.NewTimer(0)
-	defer t.Stop()
+	var folders []agentproto.Folder
+	pause := time.Duration(0)
 	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-t.C:
-		case <-done:
-		case <-a.started:
+		if pause > 0 {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(pause):
+			case <-done:
+			case <-a.started:
+			}
 		}
-		runNow, err := a.checkin(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		a.mu.Lock()
+		running := a.running != nil
+		a.mu.Unlock()
+		wait := agentproto.MaxWait
+		if running {
+			// Progress goes along with each check-in.
+			wait = agentproto.ProgressEvery
+		}
+		// A backup that starts or ends cuts a held check-in short, so
+		// byonas hears of it at once.
+		cctx, cancel := context.WithCancel(ctx)
+		exited := make(chan struct{})
+		woken := false
+		go func() {
+			defer close(exited)
+			select {
+			case <-done:
+				woken = true
+				cancel()
+			case <-a.started:
+				woken = true
+				cancel()
+			case <-cctx.Done():
+			}
+		}()
+		resp, err := a.checkin(cctx, int(wait/time.Second), folders)
+		cancel()
+		<-exited
+		if woken && err != nil {
+			pause = 0
+			continue
+		}
 		var he *HTTPError
 		switch {
 		case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
 			a.Log.Error("byonas does not know this machine (any more)", "err", err)
-			t.Reset(10 * time.Minute)
+			pause = 10 * time.Minute
 			continue
 		case err != nil:
-			a.Log.Warn("cannot reach byonas", "err", err)
-		default:
-			a.mu.Lock()
-			start := a.running == nil && (runNow || due(a.now(), a.cfg.Settings, a.cfg.LastGood, a.cfg.Last))
-			a.mu.Unlock()
-			if start {
-				go func() {
-					a.Backup(ctx)
-					done <- struct{}{}
-				}()
+			if ctx.Err() != nil {
+				return nil
 			}
+			a.Log.Warn("cannot reach byonas", "err", err)
+			pause = agentproto.CheckinEvery
+			continue
+		}
+		folders = nil
+		if resp.Stop {
+			a.Stop()
 		}
 		a.mu.Lock()
-		every := agentproto.CheckinEvery
-		if a.running != nil {
-			every = agentproto.ProgressEvery
-		}
+		start := a.running == nil && (resp.RunNow || due(a.now(), a.cfg.Settings, a.cfg.LastGood, a.cfg.Last))
 		a.mu.Unlock()
-		t.Reset(every)
+		if start {
+			go func() {
+				a.Backup(ctx)
+				done <- struct{}{}
+			}()
+		}
+		if len(resp.List) > 0 {
+			folders = listFolders(resp.List)
+		}
+		switch {
+		case resp.Wait || len(folders) > 0 || woken:
+			pause = 0
+		case running:
+			pause = agentproto.ProgressEvery
+		default:
+			pause = agentproto.CheckinEvery
+		}
 	}
 }
 
-func (a *Agent) checkin(ctx context.Context) (bool, error) {
+// Stop ends the running backup, if one runs.
+func (a *Agent) Stop() {
 	a.mu.Lock()
-	req := agentproto.CheckinRequest{Hostname: hostname(), OS: runtime.GOOS, Version: Version, Running: a.running, Progress: a.progress, Last: a.cfg.Last}
+	defer a.mu.Unlock()
+	if a.stop != nil && !a.stopped {
+		a.Log.Info("stopping the backup, as byonas asks")
+		a.stopped = true
+		a.stop()
+	}
+}
+
+func (a *Agent) checkin(ctx context.Context, waitSeconds int, folders []agentproto.Folder) (agentproto.CheckinResponse, error) {
+	a.mu.Lock()
+	req := agentproto.CheckinRequest{Hostname: hostname(), OS: runtime.GOOS, Version: Version, Running: a.running, Progress: a.progress, Last: a.cfg.Last,
+		Features: Features, WaitSeconds: waitSeconds, Folders: folders}
 	url, token, fp := a.cfg.URL, a.cfg.Token, a.cfg.Fingerprint
 	a.mu.Unlock()
 	var resp agentproto.CheckinResponse
 	if err := post(ctx, client(fp), url+agentproto.CheckinPath, token, req, &resp); err != nil {
-		return false, err
+		return resp, err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -298,7 +374,7 @@ func (a *Agent) checkin(ctx context.Context) (bool, error) {
 		}
 		a.Log.Info("new settings from byonas", "paths", resp.Settings.Paths, "every_hours", resp.Settings.EveryHours)
 	}
-	return resp.RunNow, nil
+	return resp, nil
 }
 
 func settingsEqual(a, b agentproto.Settings) bool {
@@ -392,6 +468,9 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	a.running = &start
 	a.progress = &agentproto.Progress{}
 	cfg := *a.cfg
+	bctx, stop := context.WithCancel(ctx)
+	defer stop()
+	a.stop, a.stopped = stop, false
 	a.mu.Unlock()
 	select {
 	case a.started <- struct{}{}:
@@ -399,7 +478,16 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	}
 
 	a.Log.Info("backup started", "paths", cfg.Settings.Paths)
-	cmd := exec.CommandContext(ctx, a.Restic, backupArgs(cfg.Settings)...)
+	cmd := exec.CommandContext(bctx, a.Restic, backupArgs(cfg.Settings)...)
+	// Stopped: restic gets an interrupt, so it removes its lock in the
+	// repository; what it already sent is used by the next backup.
+	cmd.Cancel = func() error {
+		if runtime.GOOS == "windows" {
+			return cmd.Process.Kill()
+		}
+		return cmd.Process.Signal(os.Interrupt)
+	}
+	cmd.WaitDelay = 30 * time.Second
 	cmd.Env = append(os.Environ(),
 		"RESTIC_REPOSITORY="+cfg.Repository.URL(),
 		"RESTIC_PASSWORD="+cfg.Repository.RepoPassword,
@@ -427,7 +515,13 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	run, fileErrors := o.run, o.errs
 	run.Start, run.End = start, a.now()
 	var exit *exec.ExitError
+	a.mu.Lock()
+	stopped := a.stopped
+	a.mu.Unlock()
 	switch {
+	case stopped:
+		run.Stopped = true
+		run.Error = "stopped from byonas"
 	case err == nil:
 		run.OK = true
 	case errors.As(err, &exit) && exit.ExitCode() == 3 && run.Snapshot != "":
@@ -439,6 +533,7 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	}
 	a.mu.Lock()
 	a.running, a.progress = nil, nil
+	a.stop, a.stopped = nil, false
 	a.cfg.Last = &run
 	if run.OK {
 		a.cfg.LastGood = run.End

@@ -99,6 +99,44 @@ type CheckinRequest struct {
 	Progress *Progress `json:"progress,omitempty"`
 	// Last is the last backup that ended, nil before the first.
 	Last *Run `json:"last,omitempty"`
+	// Features are what this agent can do beyond the first version:
+	// FeatureWait, FeatureBrowse, FeatureStop.
+	Features []string `json:"features,omitempty"`
+	// WaitSeconds: byonas may hold its answer this long, until it has
+	// something for the agent. The agent then checks in again at once,
+	// so byonas reaches it within a second. At most MaxWait.
+	WaitSeconds int `json:"wait_seconds,omitempty"`
+	// Folders answers CheckinResponse.List.
+	Folders []Folder `json:"folders,omitempty"`
+}
+
+// What an agent can do, in CheckinRequest.Features.
+const (
+	FeatureWait   = "wait"
+	FeatureBrowse = "browse"
+	FeatureStop   = "stop"
+)
+
+// MaxWait is the longest byonas holds a check-in.
+const MaxWait = 25 * time.Second
+
+// MaxDirs is the most subfolders an agent sends for one folder.
+const MaxDirs = 2000
+
+// Folder is the list of a folder's subfolders, for picking what to back
+// up. Path "" is the top: / on Linux and macOS, the drives on Windows.
+type Folder struct {
+	Path  string `json:"path"`
+	Dirs  []Dir  `json:"dirs"`
+	Error string `json:"error,omitempty"`
+	// More: there are more than MaxDirs subfolders; the first are sent.
+	More bool `json:"more,omitempty"`
+}
+
+// Dir is one subfolder: its name and full path.
+type Dir struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
 }
 
 // Progress is restic's last status line of a running backup. Until restic
@@ -125,6 +163,8 @@ type Run struct {
 	FilesNew     int       `json:"files_new"`
 	FilesChanged int       `json:"files_changed"`
 	DataAdded    int64     `json:"data_added"`
+	// Stopped: byonas stopped it before it was done.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // CheckinResponse is byonas's answer: the settings, and whether to back up
@@ -132,4 +172,13 @@ type Run struct {
 type CheckinResponse struct {
 	Settings Settings `json:"settings"`
 	RunNow   bool     `json:"run_now"`
+	// Stop the backup that runs.
+	Stop bool `json:"stop,omitempty"`
+	// List: the folders whose subfolders byonas wants, for the next
+	// check-in's Folders.
+	List []string `json:"list,omitempty"`
+	// Wait: byonas holds check-ins (WaitSeconds), so the agent can check
+	// in again at once. An older byonas does not, and the agent waits
+	// CheckinEvery between check-ins.
+	Wait bool `json:"wait,omitempty"`
 }

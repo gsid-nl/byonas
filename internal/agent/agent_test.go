@@ -25,6 +25,8 @@ func TestDue(t *testing.T) {
 		{"a day old", now.Add(-25 * time.Hour), &agentproto.Run{OK: true}, true},
 		{"failed just now", now.Add(-25 * time.Hour), failed(10 * time.Minute), false},
 		{"failed an hour ago", now.Add(-25 * time.Hour), failed(61 * time.Minute), true},
+		{"stopped two hours ago, never backed up", time.Time{}, &agentproto.Run{End: now.Add(-2 * time.Hour), Stopped: true}, false},
+		{"stopped a day ago", time.Time{}, &agentproto.Run{End: now.Add(-25 * time.Hour), Stopped: true}, true},
 	} {
 		if got := due(now, s, c.lastGood, c.last); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)

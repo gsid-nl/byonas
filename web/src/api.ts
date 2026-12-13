@@ -953,6 +953,7 @@ export interface AgentRun {
   files_new: number
   files_changed: number
   data_added: number
+  stopped?: boolean
 }
 
 export interface AgentProgress {
@@ -978,6 +979,16 @@ export interface AgentInfo {
   last?: AgentRun
   settings: AgentSettings
   run_now: boolean
+  features: string[]
+  stopping?: boolean
+}
+
+// A folder on a machine and its subfolders, as its agent lists them.
+export interface AgentFolder {
+  path: string
+  dirs: { name: string; path: string }[]
+  error?: string
+  more?: boolean
 }
 
 export interface PendingPairing {
@@ -1031,6 +1042,9 @@ export const setupBackup = (dir: string) => request<void>('PUT', '/api/backup', 
 export const addBackupMachine = (name: string) => request<BackupAdded>('POST', '/api/backup/machines', { name })
 export const createPairing = (name: string) => request<Pairing>('POST', '/api/backup/pairings', { name })
 export const runBackupNow = (name: string) => request<void>('POST', `/api/backup/machines/${encodeURIComponent(name)}/run`, {})
+export const stopBackup = (name: string) => request<void>('POST', `/api/backup/machines/${encodeURIComponent(name)}/stop`, {})
+export const agentFolder = (name: string, path: string) =>
+  request<AgentFolder>('POST', `/api/backup/machines/${encodeURIComponent(name)}/folders`, { path })
 export const setBackupSettings = (name: string, s: AgentSettings) =>
   request<void>('PUT', `/api/backup/machines/${encodeURIComponent(name)}/settings`, s)
 export const removeBackupMachine = (name: string, data: boolean) =>

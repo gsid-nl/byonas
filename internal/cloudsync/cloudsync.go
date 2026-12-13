@@ -360,7 +360,7 @@ func (m *Manager) fillRuns(ctx context.Context, list []TaskStatus) error {
 		if id == "" || hasControl(id) || strings.ContainsAny(id, " =") {
 			continue
 		}
-		log, err := command(ctx, nil, "journalctl", "_SYSTEMD_INVOCATION_ID="+id, "-o", "cat", "--no-pager", "-q", "-n", "300")
+		log, err := command(ctx, nil, "journalctl", "_SYSTEMD_INVOCATION_ID="+id, "-o", "cat", "--no-pager", "-q", "-n", "5000")
 		if err != nil {
 			continue
 		}

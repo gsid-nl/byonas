@@ -131,11 +131,16 @@ on the [GSID blog](https://gsid.nl/en/blog).
   `byonas-agent install` pairs: byonas-web makes the machine's account and repository and gives
   the agent a token (kept as a hash in `/var/lib/byonas/agents.json`, with the machine's
   settings). The agent then runs as the systemd service `byonas-agent` (root, Nice=19, idle I/O)
-  with its config in `/etc/byonas-agent`. Every minute it checks in over HTTPS: it reports its
-  last backup and whether one runs, and gets its settings back (folders, what to skip, every how
-  many hours, an upload limit), which are set per machine on the Backups page. It runs
-  `restic backup` when one is due, or at once after "Back up now", and only when it reaches the
-  NAS. restic is the system's (`apt install restic`) or one next to the agent.
+  with its config in `/etc/byonas-agent`. It checks in over HTTPS: it reports its last backup
+  and the progress of a running one, and gets its settings back (folders, what to skip, every
+  how many hours, an upload limit), which are set per machine on the Backups page. byonas-web
+  holds a check-in for up to 25 seconds until it has something for the agent, and the agent
+  checks in again at once, so "Back up now", "Stop" and the folder tree reach it within a
+  second (an older agent checks in every minute). For the tree the agent lists the subfolders
+  of the folder that is opened: names only. It runs `restic backup` when one is due, or at once
+  after "Back up now", and only when it reaches the NAS; "Stop" interrupts restic, which keeps
+  what it sent for the next backup. restic is the system's (`apt install restic`) or one next to
+  the agent.
 - **Cloud sync** keeps folders on the NAS in step with Google Drive, Dropbox and OneDrive through
   Debian's `rclone` (a suggested package). The accounts are the remotes in
   `/etc/rclone/rclone.conf` (root only); one is added with the token that

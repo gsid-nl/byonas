@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,11 +59,23 @@ type agentStore struct {
 	now  func() time.Time
 
 	mu       sync.Mutex
+	pokeMu   sync.Mutex
 	machines map[string]*agentRecord
 	seen     map[string]time.Time
 	running  map[string]*time.Time
 	progress map[string]*agentproto.Progress
 	pairings map[string]pairing
+	features map[string][]string
+	// stop: the page asked to stop the running backup, not handed to the
+	// agent yet; stopping: handed out, the backup still ends.
+	stop     map[string]bool
+	stopping map[string]bool
+	// listing: folders the page asked for, not answered yet; folders:
+	// the answers.
+	listing map[string]map[string]bool
+	folders map[string]map[string]agentproto.Folder
+	// pokes wake a held check-in: there is something for the agent.
+	pokes map[string]chan struct{}
 }
 
 // AgentInfo is what the Backups page shows of a machine's agent.
@@ -77,6 +90,9 @@ type AgentInfo struct {
 	Last     *agentproto.Run      `json:"last,omitempty"`
 	Settings agentproto.Settings  `json:"settings"`
 	RunNow   bool                 `json:"run_now"`
+	// Features: what the agent can do beyond the first version.
+	Features []string `json:"features"`
+	Stopping bool     `json:"stopping,omitempty"`
 }
 
 // PendingPairing is a code that waits for its machine.
@@ -89,7 +105,8 @@ type PendingPairing struct {
 func openAgents(log *slog.Logger, file string) *agentStore {
 	s := &agentStore{log: log, file: file, now: time.Now, machines: map[string]*agentRecord{},
 		seen: map[string]time.Time{}, running: map[string]*time.Time{}, progress: map[string]*agentproto.Progress{},
-		pairings: map[string]pairing{}}
+		pairings: map[string]pairing{}, features: map[string][]string{}, stop: map[string]bool{}, stopping: map[string]bool{},
+		listing: map[string]map[string]bool{}, folders: map[string]map[string]agentproto.Folder{}, pokes: map[string]chan struct{}{}}
 	if file == "" {
 		return s
 	}
@@ -224,6 +241,11 @@ func (s *agentStore) remove(name string) {
 		delete(s.seen, name)
 		delete(s.running, name)
 		delete(s.progress, name)
+		delete(s.features, name)
+		delete(s.stop, name)
+		delete(s.stopping, name)
+		delete(s.listing, name)
+		delete(s.folders, name)
 		s.save()
 	}
 }
@@ -246,32 +268,132 @@ func (s *agentStore) byToken(token string) (string, bool) {
 
 // checkin keeps what the agent said and answers with its settings. The
 // file changes only when something worth keeping does.
-func (s *agentStore) checkin(name string, req agentproto.CheckinRequest) agentproto.CheckinResponse {
+func (s *agentStore) checkin(name string, req agentproto.CheckinRequest) (resp agentproto.CheckinResponse, hold bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec := s.machines[name]
 	s.seen[name] = s.now()
 	s.running[name] = req.Running
 	s.progress[name] = req.Progress
+	s.features[name] = req.Features
 	if req.Running == nil {
 		s.progress[name] = nil
+		s.stop[name], s.stopping[name] = false, false
+	}
+	for _, f := range req.Folders {
+		if s.folders[name] == nil {
+			s.folders[name] = map[string]agentproto.Folder{}
+		}
+		s.folders[name][f.Path] = f
+		delete(s.listing[name], f.Path)
 	}
 	changed := rec.Hostname != req.Hostname || rec.OS != req.OS || rec.Version != req.Version
 	rec.Hostname, rec.OS, rec.Version = req.Hostname, req.OS, req.Version
 	if req.Last != nil && (rec.Last == nil || !req.Last.End.Equal(rec.Last.End)) {
 		rec.Last, changed = req.Last, true
 	}
-	resp := agentproto.CheckinResponse{Settings: rec.Settings, RunNow: rec.RunNow}
-	if rec.RunNow {
-		rec.RunNow, changed = false, true
-	}
 	if changed {
+		s.save()
+	}
+	resp = s.respond(name)
+	return resp, req.WaitSeconds > 0 && !resp.RunNow && !resp.Stop && len(resp.List) == 0
+}
+
+// respond is the answer to a check-in, with s.mu held. Run now is handed
+// out once.
+func (s *agentStore) respond(name string) agentproto.CheckinResponse {
+	rec := s.machines[name]
+	if rec == nil {
+		return agentproto.CheckinResponse{}
+	}
+	resp := agentproto.CheckinResponse{Settings: rec.Settings, RunNow: rec.RunNow, Wait: true,
+		Stop: s.stop[name] && s.running[name] != nil}
+	if resp.Stop {
+		// Once, like run now: the agent stops, and says so when it did.
+		s.stop[name], s.stopping[name] = false, true
+	}
+	for p := range s.listing[name] {
+		resp.List = append(resp.List, p)
+	}
+	slices.Sort(resp.List)
+	if rec.RunNow {
+		rec.RunNow = false
 		s.save()
 	}
 	return resp
 }
 
-// runNow asks a machine's agent to back up at its next check-in.
+// answer is the answer to a check-in byonas held: what came up while it
+// waited.
+func (s *agentStore) answer(name string) agentproto.CheckinResponse {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.respond(name)
+}
+
+// poke wakes the agent's held check-in, or the next one.
+func (s *agentStore) poke(name string) {
+	select {
+	case s.pokeChan(name) <- struct{}{}:
+	default:
+	}
+}
+
+func (s *agentStore) pokeChan(name string) chan struct{} {
+	s.pokeMu.Lock()
+	defer s.pokeMu.Unlock()
+	c, ok := s.pokes[name]
+	if !ok {
+		c = make(chan struct{}, 1)
+		s.pokes[name] = c
+	}
+	return c
+}
+
+// stopNow asks the agent to stop its backup; false when none runs.
+func (s *agentStore) stopNow(name string) bool {
+	s.mu.Lock()
+	running := s.running[name] != nil
+	if running {
+		s.stop[name] = true
+	}
+	s.mu.Unlock()
+	if running {
+		s.poke(name)
+	}
+	return running
+}
+
+// askFolder asks the agent for the subfolders of path.
+func (s *agentStore) askFolder(name, path string) {
+	s.mu.Lock()
+	if s.listing[name] == nil {
+		s.listing[name] = map[string]bool{}
+	}
+	s.listing[name][path] = true
+	delete(s.folders[name], path)
+	s.mu.Unlock()
+	s.poke(name)
+}
+
+// folder is the agent's answer for path, once it came.
+func (s *agentStore) folder(name, path string) (agentproto.Folder, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.folders[name][path]
+	if ok {
+		delete(s.folders[name], path)
+	}
+	return f, ok
+}
+
+// forget drops a question the agent did not answer in time.
+func (s *agentStore) forget(name, path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.listing[name], path)
+}
+
 func (s *agentStore) runNow(name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -279,6 +401,9 @@ func (s *agentStore) runNow(name string) bool {
 	if ok {
 		rec.RunNow = true
 		s.save()
+	}
+	if ok {
+		s.poke(name)
 	}
 	return ok
 }
@@ -289,7 +414,11 @@ func (s *agentStore) info() map[string]AgentInfo {
 	out := map[string]AgentInfo{}
 	for name, rec := range s.machines {
 		i := AgentInfo{Hostname: rec.Hostname, OS: rec.OS, Version: rec.Version, Paired: rec.Paired, Last: rec.Last,
-			Settings: rec.Settings, RunNow: rec.RunNow, Running: s.running[name], Progress: s.progress[name]}
+			Settings: rec.Settings, RunNow: rec.RunNow, Running: s.running[name], Progress: s.progress[name],
+			Features: s.features[name], Stopping: (s.stop[name] || s.stopping[name]) && s.running[name] != nil}
+		if i.Features == nil {
+			i.Features = []string{}
+		}
 		if t, ok := s.seen[name]; ok {
 			i.Seen = &t
 		}
@@ -479,6 +608,7 @@ func (s *agentStore) setSettings(name string, set agentproto.Settings) bool {
 	if ok {
 		rec.Settings = set
 		s.save()
+		s.poke(name)
 	}
 	return ok
 }
@@ -561,5 +691,90 @@ func (a *app) agentCheckin(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &req) {
 		return
 	}
-	writeJSON(w, http.StatusOK, a.agents.checkin(name, req))
+	resp, hold := a.agents.checkin(name, req)
+	if hold {
+		// Nothing for the agent now: hold the answer until there is, so
+		// "Back up now", "Stop" and folders reach it within a second.
+		wait := min(time.Duration(req.WaitSeconds)*time.Second, agentproto.MaxWait)
+		t := time.NewTimer(wait)
+		select {
+		case <-a.agents.pokeChan(name):
+		case <-t.C:
+		case <-r.Context().Done():
+		}
+		t.Stop()
+		resp = a.agents.answer(name)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// backupStop stops the backup that runs on a machine.
+func (a *app) backupStop(w http.ResponseWriter, r *http.Request) {
+	if !readBody(w, r, &struct{}{}) {
+		return
+	}
+	name := r.PathValue("name")
+	info, ok := a.agents.info()[name]
+	switch {
+	case !ok:
+		writeJSON(w, http.StatusBadRequest, apiError{Error: name + " has no byonas agent."})
+	case !slices.Contains(info.Features, agentproto.FeatureStop):
+		writeJSON(w, http.StatusConflict, apiError{Error: "The agent on " + name + " is too old to stop a backup: install the new one (see the Backups page)."})
+	case !a.agents.stopNow(name):
+		writeJSON(w, http.StatusConflict, apiError{Error: "No backup runs on " + name + "."})
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// folderWait is how long the page waits for the agent to list a folder.
+const folderWait = 15 * time.Second
+
+// backupFolders asks the agent on a machine for the subfolders of a
+// folder, for the tree to pick what to back up, and waits for its answer.
+func (a *app) backupFolders(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if !readBody(w, r, &req) {
+		return
+	}
+	name := r.PathValue("name")
+	info, ok := a.agents.info()[name]
+	switch {
+	case !ok:
+		writeJSON(w, http.StatusBadRequest, apiError{Error: name + " has no byonas agent."})
+		return
+	case !slices.Contains(info.Features, agentproto.FeatureBrowse):
+		writeJSON(w, http.StatusConflict, apiError{Error: "The agent on " + name + " is too old to show its folders: install the new one."})
+		return
+	case info.Seen == nil || time.Since(*info.Seen) > 2*agentproto.MaxWait:
+		writeJSON(w, http.StatusConflict, apiError{Error: name + " does not answer now: it is off, asleep or away from home."})
+		return
+	case len(req.Path) > 4096 || strings.ContainsAny(req.Path, "\x00\n"):
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "Not a folder."})
+		return
+	}
+	a.agents.askFolder(name, req.Path)
+	deadline := time.Now().Add(folderWait)
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if f, ok := a.agents.folder(name, req.Path); ok {
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, f)
+			return
+		}
+		if time.Now().After(deadline) {
+			a.agents.forget(name, req.Path)
+			writeJSON(w, http.StatusGatewayTimeout, apiError{Error: name + " did not answer in time."})
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-r.Context().Done():
+			a.agents.forget(name, req.Path)
+			return
+		}
+	}
 }
