@@ -407,6 +407,12 @@ thead th,
   transform: rotate(90deg);
 }
 
+/* As wide as its longest line, the items to the left. */
+.user-menu {
+  min-width: 0;
+  width: max-content;
+}
+
 .user-menu__who {
   margin: 0.25rem 0.6rem 0.4rem;
 }
@@ -414,6 +420,7 @@ thead th,
 .user-menu button {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 0.6rem;
   width: 100%;
   padding: 0.5rem 0.6rem;
