@@ -1,0 +1,21 @@
+byonas is a web control panel for a NAS on plain Debian 13.
+
+## Install
+
+On Debian 13 (amd64), download `byonas_@VERSION@_amd64.deb` and install it with apt:
+
+    sudo apt install ./byonas_@VERSION@_amd64.deb
+
+Then open `https://<your NAS>:8443` and log in with an account in the `sudo` group.
+[Installing byonas](https://gsid.nl/en/blog/byonas-installing) walks through a new machine and
+through moving over from TrueNAS SCALE.
+
+## The files
+
+- `byonas_@VERSION@_amd64.deb`: byonas itself, for the NAS.
+- `byonas-agent-linux-amd64` and `byonas-agent-linux-arm64`: the backup agent for the other
+  machines in the house (Intel/AMD and 64-bit ARM). Each is a single program, a static Linux
+  executable: no package, nothing to unpack. You do not need to download it from here: the NAS
+  serves the same file, and its Backups page shows the commands that install the agent and pair
+  the machine. They are here for reference.
+- `SHA256SUMS`: the checksums of the files above.
