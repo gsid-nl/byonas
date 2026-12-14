@@ -179,3 +179,28 @@ func TestTLSInfoSelfSigned(t *testing.T) {
 		t.Errorf("got %q, %q, %d bytes", kind, fp, len(cert))
 	}
 }
+
+// A new repository already has a config and a key: only data packs count as
+// sent, so a machine that never backed up is not a first backup that broke off.
+func TestDirSizeSent(t *testing.T) {
+	repo := t.TempDir()
+	files := map[string]int{"config": 155, "keys/abc": 450, "data/ab/ab12": 4096, "index/cd": 300}
+	for name, n := range files {
+		p := filepath.Join(repo, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, make([]byte, n), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := dirSize(repo); got != 155+450+4096+300 {
+		t.Errorf("size %d", got)
+	}
+	if got := dirSize(filepath.Join(repo, "data")); got != 4096 {
+		t.Errorf("sent %d", got)
+	}
+	if got := dirSize(filepath.Join(t.TempDir(), "data")); got != 0 {
+		t.Errorf("sent of a new repository %d", got)
+	}
+}

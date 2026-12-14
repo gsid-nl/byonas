@@ -88,7 +88,10 @@ type Machine struct {
 	// Created is when the repository was made.
 	Created time.Time `json:"created"`
 	// Size is what the repository takes, in bytes.
-	Size  int64  `json:"size"`
+	Size int64 `json:"size"`
+	// Sent is what its data packs take: what backups sent, without the
+	// key and config files a new repository already has.
+	Sent  int64  `json:"sent"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -289,6 +292,7 @@ func (m *Manager) read(ctx context.Context, path, key string, mc Machine) Machin
 		return mc
 	}
 	mc.Size = dirSize(path)
+	mc.Sent = dirSize(filepath.Join(path, "data"))
 	return mc
 }
 

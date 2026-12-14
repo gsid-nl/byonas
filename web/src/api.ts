@@ -934,6 +934,8 @@ export interface BackupMachine {
   last?: BackupSnapshot
   created: string
   size: number
+  // What the data packs take: more than 0 once a backup sent something.
+  sent: number
   error?: string
 }
 

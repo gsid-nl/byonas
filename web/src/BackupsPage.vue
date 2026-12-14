@@ -261,7 +261,7 @@ async function copy(text: string) {
 
 function badge(m: BackupMachine): { text: string; cls: string } {
   if (!m.last && agent(m.name)?.running) return { text: 'First backup', cls: 'info' }
-  const none = m.size ? 'Not finished yet' : 'No backup yet'
+  const none = m.sent ? 'Not finished yet' : 'No backup yet'
   switch (m.state) {
     case 'ok':
       return { text: 'Up to date', cls: 'ok' }
@@ -403,7 +403,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                     {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ clean(agent(m.name)!.last!.error!) }}
                   </span>
                   <span v-else-if="m.error" class="sub bad-text">{{ m.error }}</span>
-                  <span v-else-if="!m.last && m.size" class="sub">The first backup did not finish: {{ bytes(m.size) }} sent so far, the next one goes on from there.</span>
+                  <span v-else-if="!m.last && m.sent" class="sub">The first backup did not finish: {{ bytes(m.sent) }} sent so far, the next one goes on from there.</span>
                   <span v-else-if="!m.last" class="muted">Added {{ ago(unix(m.created)) }}, nothing yet</span>
                 </template>
               </td>
