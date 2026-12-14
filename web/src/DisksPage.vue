@@ -2,6 +2,12 @@
 import { ref } from 'vue'
 import { eraseDisk, getDisks, startSelfTest, Unauthorized, type Disk, type DiskUse } from './api'
 import { ago, bytes, diskKind, hours } from './format'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import Notice from './components/Notice.vue'
+import PageHead from './components/PageHead.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import ChoicePicker from './ChoicePicker.vue'
 import SmartDetails from './SmartDetails.vue'
 import { SELFTEST } from './choices'
@@ -123,7 +129,9 @@ async function erase(d: Disk) {
   }
 }
 
-type Health = { text: string; cls: string }
+type Health = { text: string; cls: StateKind }
+
+const eyebrow = 'text-xs font-semibold tracking-wider text-muted-foreground uppercase'
 function health(d: Disk): Health {
   const s = d.smart
   if (!s || (!s.available && s.standby)) return { text: 'Asleep', cls: '' }
@@ -149,84 +157,91 @@ useLive(load, 15_000)
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Disks</h1>
-      <p>The physical disks in this machine: what each one is used for, and what it reports about its own health (SMART).</p>
-    </div>
-  </header>
+  <PageHead title="Disks">
+    <p class="text-muted-foreground">The physical disks in this machine: what each one is used for, and what it reports about its own health (SMART).</p>
+  </PageHead>
 
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
-  <p v-if="disks && !disks.length" class="card empty">No disks found.</p>
-  <p v-else-if="!disks && !error" class="muted">Reading the disks…</p>
+  <Notice v-if="error" kind="bad">{{ error }}</Notice>
+  <Card v-if="disks && !disks.length"><CardContent class="text-muted-foreground">No disks found.</CardContent></Card>
+  <p v-else-if="!disks && !error" class="text-muted-foreground">Reading the disks…</p>
 
-  <div v-if="disks?.length" class="cards cards--pools">
-    <article v-for="d in disks" :key="d.name" class="card">
-      <header class="card__head">
-        <h2>{{ d.name }}</h2>
-        <span :class="['badge', health(d).cls]">{{ health(d).text }}</span>
-        <span class="actions muted small">{{ bytes(d.size) }} {{ diskKind(d) }}</span>
-      </header>
-      <div class="card__body">
-        <p v-if="maker(d)" class="disk-maker">{{ maker(d) }}</p>
-        <p v-if="d.model || d.serial" class="muted small">
-          {{ d.model }}<template v-if="d.serial">, serial {{ d.serial }}</template>
-        </p>
-
-        <div>
-          <h3 class="eyebrow">Used for</h3>
-          <ul v-if="d.used_by.length" class="uses">
-            <li v-for="u in d.used_by" :key="u.kind + u.name + u.device">{{ useText(u) }}</li>
-          </ul>
-          <p v-else class="muted">Not in use.</p>
-          <button v-if="d.erasable && erasing !== d.name" type="button" class="ghost compact" @click="(erasing = d.name), (eraseName = '')">Erase…</button>
+  <div v-if="disks?.length" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,28rem),1fr))] items-start gap-6">
+    <Card v-for="d in disks" :key="d.name" class="gap-0">
+      <CardHeader class="border-b">
+        <CardTitle class="flex flex-wrap items-center gap-2.5 text-lg font-semibold">
+          <span class="font-mono">{{ d.name }}</span> <StateBadge :kind="health(d).cls">{{ health(d).text }}</StateBadge>
+        </CardTitle>
+        <CardAction class="text-sm whitespace-nowrap text-muted-foreground">{{ bytes(d.size) }} {{ diskKind(d) }}</CardAction>
+      </CardHeader>
+      <CardContent class="grid gap-4 pt-4">
+        <div v-if="maker(d) || d.model || d.serial">
+          <p v-if="maker(d)" class="font-semibold">{{ maker(d) }}</p>
+          <p v-if="d.model || d.serial" class="text-sm break-words text-muted-foreground">
+            {{ d.model }}<template v-if="d.serial">, serial {{ d.serial }}</template>
+          </p>
         </div>
 
-        <form v-if="erasing === d.name" class="danger-zone form-stack" @submit.prevent="erase(d)">
+        <div class="grid gap-2">
+          <h3 :class="eyebrow">Used for</h3>
+          <ul v-if="d.used_by.length" class="grid list-disc gap-1 pl-5 text-sm">
+            <li v-for="u in d.used_by" :key="u.kind + u.name + u.device">{{ useText(u) }}</li>
+          </ul>
+          <p v-else class="text-muted-foreground">Not in use.</p>
+          <div v-if="d.erasable && erasing !== d.name">
+            <Button variant="ghost" size="sm" class="-ml-2.5" @click="(erasing = d.name), (eraseName = '')">Erase…</Button>
+          </div>
+        </div>
+
+        <form v-if="erasing === d.name" class="grid gap-3 rounded-lg border border-bad/40 p-4" @submit.prevent="erase(d)">
           <p>Nothing uses this disk, but it still holds:</p>
-          <ul class="uses">
+          <ul class="grid list-disc gap-1 pl-5 text-sm">
             <li v-for="l in losses(d)" :key="l">{{ l }}</li>
           </ul>
-          <p class="small">Erasing wipes the ZFS labels, file system signatures and partition table, so the disk is free for a new pool. The data blocks themselves are not overwritten.</p>
-          <label class="field">
-            <span>Type <code>{{ d.name }}</code> to erase it</span>
-            <input v-model="eraseName" autocomplete="off" spellcheck="false" />
+          <p class="text-sm text-muted-foreground">
+            Erasing wipes the ZFS labels, file system signatures and partition table, so the disk is free for a new pool. The data blocks themselves are not
+            overwritten.
+          </p>
+          <label class="grid gap-1.5 text-sm font-medium">
+            <span>Type <code class="font-mono">{{ d.name }}</code> to erase it</span>
+            <Input v-model="eraseName" autocomplete="off" spellcheck="false" />
           </label>
-          <div class="form-row">
-            <button type="submit" class="danger" :disabled="busy === d.name || eraseName !== d.name">{{ busy === d.name ? 'Erasing…' : 'Erase' }}</button>
-            <button type="button" class="ghost" @click="erasing = ''">Cancel</button>
+          <div class="flex flex-wrap gap-2">
+            <Button type="submit" variant="destructive" :disabled="busy === d.name || eraseName !== d.name">{{ busy === d.name ? 'Erasing…' : 'Erase' }}</Button>
+            <Button type="button" variant="ghost" @click="erasing = ''">Cancel</Button>
           </div>
         </form>
 
         <template v-if="d.smart?.available">
-          <dl class="minifacts">
-            <div v-if="d.smart.temperature">
-              <dt>Temperature</dt>
-              <dd>{{ d.smart.temperature }} °C</dd>
+          <dl class="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3">
+            <div v-if="d.smart.temperature" class="rounded-lg bg-muted px-3 py-2">
+              <dt class="text-xs text-muted-foreground">Temperature</dt>
+              <dd class="font-semibold tabular-nums">{{ d.smart.temperature }} °C</dd>
             </div>
-            <div v-if="d.smart.power_on_hours !== undefined">
-              <dt>Powered on</dt>
-              <dd>{{ hours(d.smart.power_on_hours) }}</dd>
+            <div v-if="d.smart.power_on_hours !== undefined" class="rounded-lg bg-muted px-3 py-2">
+              <dt class="text-xs text-muted-foreground">Powered on</dt>
+              <dd class="font-semibold">{{ hours(d.smart.power_on_hours) }}</dd>
             </div>
-            <div>
-              <dt>Last self-test</dt>
-              <dd v-if="d.smart.last_test">
+            <div class="rounded-lg bg-muted px-3 py-2">
+              <dt class="text-xs text-muted-foreground">Last self-test</dt>
+              <dd v-if="d.smart.last_test" class="font-semibold">
                 {{ d.smart.last_test.type }}:
-                <span :class="d.smart.last_test.passed ? '' : 'bad-text'">{{ d.smart.last_test.status.toLowerCase() }}</span>
+                <span :class="{ 'text-bad': !d.smart.last_test.passed }">{{ d.smart.last_test.status.toLowerCase() }}</span>
               </dd>
-              <dd v-else class="muted">none yet</dd>
+              <dd v-else class="text-muted-foreground">none yet</dd>
             </div>
           </dl>
 
-          <ul v-if="d.smart.problems.length" class="error problems">
-            <li v-for="p in d.smart.problems" :key="p">{{ p }}</li>
-          </ul>
-          <p v-if="!d.smart.passed" class="error">The disk itself expects to fail. Copy what only it holds and replace it.</p>
+          <Notice v-if="d.smart.problems.length" kind="bad">
+            <ul class="grid list-disc gap-1 pl-4">
+              <li v-for="p in d.smart.problems" :key="p">{{ p }}</li>
+            </ul>
+          </Notice>
+          <Notice v-if="!d.smart.passed" kind="bad">The disk itself expects to fail. Copy what only it holds and replace it.</Notice>
 
           <div v-if="d.smart.details">
-            <button type="button" class="ghost compact" :aria-expanded="open.includes(d.name)" @click="toggleDetails(d.name)">
+            <Button variant="ghost" size="sm" class="-ml-2.5" :aria-expanded="open.includes(d.name)" @click="toggleDetails(d.name)">
               {{ open.includes(d.name) ? 'Fewer details' : 'All details' }}
-            </button>
+            </Button>
           </div>
           <SmartDetails
             v-if="d.smart.details && open.includes(d.name)"
@@ -235,29 +250,26 @@ useLive(load, 15_000)
             :nvme="d.transport === 'nvme'"
           />
 
-          <div v-if="d.smart.can_test" class="scrub">
+          <div v-if="d.smart.can_test && (d.smart.testing || testing !== d.name)" class="flex flex-wrap items-center gap-3">
             <span v-if="d.smart.testing">Self-test running: {{ d.smart.testing }}% to go.</span>
-            <span v-if="!d.smart.testing && testing !== d.name" class="actions">
-              <button type="button" class="compact" :disabled="busy === d.name" @click="(testing = d.name), (testKind = 'short')">Self-test…</button>
-            </span>
+            <Button v-else variant="outline" size="sm" :disabled="busy === d.name" @click="(testing = d.name), (testKind = 'short')">Self-test…</Button>
           </div>
-          <form v-if="testing === d.name" class="form-stack" @submit.prevent="test(d, testKind as 'short' | 'long')">
+          <form v-if="testing === d.name" class="grid gap-4" @submit.prevent="test(d, testKind as 'short' | 'long')">
             <ChoicePicker v-model="testKind" :topic="SELFTEST" label="Which test" :name="`test-${d.name}`" cards :facts="testFacts(d)" />
-            <div class="form-row">
-              <button type="submit" class="primary" :disabled="busy === d.name">Start {{ testKind }} test</button>
-              <button type="button" class="ghost" @click="testing = ''">Cancel</button>
+            <div class="flex flex-wrap gap-2">
+              <Button type="submit" :disabled="busy === d.name">Start {{ testKind }} test</Button>
+              <Button type="button" variant="ghost" @click="testing = ''">Cancel</Button>
             </div>
           </form>
-          <p v-if="d.smart.standby" class="muted small">Asleep now; these are the values from {{ ago(d.smart.read) }}.</p>
+          <p v-if="d.smart.standby" class="text-sm text-muted-foreground">Asleep now; these are the values from {{ ago(d.smart.read) }}.</p>
         </template>
-        <p v-else-if="d.smart?.standby" class="muted">Asleep; byonas does not wake it up just to read its health.</p>
-        <p v-else class="muted small">
-          This disk gives no health reports<template v-if="d.smart?.error">: {{ d.smart.error }}</template>. Virtual disks and
-          some USB enclosures do not.
+        <p v-else-if="d.smart?.standby" class="text-muted-foreground">Asleep; byonas does not wake it up just to read its health.</p>
+        <p v-else class="text-sm text-muted-foreground">
+          This disk gives no health reports<template v-if="d.smart?.error">: {{ d.smart.error }}</template>. Virtual disks and some USB enclosures do not.
         </p>
 
-        <p v-if="d.id" class="mono muted small">{{ d.id }}</p>
-      </div>
-    </article>
+        <p v-if="d.id" class="font-mono text-xs break-all text-muted-foreground">{{ d.id }}</p>
+      </CardContent>
+    </Card>
   </div>
 </template>

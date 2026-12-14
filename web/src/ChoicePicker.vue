@@ -40,37 +40,41 @@ const others = computed(() => options.value.filter((o) => o.value !== '' && valu
 
 <template>
   <HelpSection :title="label">
-    <fieldset class="picker">
-      <legend>{{ label }}</legend>
-      <div :class="cards ? 'picker__cards' : 'picker__pills'">
+    <fieldset class="grid gap-2">
+      <legend class="mb-2 text-sm font-medium">{{ label }}</legend>
+      <div :class="cards ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-2' : 'flex flex-wrap gap-1.5'">
         <label
           v-for="o in options"
           :key="o.value"
-          :class="['picker__option', { 'picker__option--on': model === o.value, 'picker__option--off': disabled?.[o.value] }]"
+          :class="[
+            'cursor-pointer border transition-colors hover:border-primary/60 has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
+            cards ? 'grid content-start gap-1 rounded-lg p-3' : 'rounded-full px-3 py-1 text-sm font-medium has-checked:text-accent-foreground',
+            { 'cursor-not-allowed opacity-55 hover:border-border': disabled?.[o.value] },
+          ]"
           :title="disabled?.[o.value]"
           @mouseenter="hovered = o.value"
           @mouseleave="hovered = null"
         >
           <input v-model="model" type="radio" class="sr-only" :name="name" :value="o.value" :disabled="!!disabled?.[o.value]" />
-          <span class="picker__name">{{ o.name }}</span>
+          <span :class="cards ? 'font-semibold' : ''">{{ o.name }}</span>
           <template v-if="cards">
-            <span class="muted small">{{ o.summary }}</span>
-            <ul v-if="facts?.[o.value]?.length" class="choice__facts">
+            <span class="text-xs text-muted-foreground">{{ o.summary }}</span>
+            <ul v-if="facts?.[o.value]?.length" class="mt-1 grid gap-0.5 text-xs">
               <li v-for="f in facts[o.value]" :key="f">{{ f }}</li>
             </ul>
-            <span v-if="disabled?.[o.value]" class="small muted">{{ disabled[o.value] }}</span>
+            <span v-if="disabled?.[o.value]" class="text-xs text-muted-foreground">{{ disabled[o.value] }}</span>
           </template>
         </label>
       </div>
     </fieldset>
     <template #help>
-      <p v-if="inForm && topic.intro" class="small">{{ topic.intro }}</p>
+      <p v-if="inForm && topic.intro" class="text-sm">{{ topic.intro }}</p>
       <ChoiceDetail v-if="shown" :choice="shown" :summary="inForm || !cards" />
-      <p v-if="topic.note" class="small muted">{{ topic.note }}</p>
+      <p v-if="topic.note" class="text-sm text-muted-foreground">{{ topic.note }}</p>
       <slot name="help" />
-      <div v-if="inForm && others.length" class="help__others">
-        <span class="eyebrow">The other options</span>
-        <p v-for="o in others" :key="o.value" class="small"><strong>{{ o.name }}</strong>: <span class="muted">{{ o.summary }}</span></p>
+      <div v-if="inForm && others.length" class="grid gap-1.5 border-t pt-2.5">
+        <span class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">The other options</span>
+        <p v-for="o in others" :key="o.value" class="text-sm"><strong>{{ o.name }}</strong>: <span class="text-muted-foreground">{{ o.summary }}</span></p>
       </div>
     </template>
   </HelpSection>

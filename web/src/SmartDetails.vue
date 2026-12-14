@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { SmartDetails } from './api'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 // The rest of what a disk reports about itself: what it is, how it was
 // used, and the counters that rise before it fails, each with what it
@@ -93,47 +94,47 @@ const facts = computed<Fact[]>(() => {
 </script>
 
 <template>
-  <div class="smartdetails">
-    <dl class="smartfacts">
-      <div v-for="x in facts" :key="x.label">
-        <dt>{{ x.label }}</dt>
-        <dd :class="x.level === 'bad' ? 'bad-text' : x.level === 'warn' ? 'warn-text' : ''">{{ x.value }}</dd>
-        <dd v-if="x.hint" class="hint">{{ x.hint }}</dd>
+  <div class="grid gap-4">
+    <dl class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,12rem),1fr))] gap-3">
+      <div v-for="x in facts" :key="x.label" class="rounded-lg border px-3 py-2">
+        <dt class="text-xs text-muted-foreground">{{ x.label }}</dt>
+        <dd :class="['font-semibold tabular-nums', { 'text-bad': x.level === 'bad', 'text-warn': x.level === 'warn' }]">{{ x.value }}</dd>
+        <dd v-if="x.hint" class="text-xs text-muted-foreground">{{ x.hint }}</dd>
       </div>
     </dl>
-    <details v-if="details.attributes?.length" class="smartattrs">
-      <summary>All {{ details.attributes.length }} SMART attributes</summary>
-      <p class="muted small">
-        Value, worst and threshold are the maker's scale, higher is better: the disk counts as failing when the value drops to its threshold.
-        Pre-fail attributes predict a failure, the others wear with age. The raw number is the actual count.
+    <details v-if="details.attributes?.length" class="grid gap-2">
+      <summary class="cursor-pointer text-sm font-medium">All {{ details.attributes.length }} SMART attributes</summary>
+      <p class="mt-2 text-sm text-muted-foreground">
+        Value, worst and threshold are the maker's scale, higher is better: the disk counts as failing when the value drops to its threshold. Pre-fail
+        attributes predict a failure, the others wear with age. The raw number is the actual count.
       </p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">ID</th>
-              <th scope="col">Attribute</th>
-              <th scope="col" class="num">Value</th>
-              <th scope="col" class="num">Worst</th>
-              <th scope="col" class="num">Threshold</th>
-              <th scope="col">Raw</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="a in details.attributes" :key="a.id">
-              <td class="mono">{{ a.id }}</td>
-              <td>
+      <div class="mt-2 overflow-hidden rounded-lg border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>ID</TableHead>
+              <TableHead class="w-full">Attribute</TableHead>
+              <TableHead class="text-right">Value</TableHead>
+              <TableHead class="text-right max-sm:hidden">Worst</TableHead>
+              <TableHead class="text-right max-sm:hidden">Threshold</TableHead>
+              <TableHead>Raw</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow v-for="a in details.attributes" :key="a.id">
+              <TableCell class="font-mono">{{ a.id }}</TableCell>
+              <TableCell>
                 {{ a.name.replace(/_/g, ' ') }}
-                <span v-if="a.prefailure" class="muted small">pre-fail</span>
-                <span v-if="a.failed" class="bad-text small">failed {{ a.failed }}</span>
-              </td>
-              <td class="num">{{ a.value }}</td>
-              <td class="num">{{ a.worst }}</td>
-              <td class="num">{{ a.thresh }}</td>
-              <td class="mono">{{ a.raw }}</td>
-            </tr>
-          </tbody>
-        </table>
+                <span v-if="a.prefailure" class="text-xs text-muted-foreground">pre-fail</span>
+                <span v-if="a.failed" class="text-xs text-bad">failed {{ a.failed }}</span>
+              </TableCell>
+              <TableCell class="text-right tabular-nums">{{ a.value }}</TableCell>
+              <TableCell class="text-right tabular-nums max-sm:hidden">{{ a.worst }}</TableCell>
+              <TableCell class="text-right tabular-nums max-sm:hidden">{{ a.thresh }}</TableCell>
+              <TableCell class="font-mono break-all">{{ a.raw }}</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
       </div>
     </details>
   </div>

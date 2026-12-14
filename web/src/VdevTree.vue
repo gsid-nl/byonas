@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Disk, Vdev } from './api'
+import StateBadge from './components/StateBadge.vue'
 
 // A pool's layout: groups (mirror, raidz) with their disks, and per disk its
 // state and error counters. Rendered recursively.
@@ -20,14 +21,14 @@ const groupName = (v: Vdev) => (['logs', 'cache', 'spares'].includes(v.type) ? v
 </script>
 
 <template>
-  <ul :class="['vdevs', { 'vdevs--nested': depth }]">
+  <ul :class="['grid gap-1.5', { 'mt-1.5 ml-1.5 border-l pl-4': depth }]">
     <li v-for="v in vdevs" :key="v.name">
-      <span class="vdev">
-        <span class="mono">{{ groupName(v) }}</span>
-        <span v-if="diskOf(v)" class="muted small">= disk {{ diskOf(v)?.name }}</span>
-        <span v-else-if="v.type === 'file'" class="muted small">= a file, not a disk</span>
-        <span v-if="v.state" :class="['badge', v.state === 'ONLINE' ? 'ok' : 'bad']">{{ v.state }}</span>
-        <span v-if="errors(v)" class="vdev__errors">
+      <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span class="font-mono text-sm break-all">{{ groupName(v) }}</span>
+        <span v-if="diskOf(v)" class="text-sm text-muted-foreground">= disk {{ diskOf(v)?.name }}</span>
+        <span v-else-if="v.type === 'file'" class="text-sm text-muted-foreground">= a file, not a disk</span>
+        <StateBadge v-if="v.state" :kind="v.state === 'ONLINE' ? 'ok' : 'bad'">{{ v.state }}</StateBadge>
+        <span v-if="errors(v)" class="text-sm font-semibold text-bad">
           {{ v.read_errors }} read, {{ v.write_errors }} write, {{ v.checksum_errors }} checksum errors
         </span>
       </span>

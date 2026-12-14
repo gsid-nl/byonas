@@ -20,7 +20,21 @@ import {
 import EditDialog from './EditDialog.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
-import Icon from './Icon.vue'
+import { Copy, Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
+import MeterBar from './components/MeterBar.vue'
+import Notice from './components/Notice.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import InstallButton from './InstallButton.vue'
 import { ago, bytes, duration, moment } from './format'
 import { useLive } from './live'
@@ -189,7 +203,7 @@ function everyLabel(min: number): string {
 const accountOf = (name: string) => status.value?.accounts.find((a) => a.name === name)
 const taskName = (t: SyncTaskStatus) => (t.manual ? t.unit.replace(/\.service$/, '') : t.name)
 
-function badge(t: SyncTaskStatus): { text: string; cls: string } {
+function badge(t: SyncTaskStatus): { text: string; cls: StateKind } {
   if (t.running) return { text: 'Syncing', cls: 'info' }
   if (t.result === 'failed') return { text: 'Failed', cls: 'bad' }
   if (t.result === 'success') return t.error ? { text: 'Done, with errors', cls: 'warn' } : { text: 'In step', cls: 'ok' }
@@ -255,275 +269,294 @@ async function copy(text: string) {
 // Faster while a task runs, so its progress moves.
 // Faster while a task runs, and while the accounts' space is being asked.
 useLive(load, () => (status.value?.usage_pending ? 2_000 : anyRunning.value ? 5_000 : 30_000))
+
+const sub = 'block text-xs font-normal text-muted-foreground'
+const check = 'flex items-center gap-2 text-sm'
+// On a phone every row is a block of its own: name and state on top.
+const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4 max-md:[&>td]:p-0!'
+const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-start'
 </script>
 
 <template>
-  <p class="tab-intro">
-    A copy of your cloud files at home, or your NAS folders in the cloud. rclone does the work. Every task is a systemd timer,
-    so it keeps running when byonas is not there, and System &gt; Services shows its log.
+  <p class="text-muted-foreground">
+    A copy of your cloud files at home, or your NAS folders in the cloud. rclone does the work. Every task is a systemd timer, so it keeps running when
+    byonas is not there, and System &gt; Services shows its log.
   </p>
 
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <Notice v-if="error" kind="bad">{{ error }}</Notice>
 
-  <div v-if="status && !status.installed" class="callout callout--warn">
+  <Notice v-if="status && !status.installed" kind="warn">
     <p>rclone is not installed. Debian has it.</p>
     <InstallButton name="rclone" @done="load">rclone</InstallButton>
-  </div>
+  </Notice>
 
   <template v-if="status">
-    <section class="card">
-      <header class="card__head">
-        <div>
-          <h2>Accounts</h2>
-          <p class="muted small">The logins rclone uses, in <span class="mono">/etc/rclone/rclone.conf</span>. Only root can read that file.</p>
-        </div>
-        <div class="actions">
-          <button type="button" :disabled="!status.installed || !!busy" @click="startAdd"><Icon name="plus" />Add account</button>
-        </div>
-      </header>
-      <div v-if="status.accounts.length" class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Account</th>
-              <th scope="col">Space</th>
-              <th scope="col">Used by</th>
-              <th scope="col"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="a in status.accounts" :key="a.name">
-              <th scope="row">
-                {{ a.name }}
-                <span class="sub">{{ a.provider }}<template v-if="a.own_app">, with an OAuth app of your own</template></span>
-              </th>
-              <td>
-                <div v-if="a.usage?.total" class="meter">
-                  <div class="bar" role="progressbar" :aria-valuenow="Math.round(((a.usage.used ?? 0) / a.usage.total) * 100)" aria-valuemin="0" aria-valuemax="100" :aria-label="`Space of ${a.name}`">
-                    <div :class="['bar__fill', { 'bar__fill--full': (a.usage.used ?? 0) / a.usage.total > 0.9 }]" :style="{ width: `${((a.usage.used ?? 0) / a.usage.total) * 100}%` }" />
-                  </div>
-                  <span class="bar__text">{{ usageText(a) }}</span>
-                </div>
-                <span v-else-if="usageText(a)" class="small">{{ usageText(a) }}</span>
-                <span v-if="a.error" class="sub bad-text">Cannot reach it: {{ a.error }}</span>
-                <span v-else-if="!a.usage" class="muted small">Checking…</span>
-              </td>
-              <td class="small">{{ a.used_by.length ? a.used_by.join(', ') : 'nothing yet' }}</td>
-              <td class="row-actions">
-                <button type="button" class="ghost compact" :disabled="!status.installed || !!busy" @click="relogin = { account: a, token: '', error: '' }">Log in again</button>
-                <button type="button" class="ghost compact" :disabled="!status.installed || !!busy || a.used_by.length > 0" :title="a.used_by.length ? 'Remove the tasks that use it first' : undefined" @click="removingAccount = { account: a, error: '' }">Remove</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else class="empty">No account yet: Add account links Google Drive, Dropbox or OneDrive.</p>
-    </section>
+    <Card class="gap-0 pb-0">
+      <CardHeader class="border-b">
+        <CardTitle class="font-semibold">Accounts</CardTitle>
+        <CardDescription>The logins rclone uses, in <span class="font-mono">/etc/rclone/rclone.conf</span>. Only root can read that file.</CardDescription>
+        <CardAction>
+          <Button variant="outline" :disabled="!status.installed || !!busy" @click="startAdd"><Plus />Add account</Button>
+        </CardAction>
+      </CardHeader>
+      <Table v-if="status.accounts.length" class="max-md:block">
+        <TableHeader class="max-md:hidden">
+          <TableRow>
+            <TableHead>Account</TableHead>
+            <TableHead class="w-full">Space</TableHead>
+            <TableHead>Used by</TableHead>
+            <TableHead><span class="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody class="max-md:block">
+          <TableRow v-for="a in status.accounts" :key="a.name" :class="row">
+            <TableCell class="max-md:col-span-2">
+              <span class="font-semibold">{{ a.name }}</span>
+              <span :class="sub">{{ a.provider }}<template v-if="a.own_app">, with an OAuth app of your own</template></span>
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <MeterBar v-if="a.usage?.total" :value="((a.usage.used ?? 0) / a.usage.total) * 100" :label="`Space of ${a.name}`">{{ usageText(a) }}</MeterBar>
+              <span v-else-if="usageText(a)" class="text-sm">{{ usageText(a) }}</span>
+              <span v-if="a.error" :class="cn(sub, 'text-bad')">Cannot reach it: {{ a.error }}</span>
+              <span v-else-if="!a.usage" class="text-sm text-muted-foreground">Checking…</span>
+            </TableCell>
+            <TableCell class="text-sm max-md:col-span-2">
+              <span class="text-muted-foreground md:hidden">Used by: </span>{{ a.used_by.length ? a.used_by.join(', ') : 'nothing yet' }}
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <div :class="actions">
+                <Button variant="ghost" size="sm" :disabled="!status.installed || !!busy" @click="relogin = { account: a, token: '', error: '' }">Log in again</Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  :disabled="!status.installed || !!busy || a.used_by.length > 0"
+                  :title="a.used_by.length ? 'Remove the tasks that use it first' : undefined"
+                  @click="removingAccount = { account: a, error: '' }"
+                >
+                  Remove
+                </Button>
+              </div>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      <p v-else class="p-8 text-center text-muted-foreground">No account yet: Add account links Google Drive, Dropbox or OneDrive.</p>
+    </Card>
 
-    <section class="card">
-      <header class="card__head">
-        <div>
-          <h2>Tasks</h2>
-          <p class="muted small">Each task keeps one folder on the NAS in step with one folder of an account, on a schedule.</p>
-        </div>
-        <div class="actions">
-          <button type="button" :disabled="!status.installed || !status.accounts.length || !!busy" @click="startTask()"><Icon name="plus" />Add task</button>
-        </div>
-      </header>
-      <div v-if="status.tasks.length" class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Task</th>
-              <th scope="col">Last run</th>
-              <th scope="col">Status</th>
-              <th scope="col">Next run</th>
-              <th scope="col"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="t in status.tasks" :key="t.unit">
-              <th scope="row">
-                {{ taskName(t) }}
+    <Card class="gap-0 pb-0">
+      <CardHeader class="border-b">
+        <CardTitle class="font-semibold">Tasks</CardTitle>
+        <CardDescription>Each task keeps one folder on the NAS in step with one folder of an account, on a schedule.</CardDescription>
+        <CardAction>
+          <Button variant="outline" :disabled="!status.installed || !status.accounts.length || !!busy" @click="startTask()"><Plus />Add task</Button>
+        </CardAction>
+      </CardHeader>
+      <Table v-if="status.tasks.length" class="max-md:block">
+        <TableHeader class="max-md:hidden">
+          <TableRow>
+            <TableHead>Task</TableHead>
+            <TableHead class="w-full">Last run</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead>Next run</TableHead>
+            <TableHead><span class="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody class="max-md:block">
+          <TableRow v-for="t in status.tasks" :key="t.unit" :class="row">
+            <TableCell>
+              <span class="font-semibold">{{ taskName(t) }}</span>
+              <template v-if="!t.manual">
+                <span :class="cn(sub, 'font-mono break-all')">{{ t.local }} {{ t.direction === 'up' ? '→' : t.direction === 'down' ? '←' : '⇄' }} {{ t.account }}:{{ t.path || '/' }}</span>
+                <span :class="sub"
+                  >{{ accountOf(t.account)?.provider ?? t.account }}, {{ DIRECTIONS[t.direction].short }}, {{ everyLabel(t.every_minutes).toLowerCase()
+                  }}<template v-if="t.limit_kib">, at most {{ bytes(t.limit_kib * 1024) }}/s</template></span
+                >
+              </template>
+              <template v-else>
+                <span :class="sub">Set up by hand: {{ t.description || t.unit }}<template v-if="t.schedule">, {{ t.schedule }}</template></span>
+                <span v-for="(c, i) in t.commands" :key="i" :class="cn(sub, 'font-mono break-all')">{{ c.join(' ') }}</span>
+              </template>
+            </TableCell>
+            <TableCell class="grid gap-1 max-md:col-span-2">
+              <template v-if="t.running && t.progress">
+                <MeterBar :value="percent(t.progress)" :full="101" :label="`Sync of ${taskName(t)}`">{{ progressText(t, t.progress) }}</MeterBar>
+                <span v-if="t.progress.current?.length" :class="cn(sub, 'truncate font-mono')" :title="t.progress.current.join('\n')">{{ t.progress.current[0] }}</span>
+              </template>
+              <span v-else-if="t.running" class="text-sm text-muted-foreground"
+                >Started {{ ago(t.started!) }}<template v-if="t.manual">; rclone in this unit does not report its progress</template></span
+              >
+              <template v-else-if="t.ended">
+                <span :title="moment(t.ended)">{{ ago(t.ended) }}</span>
+                <span v-if="summary(t)" :class="sub">{{ summary(t) }}</span>
+              </template>
+              <span v-else class="text-sm text-muted-foreground">Nothing since the NAS started</span>
+              <span v-if="t.error" :class="cn(sub, t.result === 'failed' ? 'text-bad' : 'text-warn')">{{ t.error }}</span>
+            </TableCell>
+            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+              <StateBadge :kind="badge(t).cls">{{ badge(t).text }}</StateBadge>
+            </TableCell>
+            <TableCell class="text-sm whitespace-nowrap max-md:col-span-2">
+              <span class="text-muted-foreground md:hidden">Next run: </span>
+              <span v-if="t.running" class="text-muted-foreground">After this run</span>
+              <span v-else-if="t.next" :title="moment(t.next)">{{ until(t.next) }}</span>
+              <span v-else class="text-muted-foreground">{{ t.scheduled ? '' : 'Not scheduled' }}</span>
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <div :class="actions">
+                <Button variant="ghost" size="sm" :disabled="!!busy || t.running" @click="syncNow(t)">{{ busy === 'run:' + t.unit ? 'Starting…' : 'Sync now' }}</Button>
                 <template v-if="!t.manual">
-                  <span class="sub mono">{{ t.local }} {{ t.direction === 'up' ? '→' : t.direction === 'down' ? '←' : '⇄' }} {{ t.account }}:{{ t.path || '/' }}</span>
-                  <span class="sub">{{ accountOf(t.account)?.provider ?? t.account }}, {{ DIRECTIONS[t.direction].short }}, {{ everyLabel(t.every_minutes).toLowerCase() }}<template v-if="t.limit_kib">, at most {{ bytes(t.limit_kib * 1024) }}/s</template></span>
+                  <Button variant="ghost" size="sm" :disabled="!!busy" @click="startTask(t)">Edit</Button>
+                  <Button variant="ghost" size="sm" :disabled="!!busy" @click="removingTask = { task: t, error: '' }">Remove</Button>
                 </template>
-                <template v-else>
-                  <span class="sub">Set up by hand: {{ t.description || t.unit }}<template v-if="t.schedule">, {{ t.schedule }}</template></span>
-                  <span v-for="(c, i) in t.commands" :key="i" class="sub mono">{{ c.join(' ') }}</span>
-                </template>
-              </th>
-              <td>
-                <div v-if="t.running && t.progress" class="meter">
-                  <div class="bar" role="progressbar" :aria-valuenow="Math.round(percent(t.progress))" aria-valuemin="0" aria-valuemax="100" :aria-label="`Sync of ${taskName(t)}`">
-                    <div class="bar__fill" :style="{ width: `${percent(t.progress)}%` }" />
-                  </div>
-                  <span class="bar__text">{{ progressText(t, t.progress) }}</span>
-                  <span v-if="t.progress.current?.length" class="sub mono" :title="t.progress.current.join('\n')">{{ t.progress.current[0] }}</span>
-                </div>
-                <span v-else-if="t.running" class="muted small">Started {{ ago(t.started!) }}<template v-if="t.manual">; rclone in this unit does not report its progress</template></span>
-                <template v-else-if="t.ended">
-                  <span :title="moment(t.ended)">{{ ago(t.ended) }}</span>
-                  <span v-if="summary(t)" class="sub">{{ summary(t) }}</span>
-                </template>
-                <span v-else class="muted small">Nothing since the NAS started</span>
-                <span v-if="t.error" :class="['sub', t.result === 'failed' ? 'bad-text' : 'warn-text']">{{ t.error }}</span>
-              </td>
-              <td>
-                <span :class="['badge', badge(t).cls]">{{ badge(t).text }}</span>
-              </td>
-              <td class="small">
-                <span v-if="t.running" class="muted">After this run</span>
-                <span v-else-if="t.next" :title="moment(t.next)">{{ until(t.next) }}</span>
-                <span v-else class="muted">{{ t.scheduled ? '' : 'Not scheduled' }}</span>
-              </td>
-              <td class="row-actions">
-                <button type="button" class="ghost compact" :disabled="!!busy || t.running" @click="syncNow(t)">{{ busy === 'run:' + t.unit ? 'Starting…' : 'Sync now' }}</button>
-                <template v-if="!t.manual">
-                  <button type="button" class="ghost compact" :disabled="!!busy" @click="startTask(t)">Edit</button>
-                  <button type="button" class="ghost compact" :disabled="!!busy" @click="removingTask = { task: t, error: '' }">Remove</button>
-                </template>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else class="empty">No task yet. Add an account, then Add task picks a folder on the NAS and one in the cloud.</p>
-      <p v-if="hasManual" class="muted small">
-        A task set up by hand is a systemd unit in /etc/systemd/system that runs rclone. byonas starts it when you ask, and
-        mails when it fails, but leaves the unit itself alone.
+              </div>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      <p v-else class="p-8 text-center text-muted-foreground">No task yet. Add an account, then Add task picks a folder on the NAS and one in the cloud.</p>
+      <p v-if="hasManual" class="border-t px-4 py-3 text-sm text-muted-foreground">
+        A task set up by hand is a systemd unit in /etc/systemd/system that runs rclone. byonas starts it when you ask, and mails when it fails, but leaves the
+        unit itself alone.
       </p>
-    </section>
+    </Card>
   </template>
 
   <EditDialog v-if="adding" title="Add account" subtitle="Log in once; rclone keeps the login fresh" @close="adding = null">
-    <form class="modal__body" @submit.prevent="addAccount">
+    <form class="p-5" @submit.prevent="addAccount">
       <HelpForm>
         <HelpSection title="Provider">
-          <label class="field">
-            Provider
-            <select :value="adding.provider" @change="pickProvider(($event.target as HTMLSelectElement).value)">
-              <option v-for="(label, p) in status?.providers" :key="p" :value="p">{{ label }}</option>
-            </select>
-          </label>
-          <label class="field">
-            Name
-            <input v-model.trim="adding.name" class="mono" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" spellcheck="false" />
-          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <FormField label="Provider">
+              <NativeSelect :model-value="adding.provider" class="w-full" @update:model-value="(v) => pickProvider(String(v))">
+                <option v-for="(label, p) in status?.providers" :key="p" :value="p">{{ label }}</option>
+              </NativeSelect>
+            </FormField>
+            <FormField label="Name">
+              <Input v-model.trim="adding.name" class="font-mono" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" spellcheck="false" />
+            </FormField>
+          </div>
           <template #help>
             <p>The name is how tasks and rclone refer to the account. Two accounts of one provider, such as yours and a partner's, each get their own.</p>
           </template>
         </HelpSection>
         <HelpSection title="OAuth app">
-          <label class="check"><input v-model="adding.own" type="checkbox" /> Use an OAuth app of my own</label>
-          <template v-if="adding.own">
-            <label class="field">
-              Client ID
-              <input v-model.trim="adding.client_id" class="mono" required spellcheck="false" autocomplete="off" />
-            </label>
-            <label class="field">
-              Client secret
-              <input v-model.trim="adding.client_secret" class="mono" required spellcheck="false" autocomplete="off" />
-            </label>
-          </template>
+          <label :class="check"><Checkbox v-model="adding.own" /> Use an OAuth app of my own</label>
+          <div v-if="adding.own" class="grid gap-3 sm:grid-cols-2">
+            <FormField label="Client ID">
+              <Input v-model.trim="adding.client_id" class="font-mono" required spellcheck="false" autocomplete="off" />
+            </FormField>
+            <FormField label="Client secret">
+              <Input v-model.trim="adding.client_secret" class="font-mono" required spellcheck="false" autocomplete="off" />
+            </FormField>
+          </div>
           <template #help>
             <p>
-              Without one, rclone logs in through its own app, which every rclone user shares. That works, but for Google Drive
-              it is slow at busy times. An app of your own takes ten minutes in the Google Cloud console; rclone's documentation
-              explains it under "Making your own client_id".
+              Without one, rclone logs in through its own app, which every rclone user shares. That works, but for Google Drive it is slow at busy times. An app
+              of your own takes ten minutes in the Google Cloud console; rclone's documentation explains it under "Making your own client_id".
             </p>
           </template>
         </HelpSection>
         <HelpSection title="Log in">
-          <p>On a computer with a web browser and rclone, in a terminal:</p>
-          <pre class="console">{{ addCommand }}</pre>
-          <div class="form-row">
-            <button type="button" class="compact" @click="copy(addCommand)">Copy</button>
+          <p class="text-sm">On a computer with a web browser and rclone, in a terminal:</p>
+          <LogView>{{ addCommand }}</LogView>
+          <div>
+            <Button type="button" variant="outline" size="sm" @click="copy(addCommand)"><Copy />Copy</Button>
           </div>
-          <label class="field">
-            What rclone printed
-            <textarea v-model="adding.token" class="mono" rows="4" required spellcheck="false" placeholder="{&quot;access_token&quot;:…}" />
-          </label>
+          <FormField label="What rclone printed">
+            <Textarea v-model="adding.token" class="font-mono" rows="4" required spellcheck="false" placeholder='{"access_token":…}' />
+          </FormField>
           <template #help>
-            <p>The browser opens at the login page of the provider. After you allow access, rclone prints a block between arrows: paste it here, the arrows may come along.</p>
-            <p class="muted">rclone is in every Linux distribution and in Homebrew (brew install rclone); on Windows: winget install Rclone.Rclone.</p>
+            <p>
+              The browser opens at the login page of the provider. After you allow access, rclone prints a block between arrows: paste it here, the arrows may
+              come along.
+            </p>
+            <p class="text-muted-foreground">rclone is in every Linux distribution and in Homebrew (brew install rclone); on Windows: winget install Rclone.Rclone.</p>
           </template>
         </HelpSection>
-        <pre v-if="adding.error" class="error console">{{ adding.error }}</pre>
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="busy === 'add'">{{ busy === 'add' ? 'Checking the login…' : 'Add' }}</button>
-          <button type="button" class="ghost" @click="adding = null">Cancel</button>
+        <LogView v-if="adding.error" class="text-bad">{{ adding.error }}</LogView>
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" :disabled="busy === 'add'">{{ busy === 'add' ? 'Checking the login…' : 'Add' }}</Button>
+          <Button type="button" variant="ghost" @click="adding = null">Cancel</Button>
         </div>
       </HelpForm>
     </form>
   </EditDialog>
 
   <EditDialog v-if="relogin" :title="`Log in to ${relogin.account.name} again`" :subtitle="relogin.account.provider" @close="relogin = null">
-    <form class="modal__body stack" @submit.prevent="saveToken">
+    <form class="grid gap-4 p-5" @submit.prevent="saveToken">
       <p>On a computer with a web browser and rclone, in a terminal:</p>
-      <pre class="console">{{ authorize(relogin.account.type) }}</pre>
-      <div class="form-row">
-        <button type="button" class="compact" @click="copy(authorize(relogin.account.type))">Copy</button>
+      <LogView>{{ authorize(relogin.account.type) }}</LogView>
+      <div>
+        <Button type="button" variant="outline" size="sm" @click="copy(authorize(relogin.account.type))"><Copy />Copy</Button>
       </div>
-      <p v-if="relogin.account.own_app" class="muted small">
+      <p v-if="relogin.account.own_app" class="text-sm text-muted-foreground">
         This account logs in through an OAuth app of your own: add its client ID and secret, in quotes, after "{{ relogin.account.type }}".
       </p>
-      <label class="field">
-        What rclone printed
-        <textarea v-model="relogin.token" class="mono" rows="4" required spellcheck="false" />
-      </label>
-      <pre v-if="relogin.error" class="error console">{{ relogin.error }}</pre>
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy === 'relogin'">{{ busy === 'relogin' ? 'Checking the login…' : 'Save' }}</button>
-        <button type="button" class="ghost" @click="relogin = null">Cancel</button>
+      <FormField label="What rclone printed">
+        <Textarea v-model="relogin.token" class="font-mono" rows="4" required spellcheck="false" />
+      </FormField>
+      <LogView v-if="relogin.error" class="text-bad">{{ relogin.error }}</LogView>
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" :disabled="busy === 'relogin'">{{ busy === 'relogin' ? 'Checking the login…' : 'Save' }}</Button>
+        <Button type="button" variant="ghost" @click="relogin = null">Cancel</Button>
       </div>
     </form>
   </EditDialog>
 
   <EditDialog v-if="removingAccount" :title="`Remove ${removingAccount.account.name}`" @close="removingAccount = null">
-    <form class="modal__body stack" @submit.prevent="removeAccount">
+    <form class="grid gap-4 p-5" @submit.prevent="removeAccount">
       <p>rclone forgets this login. Nothing is deleted, not on the NAS and not at {{ removingAccount.account.provider }}.</p>
-      <pre v-if="removingAccount.error" class="error console">{{ removingAccount.error }}</pre>
-      <div class="form-row">
-        <button type="submit" class="danger" :disabled="busy === 'remove-account'">{{ busy === 'remove-account' ? 'Removing…' : 'Remove' }}</button>
-        <button type="button" class="ghost" @click="removingAccount = null">Cancel</button>
+      <LogView v-if="removingAccount.error" class="text-bad">{{ removingAccount.error }}</LogView>
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" variant="destructive" :disabled="busy === 'remove-account'">{{ busy === 'remove-account' ? 'Removing…' : 'Remove' }}</Button>
+        <Button type="button" variant="ghost" @click="removingAccount = null">Cancel</Button>
       </div>
     </form>
   </EditDialog>
 
-  <EditDialog v-if="editing" :title="editing.isNew ? 'Add task' : `Task ${editing.task.name}`" subtitle="A folder on the NAS and one in the cloud, kept in step" @close="editing = null">
-    <form class="modal__body" @submit.prevent="saveTask">
+  <EditDialog
+    v-if="editing"
+    :title="editing.isNew ? 'Add task' : `Task ${editing.task.name}`"
+    subtitle="A folder on the NAS and one in the cloud, kept in step"
+    @close="editing = null"
+  >
+    <form class="p-5" @submit.prevent="saveTask">
       <HelpForm>
         <HelpSection v-if="editing.isNew" title="Name">
-          <label class="field">
-            Name
-            <input v-model.trim="editing.task.name" class="mono" required pattern="[a-z0-9][a-z0-9\-]{0,31}" placeholder="for example: photos" spellcheck="false" />
-          </label>
+          <FormField label="Name">
+            <Input v-model.trim="editing.task.name" class="font-mono" required pattern="[a-z0-9][a-z0-9\-]{0,31}" placeholder="for example: photos" spellcheck="false" />
+          </FormField>
           <template #help>
             <p>Lowercase letters, digits and dashes. The systemd unit is called byonas-sync-<i>name</i>.</p>
           </template>
         </HelpSection>
         <HelpSection title="Cloud">
-          <label class="field">
-            Account
-            <select v-model="editing.task.account" required>
-              <option v-for="a in status?.accounts" :key="a.name" :value="a.name">{{ a.name }} ({{ a.provider }})</option>
-            </select>
-          </label>
-          <label class="field">
-            Folder in the cloud
-            <input v-model.trim="editing.task.path" class="mono" placeholder="empty: everything in the account" spellcheck="false" />
-          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <FormField label="Account">
+              <NativeSelect v-model="editing.task.account" required class="w-full">
+                <option v-for="a in status?.accounts" :key="a.name" :value="a.name">{{ a.name }} ({{ a.provider }})</option>
+              </NativeSelect>
+            </FormField>
+            <FormField label="Folder in the cloud">
+              <Input v-model.trim="editing.task.path" class="font-mono" placeholder="empty: everything in the account" spellcheck="false" />
+            </FormField>
+          </div>
           <template #help>
-            <p>A path such as <code>Photos/2026</code>, as the provider's website shows it. Empty is the whole account.</p>
+            <p>A path such as <code class="font-mono text-xs">Photos/2026</code>, as the provider's website shows it. Empty is the whole account.</p>
           </template>
         </HelpSection>
         <HelpSection title="NAS">
-          <label class="field">
-            Folder on the NAS
-            <input v-model.trim="editing.task.local" class="mono" list="sync-folders" required pattern="/.+" placeholder="for example: /mnt/storage/GoogleDrive" spellcheck="false" />
-          </label>
+          <FormField label="Folder on the NAS">
+            <Input
+              v-model.trim="editing.task.local"
+              class="font-mono"
+              list="sync-folders"
+              required
+              pattern="/.+"
+              placeholder="for example: /mnt/storage/GoogleDrive"
+              spellcheck="false"
+            />
+          </FormField>
           <datalist id="sync-folders">
             <option v-for="f in folders" :key="f" :value="f" />
           </datalist>
@@ -532,65 +565,68 @@ useLive(load, () => (status.value?.usage_pending ? 2_000 : anyRunning.value ? 5_
           </template>
         </HelpSection>
         <HelpSection title="Direction">
-          <fieldset class="field">
-            <legend>Direction</legend>
-            <label v-for="(d, key) in DIRECTIONS" :key="key" class="check">
-              <input v-model="editing.task.direction" type="radio" :value="key" /> {{ d.short[0].toUpperCase() + d.short.slice(1) }}
-            </label>
+          <fieldset>
+            <legend class="mb-2 text-sm font-medium">Direction</legend>
+            <RadioGroup v-model="editing.task.direction" class="gap-2.5">
+              <label v-for="(d, key) in DIRECTIONS" :key="key" :class="check">
+                <RadioGroupItem :value="key" /> {{ d.short[0].toUpperCase() + d.short.slice(1) }}
+              </label>
+            </RadioGroup>
           </fieldset>
           <template #help>
             <p>{{ DIRECTIONS[editing.task.direction].long }}</p>
+            <p v-if="editing.task.direction === 'down'">Google Docs, Sheets and Slides come down as Word, Excel and PowerPoint files.</p>
             <p v-if="editing.task.direction === 'down'">
-              Google Docs, Sheets and Slides come down as Word, Excel and PowerPoint files.
-            </p>
-            <p v-if="editing.task.direction === 'down'">
-              A file deleted in the cloud is deleted on the NAS too. Snapshots of the dataset keep what was there: give it a
-              snapshot schedule on the Storage page.
+              A file deleted in the cloud is deleted on the NAS too. Snapshots of the dataset keep what was there: give it a snapshot schedule on the Storage
+              page.
             </p>
             <p v-else-if="editing.task.direction === 'up'">
-              A file deleted on the NAS is deleted in the cloud too; the provider keeps it in its trash for a while. Google Docs,
-              Sheets and Slides stay as they are: they exist only in Drive.
+              A file deleted on the NAS is deleted in the cloud too; the provider keeps it in its trash for a while. Google Docs, Sheets and Slides stay as they
+              are: they exist only in Drive.
             </p>
             <p v-else>
-              Deleting or renaming a file on one side does not carry over: it comes back from the other side, under its old
-              name. Two-way sync with deletes needs a newer rclone than Debian's. Google Docs come down as Word, Excel and
-              PowerPoint files; a change to such a file on the NAS does not go back into the Doc.
+              Deleting or renaming a file on one side does not carry over: it comes back from the other side, under its old name. Two-way sync with deletes
+              needs a newer rclone than Debian's. Google Docs come down as Word, Excel and PowerPoint files; a change to such a file on the NAS does not go back
+              into the Doc.
             </p>
           </template>
         </HelpSection>
         <HelpSection title="When">
-          <label class="field">
-            Sync
-            <select v-model.number="editing.task.every_minutes">
-              <option v-for="m in status?.every" :key="m" :value="m">{{ everyLabel(m) }}</option>
-            </select>
-          </label>
-          <label class="field">
-            Speed limit (KiB/s, 0 for none)
-            <input v-model.number="editing.task.limit_kib" type="number" min="0" required />
-          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <FormField label="Sync">
+              <NativeSelect v-model.number="editing.task.every_minutes" class="w-full">
+                <option v-for="m in status?.every" :key="m" :value="m">{{ everyLabel(m) }}</option>
+              </NativeSelect>
+            </FormField>
+            <FormField label="Speed limit (KiB/s, 0 for none)">
+              <Input v-model.number="editing.task.limit_kib" type="number" min="0" required />
+            </FormField>
+          </div>
           <template #help>
-            <p>A run only copies what changed, so even every few minutes is light once the first run is done. A run that is still busy when the next one is due simply finishes first.</p>
+            <p>
+              A run only copies what changed, so even every few minutes is light once the first run is done. A run that is still busy when the next one is due
+              simply finishes first.
+            </p>
             <p>The limit holds for uploads and downloads both, so the internet connection stays usable.</p>
           </template>
         </HelpSection>
-        <pre v-if="editing.error" class="error console">{{ editing.error }}</pre>
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="busy === 'task'">{{ busy === 'task' ? 'Saving…' : editing.isNew ? 'Add and sync now' : 'Save' }}</button>
-          <button type="button" class="ghost" @click="editing = null">Cancel</button>
+        <LogView v-if="editing.error" class="text-bad">{{ editing.error }}</LogView>
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" :disabled="busy === 'task'">{{ busy === 'task' ? 'Saving…' : editing.isNew ? 'Add and sync now' : 'Save' }}</Button>
+          <Button type="button" variant="ghost" @click="editing = null">Cancel</Button>
         </div>
       </HelpForm>
     </form>
   </EditDialog>
 
   <EditDialog v-if="removingTask" :title="`Remove task ${removingTask.task.name}`" @close="removingTask = null">
-    <form class="modal__body stack" @submit.prevent="removeTask">
+    <form class="grid gap-4 p-5" @submit.prevent="removeTask">
       <p>The task stops and its timer goes. The files stay where they are, on the NAS and in the cloud.</p>
-      <p v-if="removingTask.task.running" class="callout callout--warn">It is syncing right now: that run is stopped halfway.</p>
-      <pre v-if="removingTask.error" class="error console">{{ removingTask.error }}</pre>
-      <div class="form-row">
-        <button type="submit" class="danger" :disabled="busy === 'remove-task'">{{ busy === 'remove-task' ? 'Removing…' : 'Remove' }}</button>
-        <button type="button" class="ghost" @click="removingTask = null">Cancel</button>
+      <Notice v-if="removingTask.task.running" kind="warn">It is syncing right now: that run is stopped halfway.</Notice>
+      <LogView v-if="removingTask.error" class="text-bad">{{ removingTask.error }}</LogView>
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" variant="destructive" :disabled="busy === 'remove-task'">{{ busy === 'remove-task' ? 'Removing…' : 'Remove' }}</Button>
+        <Button type="button" variant="ghost" @click="removingTask = null">Cancel</Button>
       </div>
     </form>
   </EditDialog>

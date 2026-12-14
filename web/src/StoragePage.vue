@@ -2,7 +2,12 @@
 import { onMounted, ref } from 'vue'
 import { getDisks, getPools, scrub, Unauthorized, type Disk, type Scan, type ZPool } from './api'
 import { ago, bytes } from './format'
-import Icon from './Icon.vue'
+import { CircleCheck, Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import Notice from './components/Notice.vue'
+import PageHead from './components/PageHead.vue'
+import StateBadge from './components/StateBadge.vue'
 import UsageBar from './UsageBar.vue'
 import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
@@ -89,18 +94,15 @@ onMounted(loadDisks)
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Storage</h1>
-      <p>
-        A pool joins disks into one storage space; how they are joined decides how many may fail. Datasets are
-        folders inside a pool, each with its own settings and snapshots, sharing the pool's space.
-      </p>
-    </div>
-    <div v-if="tab === 'pools'" class="actions">
-      <button type="button" :disabled="creating" @click="creating = true"><Icon name="plus" />New pool</button>
-    </div>
-  </header>
+  <PageHead title="Storage">
+    <p class="text-muted-foreground">
+      A pool joins disks into one storage space; how they are joined decides how many may fail. Datasets are folders inside a pool, each with its own
+      settings and snapshots, sharing the pool's space.
+    </p>
+    <template v-if="tab === 'pools'" #actions>
+      <Button variant="outline" size="lg" :disabled="creating" @click="creating = true"><Plus />New pool</Button>
+    </template>
+  </PageHead>
 
   <SubTabs
     page="storage"
@@ -111,58 +113,65 @@ onMounted(loadDisks)
     ]"
   />
 
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <Notice v-if="error" kind="bad">{{ error }}</Notice>
 
   <template v-if="tab === 'pools'">
     <PoolCreate v-if="creating" :disks="disks" @done="changed" @cancel="creating = false" @unauthorized="emit('unauthorized')" />
 
-    <p v-if="pools && !pools.length && !creating" class="card empty">There are no ZFS pools on this machine yet: New pool makes one.</p>
+    <Card v-if="pools && !pools.length && !creating">
+      <CardContent class="text-muted-foreground">There are no ZFS pools on this machine yet: New pool makes one.</CardContent>
+    </Card>
 
-    <div v-if="pools?.length" class="cards cards--pools">
-      <article v-for="p in pools" :key="p.name" class="card">
-        <header class="card__head">
-          <h2>{{ p.name }}</h2>
-          <span :class="['badge', p.health === 'ONLINE' ? 'ok' : 'bad']">{{ p.health }}</span>
-          <span class="actions">
-            <span class="muted small">{{ bytes(p.free) }} free</span>
-            <button v-if="growing !== p.name" type="button" class="compact" @click="growing = p.name"><Icon name="plus" />Add disks</button>
-          </span>
-        </header>
+    <div v-if="pools?.length" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,28rem),1fr))] items-start gap-6">
+      <Card v-for="p in pools" :key="p.name" class="gap-0">
+        <CardHeader class="border-b">
+          <CardTitle class="flex flex-wrap items-center gap-2.5 text-lg font-semibold">
+            {{ p.name }} <StateBadge :kind="p.health === 'ONLINE' ? 'ok' : 'bad'">{{ p.health }}</StateBadge>
+          </CardTitle>
+          <CardAction class="flex items-center gap-3">
+            <span class="text-sm whitespace-nowrap text-muted-foreground">{{ bytes(p.free) }} free</span>
+            <Button v-if="growing !== p.name" variant="outline" size="sm" @click="growing = p.name"><Plus />Add disks</Button>
+          </CardAction>
+        </CardHeader>
         <PoolGrow v-if="growing === p.name" :pool="p" :disks="disks" @done="changed" @cancel="growing = ''" @unauthorized="emit('unauthorized')" />
-        <div class="card__body">
+        <CardContent class="grid gap-4 pt-4">
           <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
           <p v-if="p.layout">{{ p.layout }}</p>
 
-          <p v-if="p.message" class="callout callout--warn">{{ p.message }} <span v-if="p.action">{{ p.action }}</span></p>
-          <p v-if="p.errors" class="error">Permanent data errors: <code>zpool status -v {{ p.name }}</code> lists the damaged files.</p>
+          <Notice v-if="p.message" kind="warn">{{ p.message }} <template v-if="p.action">{{ p.action }}</template></Notice>
+          <Notice v-if="p.errors" kind="bad">
+            Permanent data errors: <code class="font-mono text-xs">zpool status -v {{ p.name }}</code> lists the damaged files.
+          </Notice>
 
-          <div class="scrub">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <span>{{ scanText(p.scan) }}</span>
-            <button
+            <Button
               v-if="running(p.scan) && p.scan?.function === 'SCRUB'"
-              type="button"
-              class="compact"
+              variant="outline"
+              size="sm"
               :disabled="busy === p.name"
               @click="toggleScrub(p, true)"
             >
               Stop scrub
-            </button>
-            <button v-else-if="!running(p.scan)" type="button" class="compact" :disabled="busy === p.name" @click="toggleScrub(p, false)">
-              <Icon name="check" />Scrub now
-            </button>
+            </Button>
+            <Button v-else-if="!running(p.scan)" variant="outline" size="sm" :disabled="busy === p.name" @click="toggleScrub(p, false)">
+              <CircleCheck />Scrub now
+            </Button>
           </div>
 
-          <div>
-            <h3 class="eyebrow">Made of</h3>
+          <div class="grid gap-2">
+            <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Made of</h3>
             <VdevTree :vdevs="p.vdevs" :disks="disks" />
           </div>
-        </div>
-      </article>
+        </CardContent>
+      </Card>
     </div>
   </template>
 
   <template v-else>
     <DatasetsPanel v-if="pools?.length" @unauthorized="emit('unauthorized')" />
-    <p v-else-if="pools" class="card empty">Datasets live in a pool, and there is none yet: Pools, New pool makes one.</p>
+    <Card v-else-if="pools">
+      <CardContent class="text-muted-foreground">Datasets live in a pool, and there is none yet: Pools, New pool makes one.</CardContent>
+    </Card>
   </template>
 </template>

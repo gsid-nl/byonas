@@ -53,11 +53,11 @@ const label = computed(() => `What is ${props.title.toLowerCase()}?`)
     </button>
     <slot />
     <Teleport v-if="shown && slots.help" :to="ctx?.target.value ?? 'body'" :disabled="!beside">
-      <!-- help--inline stays as a hook for ChoiceDetail until that moves over. -->
+      <!-- Beside the form the panel is the box; anywhere else it gets one. -->
       <div
         :class="[
           'grid min-w-0 gap-2.5 duration-150 animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none',
-          { 'help--inline rounded-lg border bg-muted px-3.5 py-3 text-sm': ctx && !beside },
+          { 'rounded-lg border bg-muted px-3.5 py-3 text-sm': !beside },
         ]"
       >
         <h3 v-if="beside" class="text-base font-semibold">{{ title }}</h3>

@@ -14,7 +14,16 @@ import {
   type Snapshot,
 } from './api'
 import { ago, bytes, parseSchedule, schedule, SNAPSHOT_KINDS, type SnapshotKind } from './format'
-import Icon from './Icon.vue'
+import { ChevronRight, Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { cn } from '@/lib/utils'
+import FormField from './components/FormField.vue'
+import Notice from './components/Notice.vue'
 import ChoicePicker from './ChoicePicker.vue'
 import ChoiceDetail from './ChoiceDetail.vue'
 import HelpForm from './HelpForm.vue'
@@ -214,53 +223,56 @@ function scheduleKind(d: Dataset): string {
 // Snapshots come and go with their schedule.
 useLive(load, 30_000)
 defineExpose({ load })
+
+const sub = 'block text-xs font-normal text-muted-foreground'
+const eyebrow = 'mb-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase'
+// On a phone only the dataset and its use show; the rest is in the opened row.
+const hide = { mount: 'max-md:hidden', avail: 'max-sm:hidden', settings: 'max-lg:hidden', snaps: 'max-sm:hidden' }
+const num = 'text-right whitespace-nowrap tabular-nums'
 </script>
 
 <template>
-  <section class="card">
-    <header class="card__head">
-      <h2>Datasets</h2>
-      <div class="actions">
-        <button v-if="filesystems.length" type="button" class="compact" @click="startCreate">
+  <Card class="gap-0 pb-0">
+    <CardHeader class="border-b">
+      <CardTitle class="font-semibold">Datasets</CardTitle>
+      <CardAction v-if="filesystems.length">
+        <Button :variant="creating ? 'ghost' : 'outline'" size="sm" @click="startCreate">
           <template v-if="creating">Cancel</template>
-          <template v-else><Icon name="plus" />New dataset</template>
-        </button>
-      </div>
-    </header>
+          <template v-else><Plus />New dataset</template>
+        </Button>
+      </CardAction>
+    </CardHeader>
 
-    <form v-if="creating" class="card__body card__inset" @submit.prevent="create">
+    <form v-if="creating" class="border-b bg-muted/30 p-4" @submit.prevent="create">
       <HelpForm>
         <template #intro>
           <p>A dataset is a folder in the pool with settings, a quota and snapshots of its own, sharing the pool's free space.</p>
-          <p class="muted">What you leave on "As the parent" follows the dataset it is in, also when that one changes later.</p>
+          <p class="text-muted-foreground">What you leave on "As the parent" follows the dataset it is in, also when that one changes later.</p>
         </template>
         <HelpSection title="Name">
-          <div class="form-row">
-            <label class="field">
-              In
-              <select v-model="newParent">
+          <div class="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)]">
+            <FormField label="In">
+              <NativeSelect v-model="newParent" class="w-full">
                 <option v-for="f in filesystems" :key="f.name" :value="f.name">{{ f.name }}</option>
-              </select>
-            </label>
-            <label class="field field--grow">
-              Name
-              <input v-model="newName" required pattern="[A-Za-z0-9_.:\-]+" placeholder="for example: photos" />
-            </label>
+              </NativeSelect>
+            </FormField>
+            <FormField label="Name">
+              <Input v-model="newName" required pattern="[A-Za-z0-9_.:\-]+" placeholder="for example: photos" />
+            </FormField>
           </div>
           <template #help>
             <p>The new dataset goes inside the one under In, and is mounted in a folder of that name inside its folder.</p>
-            <p class="muted">One dataset per kind of data (photos, backups, media) lets each have the compression, quota and snapshots that suit it.</p>
+            <p class="text-muted-foreground">One dataset per kind of data (photos, backups, media) lets each have the compression, quota and snapshots that suit it.</p>
           </template>
         </HelpSection>
         <ChoicePicker v-model="newCompression" :topic="COMPRESSION" label="Compression" name="new-compression" :inherit="inherit(newParentDs, 'compression')" />
         <ChoicePicker v-model="newAtime" :topic="ATIME" label="Access times" name="new-atime" :inherit="inherit(newParentDs, 'atime')" />
         <HelpSection title="Quota">
-          <label class="field">
-            Quota (GiB)
-            <input v-model="newQuota" type="number" min="0" step="any" placeholder="none" />
-          </label>
+          <FormField label="Quota (GiB)">
+            <Input v-model="newQuota" type="number" min="0" step="any" placeholder="none" class="w-40" />
+          </FormField>
           <template #help>
-            <p class="small">{{ QUOTA.intro }}</p>
+            <p class="text-sm">{{ QUOTA.intro }}</p>
             <ChoiceDetail :choice="quotaChoice(newQuota)" summary />
           </template>
         </HelpSection>
@@ -272,163 +284,167 @@ defineExpose({ load })
           :only="['standard', 'off']"
           :inherit="inherit(newParentDs, 'schedule')"
         />
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="busy">Create dataset</button>
+        <div>
+          <Button type="submit" :disabled="busy">Create dataset</Button>
         </div>
       </HelpForm>
     </form>
 
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <CardContent v-if="error" class="border-b py-4"><Notice kind="bad">{{ error }}</Notice></CardContent>
 
-    <div v-if="datasets.length" class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Dataset</th>
-            <th scope="col">Mounted on</th>
-            <th scope="col" class="num">Used</th>
-            <th scope="col" class="num">Available</th>
-            <th scope="col">Compression</th>
-            <th scope="col">Automatic snapshots</th>
-            <th scope="col" class="num">Snapshots</th>
-          </tr>
-        </thead>
-        <tbody>
-          <template v-for="d in datasets" :key="d.name">
-            <tr :class="['row', { 'row--open': open === d.name }]" @click="toggle(d)">
-              <th scope="row" :style="{ '--depth': depth(d.name) }">
-                <button type="button" class="tree" :title="d.name" :aria-expanded="open === d.name">
-                  <Icon name="chevron" />
-                  <span class="mono">{{ depth(d.name) ? leaf(d.name) : d.name }}</span>
+    <Table v-if="datasets.length">
+      <TableHeader>
+        <TableRow>
+          <TableHead class="w-full">Dataset</TableHead>
+          <TableHead :class="hide.mount">Mounted on</TableHead>
+          <TableHead class="text-right">Used</TableHead>
+          <TableHead :class="[hide.avail, 'text-right']">Available</TableHead>
+          <TableHead :class="hide.settings">Compression</TableHead>
+          <TableHead :class="hide.settings">Automatic snapshots</TableHead>
+          <TableHead :class="[hide.snaps, 'text-right']">Snapshots</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <template v-for="d in datasets" :key="d.name">
+          <TableRow class="cursor-pointer" :data-state="open === d.name ? 'selected' : undefined" @click="toggle(d)">
+            <TableCell>
+              <div :style="{ marginLeft: `${depth(d.name) * 1.25}rem` }">
+                <button type="button" data-slot="tree" class="inline-flex items-center gap-1.5 text-left" :title="d.name" :aria-expanded="open === d.name">
+                  <ChevronRight :class="['size-4 shrink-0 text-muted-foreground transition-transform', { 'rotate-90': open === d.name }]" aria-hidden="true" />
+                  <span class="font-mono font-semibold break-all">{{ depth(d.name) ? leaf(d.name) : d.name }}</span>
                 </button>
-                <span v-if="d.quota" class="sub">quota {{ bytes(d.quota) }}</span>
-              </th>
-              <td>
-                <span v-if="d.mountpoint" :class="['mono', { muted: !d.mounted }]">{{ d.mountpoint }}</span>
-                <span v-if="d.mountpoint && !d.mounted" class="sub">not mounted</span>
-                <span v-if="!d.mountpoint" class="muted">{{ d.type === 'volume' ? 'volume' : 'not mounted' }}</span>
-              </td>
-              <td class="num">{{ bytes(d.used) }}</td>
-              <td class="num">{{ bytes(d.available) }}</td>
-              <td>
-                {{ d.compression.value }}
-                <span v-if="d.compression.source === 'inherited'" class="sub">inherited</span>
-              </td>
-              <td>
-                <span :class="{ muted: schedule(d.schedule.value) === 'off' }">{{ schedule(d.schedule.value) }}</span>
-                <span v-if="d.schedule.source === 'inherited'" class="sub">from {{ d.schedule.from }}</span>
-              </td>
-              <td class="num">{{ snapsOf(d.name).length }}</td>
-            </tr>
-            <tr v-if="open === d.name && current" class="detail">
-              <td colspan="7">
-                <HelpForm>
+                <span class="block pl-5.5">
+                  <span v-if="d.quota" :class="sub">quota {{ bytes(d.quota) }}</span>
+                  <span v-if="d.mountpoint" :class="cn(sub, 'font-mono break-all md:hidden')">{{ d.mountpoint }}<template v-if="!d.mounted">, not mounted</template></span>
+                </span>
+              </div>
+            </TableCell>
+            <TableCell :class="hide.mount">
+              <span v-if="d.mountpoint" :class="cn('font-mono text-sm break-all', { 'text-muted-foreground': !d.mounted })">{{ d.mountpoint }}</span>
+              <span v-if="d.mountpoint && !d.mounted" :class="sub">not mounted</span>
+              <span v-if="!d.mountpoint" class="text-muted-foreground">{{ d.type === 'volume' ? 'volume' : 'not mounted' }}</span>
+            </TableCell>
+            <TableCell :class="num">{{ bytes(d.used) }}</TableCell>
+            <TableCell :class="[hide.avail, num]">{{ bytes(d.available) }}</TableCell>
+            <TableCell :class="hide.settings">
+              {{ d.compression.value }}
+              <span v-if="d.compression.source === 'inherited'" :class="sub">inherited</span>
+            </TableCell>
+            <TableCell :class="hide.settings">
+              <span :class="{ 'text-muted-foreground': schedule(d.schedule.value) === 'off' }">{{ schedule(d.schedule.value) }}</span>
+              <span v-if="d.schedule.source === 'inherited'" :class="sub">from {{ d.schedule.from }}</span>
+            </TableCell>
+            <TableCell :class="[hide.snaps, num]">{{ snapsOf(d.name).length }}</TableCell>
+          </TableRow>
+          <TableRow v-if="open === d.name && current" class="hover:bg-transparent">
+            <TableCell colspan="7" class="bg-muted/30 p-4!">
+              <HelpForm>
                 <template #intro>
                   <p>Settings of {{ current.name }}. Datasets inside it follow them unless they set their own.</p>
-                  <p class="muted">A new compression applies to what is written from now on; data already there keeps the one it was written with.</p>
+                  <p class="text-muted-foreground">A new compression applies to what is written from now on; data already there keeps the one it was written with.</p>
                 </template>
-                <div class="detail__grid">
+                <div class="grid gap-8">
                   <section>
-                    <h3 class="eyebrow">Settings</h3>
-                    <form class="form-stack" @submit.prevent="save(current)">
-                      <ChoicePicker v-model="editCompression" :topic="COMPRESSION" label="Compression" name="compression" :inherit="inherit(parentOf(current), 'compression')" />
+                    <h3 :class="eyebrow">Settings</h3>
+                    <form class="grid gap-5" @submit.prevent="save(current)">
+                      <ChoicePicker
+                        v-model="editCompression"
+                        :topic="COMPRESSION"
+                        label="Compression"
+                        name="compression"
+                        :inherit="inherit(parentOf(current), 'compression')"
+                      />
                       <ChoicePicker v-model="editAtime" :topic="ATIME" label="Access times" name="atime" :inherit="inherit(parentOf(current), 'atime')" />
                       <HelpSection title="Quota">
-                        <label class="field">
-                          Quota (GiB)
-                          <input v-model="editQuota" type="number" min="0" step="any" placeholder="none" />
-                        </label>
+                        <FormField label="Quota (GiB)">
+                          <Input v-model="editQuota" type="number" min="0" step="any" placeholder="none" class="w-40" />
+                        </FormField>
                         <template #help>
-                          <p class="small">{{ QUOTA.intro }}</p>
+                          <p class="text-sm">{{ QUOTA.intro }}</p>
                           <ChoiceDetail :choice="quotaChoice(editQuota)" summary />
                         </template>
                       </HelpSection>
-                      <div class="form-row">
-                        <button type="submit" :disabled="busy">Save settings</button>
+                      <div>
+                        <Button type="submit" variant="outline" :disabled="busy">Save settings</Button>
                       </div>
                     </form>
                   </section>
 
                   <section>
-                    <h3 class="eyebrow">Automatic snapshots</h3>
-                    <form class="form-stack" @submit.prevent="saveSchedule(current)">
+                    <h3 :class="eyebrow">Automatic snapshots</h3>
+                    <form class="grid gap-5" @submit.prevent="saveSchedule(current)">
                       <ChoicePicker v-model="editSchedule" :topic="SNAPSHOTS" label="Schedule" name="schedule" :inherit="inherit(parentOf(current), 'schedule')">
                         <template #help>
-                          <p class="small muted">
-                            Taken every hour, for this dataset and the ones inside it<template v-if="inheritedSchedule(current) !== 'off'"> (now: {{ inheritedSchedule(current) }})</template>. Past the number to keep, the oldest automatic snapshot goes; snapshots
-                            taken by hand are never removed.
+                          <p class="text-sm text-muted-foreground">
+                            Taken every hour, for this dataset and the ones inside it<template v-if="inheritedSchedule(current) !== 'off'">
+                              (now: {{ inheritedSchedule(current) }})</template
+                            >. Past the number to keep, the oldest automatic snapshot goes; snapshots taken by hand are never removed.
                           </p>
                         </template>
                       </ChoicePicker>
-                      <div v-if="editSchedule === 'custom'" class="form-row">
-                        <label v-for="k in SNAPSHOT_KINDS" :key="k" class="field keep">
-                          Keep {{ k }}
-                          <input v-model.number="keep[k]" type="number" min="0" max="1000" step="1" />
-                        </label>
+                      <div v-if="editSchedule === 'custom'" class="flex flex-wrap gap-3">
+                        <FormField v-for="k in SNAPSHOT_KINDS" :key="k" :label="`Keep ${k}`">
+                          <Input v-model.number="keep[k]" type="number" min="0" max="1000" step="1" class="w-24" />
+                        </FormField>
                       </div>
-                      <div class="form-row">
-                        <button type="submit" :disabled="busy">Save schedule</button>
+                      <div>
+                        <Button type="submit" variant="outline" :disabled="busy">Save schedule</Button>
                       </div>
                     </form>
                   </section>
 
-                  <section>
-                    <h3 class="eyebrow">Snapshots</h3>
-                    <div v-if="snapsOf(current.name).length" class="mini scroll">
-                      <table>
-                        <tbody>
-                          <tr v-for="s in snapsOf(current.name)" :key="s.name">
-                            <th scope="row" class="mono">@{{ s.snapshot }}</th>
-                            <td class="muted">{{ ago(s.created) }}</td>
-                            <td class="num">{{ bytes(s.used) }} own</td>
-                            <td class="num">
-                              <button type="button" class="danger compact" :disabled="busy" @click="removeSnapshot(s)">Destroy</button>
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                    <p v-else class="muted">No snapshots yet.</p>
+                  <section class="grid gap-4">
+                    <h3 :class="cn(eyebrow, 'mb-0')">Snapshots</h3>
+                    <ul v-if="snapsOf(current.name).length" class="max-h-72 divide-y overflow-auto rounded-lg border bg-card">
+                      <li v-for="s in snapsOf(current.name)" :key="s.name" class="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm">
+                        <span class="min-w-0 flex-1 font-mono font-semibold break-all">@{{ s.snapshot }}</span>
+                        <span class="text-muted-foreground">{{ ago(s.created) }}</span>
+                        <span class="tabular-nums">{{ bytes(s.used) }} own</span>
+                        <Button variant="ghost" size="sm" class="text-bad" :disabled="busy" @click="removeSnapshot(s)">Destroy</Button>
+                      </li>
+                    </ul>
+                    <p v-else class="text-muted-foreground">No snapshots yet.</p>
                     <HelpSection title="Snapshots">
-                    <form class="form-row" @submit.prevent="snap(current)">
-                      <label class="field field--grow">
-                        New snapshot
-                        <input v-model="snapName" required pattern="[A-Za-z0-9_.:\-]+" />
-                      </label>
-                      <label v-if="childrenOf(current.name).length" class="check">
-                        <input v-model="snapRecursive" type="checkbox" /> also of the {{ childrenOf(current.name).length }} datasets inside
-                      </label>
-                      <button type="submit" :disabled="busy">Take snapshot</button>
-                    </form>
+                      <form class="flex flex-wrap items-end gap-3" @submit.prevent="snap(current)">
+                        <FormField label="New snapshot" class="min-w-48 flex-1">
+                          <Input v-model="snapName" required pattern="[A-Za-z0-9_.:\-]+" />
+                        </FormField>
+                        <label v-if="childrenOf(current.name).length" class="flex h-8 items-center gap-2 text-sm">
+                          <Checkbox v-model="snapRecursive" /> also of the {{ childrenOf(current.name).length }} datasets inside
+                        </label>
+                        <Button type="submit" variant="outline" :disabled="busy">Take snapshot</Button>
+                      </form>
                       <template #help>
-                        <p>A snapshot keeps the dataset as it is at that moment. It takes no space at first; it grows as files it holds are changed or deleted ("own" is what destroying it frees).</p>
-                        <p class="muted">Snapshots taken by hand stay until you destroy them; only automatic ones (byonas-...) are removed by the schedule.</p>
+                        <p>
+                          A snapshot keeps the dataset as it is at that moment. It takes no space at first; it grows as files it holds are changed or deleted ("own"
+                          is what destroying it frees).
+                        </p>
+                        <p class="text-muted-foreground">Snapshots taken by hand stay until you destroy them; only automatic ones (byonas-...) are removed by the schedule.</p>
                       </template>
                     </HelpSection>
                   </section>
 
-                  <section v-if="current.name.includes('/')" class="danger-zone">
-                    <h3 class="eyebrow">Destroy</h3>
-                    <form class="form-row" @submit.prevent="destroy(current)">
-                      <label class="field field--grow">
-                        <span>Type <code>{{ current.name }}</code> to destroy it and all its data</span>
-                        <input v-model="confirmName" autocomplete="off" spellcheck="false" />
+                  <section v-if="current.name.includes('/')" class="rounded-lg border border-bad/40 p-4">
+                    <h3 :class="cn(eyebrow, 'text-bad')">Destroy</h3>
+                    <form class="flex flex-wrap items-end gap-3" @submit.prevent="destroy(current)">
+                      <label class="grid min-w-48 flex-1 gap-1.5 text-sm font-medium">
+                        <span>Type <code class="font-mono">{{ current.name }}</code> to destroy it and all its data</span>
+                        <Input v-model="confirmName" autocomplete="off" spellcheck="false" />
                       </label>
-                      <label v-if="snapsOf(current.name).length || childrenOf(current.name).length" class="check">
-                        <input v-model="destroyRecursive" type="checkbox" />
+                      <label v-if="snapsOf(current.name).length || childrenOf(current.name).length" class="flex h-8 items-center gap-2 text-sm">
+                        <Checkbox v-model="destroyRecursive" />
                         with its {{ snapsOf(current.name).length }} snapshots and {{ childrenOf(current.name).length }} datasets inside
                       </label>
-                      <button type="submit" class="danger" :disabled="busy || confirmName !== current.name">Destroy</button>
+                      <Button type="submit" variant="destructive" :disabled="busy || confirmName !== current.name">Destroy</Button>
                     </form>
                   </section>
                 </div>
-                </HelpForm>
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
-    <p v-else-if="!error" class="empty">No datasets.</p>
-  </section>
+              </HelpForm>
+            </TableCell>
+          </TableRow>
+        </template>
+      </TableBody>
+    </Table>
+    <p v-else-if="!error" class="p-8 text-center text-muted-foreground">No datasets.</p>
+  </Card>
 </template>

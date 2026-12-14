@@ -23,7 +23,18 @@ import ChoicePicker from './ChoicePicker.vue'
 import EditDialog from './EditDialog.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
-import Icon from './Icon.vue'
+import { Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { cn } from '@/lib/utils'
+import FormField from './components/FormField.vue'
+import ListCheck from './components/ListCheck.vue'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import InstallButton from './InstallButton.vue'
 import { useLive } from './live'
 
@@ -240,7 +251,7 @@ async function removeUser(u: SmbUser) {
   }
 }
 
-function state(s: SmbShare): { text: string; cls: string; title: string } {
+function state(s: SmbShare): { text: string; cls: StateKind; title: string } {
   if (s.missing) return { text: 'Folder missing', cls: 'bad', title: `${s.path} is not a folder on this machine` }
   if (!status.value?.running) return { text: 'Not served', cls: 'warn', title: 'Samba (smbd) is not running' }
   return { text: 'Shared', cls: 'ok', title: 'In smb.conf, which smbd reads' }
@@ -367,66 +378,69 @@ const groupsOf = (u: SmbUser) => groups.value.filter((g) => g.members.includes(u
 
 useLive(load, 15_000)
 defineExpose({ load })
+
+const sub = 'block text-xs font-normal text-muted-foreground'
+const code = 'font-mono text-xs break-all'
+const check = 'flex items-center gap-2 text-sm'
+// On a phone every row is a block of its own: name and state on top.
+const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4 max-md:[&>td]:p-0!'
+const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-start'
 </script>
 
 <template>
-  <section v-if="part === 'shares'" class="card">
-    <header class="card__head">
-      <div>
-        <h2>SMB</h2>
-        <p class="muted small">For Windows, macOS, phones and TVs. Kept in /etc/samba/smb.conf.</p>
-      </div>
-      <div class="actions">
-        <button type="button" :disabled="!status?.installed || !!editing?.isNew" @click="startNew"><Icon name="plus" />New share</button>
-      </div>
-    </header>
-    <div v-if="error || (status && !(status.installed && status.running))" class="card__body">
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <div v-if="status && !status.installed" class="callout callout--warn">
+  <Card v-if="part === 'shares'" class="gap-0 pb-0">
+    <CardHeader class="border-b">
+      <CardTitle class="font-semibold">SMB</CardTitle>
+      <CardDescription>For Windows, macOS, phones and TVs. Kept in /etc/samba/smb.conf.</CardDescription>
+      <CardAction>
+        <Button variant="outline" :disabled="!status?.installed || !!editing?.isNew" @click="startNew"><Plus />New share</Button>
+      </CardAction>
+    </CardHeader>
+    <CardContent v-if="error || (status && !(status.installed && status.running))" class="grid gap-3 border-b py-4">
+      <Notice v-if="error" kind="bad">{{ error }}</Notice>
+      <Notice v-if="status && !status.installed" kind="warn">
         <p>Samba is not installed.</p>
         <InstallButton name="samba" @done="load">samba</InstallButton>
-      </div>
-      <p v-else-if="status && !status.running" class="callout callout--warn">
-        Samba is installed but not running, so nothing is shared. On the NAS, as root: <code>systemctl enable --now smbd</code>
-      </p>
-    </div>
-    <div v-if="status?.shares.length" class="table-wrap">
-      <table class="shares">
-        <thead>
-          <tr>
-            <th scope="col">Share</th>
-            <th scope="col">Who</th>
-            <th scope="col">Status</th>
-            <th scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="s in status.shares" :key="s.line">
-            <th scope="row">
-              <strong>{{ s.name }}</strong> <span v-if="s.path" class="mono small">{{ s.path }}</span>
-              <span v-if="s.comment" class="sub">{{ s.comment }}</span>
-              <span v-if="!s.editable" class="sub">{{ s.why }}: line {{ s.line }}</span>
-            </th>
-            <td>
-              {{ who(s) }}
-              <span class="sub">{{ extras(s) }}</span>
-              <span v-if="noPassword(s.users).length" class="sub warn-text">No Samba password yet: {{ noPassword(s.users).join(', ') }}</span>
-            </td>
-            <td>
-              <span v-if="!s.special" :class="['badge', state(s).cls]" :title="state(s).title">{{ state(s).text }}</span>
-            </td>
-            <td class="row-actions">
-              <template v-if="s.editable">
-                <button type="button" class="ghost compact" :disabled="!!busy" @click="startEdit(s)">Edit</button>
-                <button type="button" class="ghost compact" :disabled="!!busy" @click="remove(s)">Remove</button>
-              </template>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p v-else-if="status?.installed" class="empty">No SMB shares yet: New share picks a folder and who may open it.</p>
-  </section>
+      </Notice>
+      <Notice v-else-if="status && !status.running" kind="warn">
+        Samba is installed but not running, so nothing is shared. On the NAS, as root: <code :class="code">systemctl enable --now smbd</code>
+      </Notice>
+    </CardContent>
+    <Table v-if="status?.shares.length" class="max-md:block">
+      <TableHeader class="max-md:hidden">
+        <TableRow>
+          <TableHead class="w-2/5">Share</TableHead>
+          <TableHead>Who</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead><span class="sr-only">Actions</span></TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody class="max-md:block">
+        <TableRow v-for="s in status.shares" :key="s.line" :class="row">
+          <TableCell>
+            <strong>{{ s.name }}</strong> <span v-if="s.path" class="font-mono text-xs break-all">{{ s.path }}</span>
+            <span v-if="s.comment" :class="sub">{{ s.comment }}</span>
+            <span v-if="!s.editable" :class="sub">{{ s.why }}: line {{ s.line }}</span>
+          </TableCell>
+          <TableCell class="max-md:col-span-2">
+            {{ who(s) }}
+            <span :class="sub">{{ extras(s) }}</span>
+            <span v-if="noPassword(s.users).length" :class="cn(sub, 'text-warn')">No Samba password yet: {{ noPassword(s.users).join(', ') }}</span>
+          </TableCell>
+          <TableCell class="max-md:col-start-2 max-md:row-start-1">
+            <StateBadge v-if="!s.special" :kind="state(s).cls" :title="state(s).title">{{ state(s).text }}</StateBadge>
+          </TableCell>
+          <TableCell class="max-md:col-span-2">
+            <div v-if="s.editable" :class="actions">
+              <Button variant="ghost" size="sm" :disabled="!!busy" @click="startEdit(s)">Edit</Button>
+              <Button variant="ghost" size="sm" :disabled="!!busy" @click="remove(s)">Remove</Button>
+            </div>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+    <p v-else-if="status?.installed" class="p-8 text-center text-muted-foreground">No SMB shares yet: New share picks a folder and who may open it.</p>
+  </Card>
 
   <EditDialog
     v-if="part === 'shares' && editing"
@@ -434,44 +448,44 @@ defineExpose({ load })
     subtitle="/etc/samba/smb.conf"
     @close="editing = null"
   >
-    <form class="modal__body" @submit.prevent="save">
+    <form class="p-5" @submit.prevent="save">
       <HelpForm>
         <template #intro>
           <p>A share lets other machines open a folder of the NAS over the network, with SMB: the way Windows shares files, and what macOS, phones and TVs speak too.</p>
           <p>
-            Windows: <code>{{ connect.windows }}</code> in Explorer. macOS: Go, Connect to Server, <code>{{ connect.mac }}</code>. Linux:
-            <code>{{ connect.linux }}</code>
+            Windows: <code :class="code">{{ connect.windows }}</code> in Explorer. macOS: Go, Connect to Server, <code :class="code">{{ connect.mac }}</code>. Linux:
+            <code :class="code">{{ connect.linux }}</code>
           </p>
-          <p class="muted">byonas writes one section in /etc/samba/smb.conf and has testparm check the file first; Samba reads it again right away.</p>
+          <p class="text-muted-foreground">byonas writes one section in /etc/samba/smb.conf and has testparm check the file first; Samba reads it again right away.</p>
         </template>
         <HelpSection v-if="editing.isNew" title="Name">
-          <label class="field">
-            Name
-            <input v-model="editing.name" required maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9 ._\-]*" placeholder="for example: Media" spellcheck="false" />
-          </label>
+          <FormField label="Name">
+            <Input v-model="editing.name" required maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9 ._\-]*" placeholder="for example: Media" spellcheck="false" />
+          </FormField>
           <template #help>
             <p>The name other machines see and type. Letters, digits, spaces, dots, dashes and underscores.</p>
-            <p class="muted">Short names without spaces are easiest to type in a path, such as {{ connect.windows }}.</p>
+            <p class="text-muted-foreground">Short names without spaces are easiest to type in a path, such as {{ connect.windows }}.</p>
           </template>
         </HelpSection>
         <HelpSection title="Folder">
-          <label class="field">
-            Folder
-            <input v-model.trim="editing.path" class="mono" list="smb-folders" required pattern="/.+" placeholder="for example: /tank/media" spellcheck="false" />
-          </label>
+          <FormField label="Folder">
+            <Input v-model.trim="editing.path" class="font-mono" list="smb-folders" required pattern="/.+" placeholder="for example: /tank/media" spellcheck="false" />
+          </FormField>
           <template #help>
             <p>The folder on the NAS to share; the suggestions are your datasets that no SMB share has yet.</p>
-            <p class="muted">A folder can be shared over NFS and SMB at the same time. Both then write in the same files, which works, but a file open on both sides at once has no lock that both respect.</p>
+            <p class="text-muted-foreground">
+              A folder can be shared over NFS and SMB at the same time. Both then write in the same files, which works, but a file open on both sides at once has
+              no lock that both respect.
+            </p>
           </template>
         </HelpSection>
         <datalist id="smb-folders">
           <option v-for="f in suggestions" :key="f" :value="f" />
         </datalist>
         <HelpSection title="Description">
-          <label class="field">
-            Description <span class="muted">(optional)</span>
-            <input v-model="editing.comment" maxlength="200" placeholder="for example: Films and series" />
-          </label>
+          <FormField label="Description (optional)">
+            <Input v-model="editing.comment" maxlength="200" placeholder="for example: Films and series" />
+          </FormField>
           <template #help>
             <p>Shown next to the name when someone browses the NAS. Leave it empty if the name says enough.</p>
           </template>
@@ -479,224 +493,219 @@ defineExpose({ load })
 
         <ChoicePicker v-model="editing.who" :topic="SMB_WHO" label="Who" name="smb-who" />
         <HelpSection v-if="editing.who === 'some'" title="Accounts">
-          <fieldset class="picker">
-            <legend>Accounts</legend>
-            <div class="checks">
-              <label v-for="u in accounts" :key="u.name" class="check">
-                <input v-model="editing.picked" type="checkbox" :value="u.name" />
-                {{ u.name }}
-                <span v-if="!u.samba" class="muted small">no Samba password yet</span>
-                <span v-else-if="u.disabled" class="muted small">switched off</span>
-              </label>
-            </div>
+          <fieldset class="grid gap-2">
+            <legend class="mb-2 text-sm font-medium">Accounts</legend>
+            <label v-for="u in accounts" :key="u.name" :class="check">
+              <ListCheck v-model="editing.picked" :value="u.name" />
+              {{ u.name }}
+              <span v-if="!u.samba" class="text-xs text-muted-foreground">no Samba password yet</span>
+              <span v-else-if="u.disabled" class="text-xs text-muted-foreground">switched off</span>
+            </label>
           </fieldset>
-          <label class="field">
-            Also <span class="muted">(groups as @group, separated by spaces)</span>
-            <input v-model="editing.extra" class="mono" placeholder="for example: @family" spellcheck="false" />
-          </label>
+          <FormField label="Also (groups as @group, separated by spaces)">
+            <Input v-model="editing.extra" class="font-mono" placeholder="for example: @family" spellcheck="false" />
+          </FormField>
           <template #help>
             <p>Tick the accounts that may open the share. A group (@family) lets in every account in that Linux group, now and later.</p>
-            <p class="muted">An account without a Samba password cannot log in yet: give it one under the Accounts tab.</p>
+            <p class="text-muted-foreground">An account without a Samba password cannot log in yet: give it one under the Accounts tab.</p>
           </template>
         </HelpSection>
         <ChoicePicker v-model="editing.tm" :topic="SMB_TIME_MACHINE" label="Kind" name="smb-tm" :disabled="tmOff" />
         <HelpSection v-if="editing.tm === 'on'" title="Maximum size">
-          <label class="field">
-            Maximum size <span class="muted">(optional)</span>
-            <input v-model="editing.tmMax" class="mono" pattern="[1-9][0-9]{0,5}[MGTmgt]" placeholder="for example: 1T" spellcheck="false" />
-          </label>
+          <FormField label="Maximum size (optional)">
+            <Input v-model="editing.tmMax" class="w-40 font-mono" pattern="[1-9][0-9]{0,5}[MGTmgt]" placeholder="for example: 1T" spellcheck="false" />
+          </FormField>
           <template #help>
             <p>When the backups reach this size, Time Machine removes the oldest ones. A number with M, G or T: 500G, 2T.</p>
-            <p class="muted">Empty: Time Machine keeps going until the pool is full, and then nothing else on the pool can grow either. A quota on the dataset is another way to cap it.</p>
+            <p class="text-muted-foreground">
+              Empty: Time Machine keeps going until the pool is full, and then nothing else on the pool can grow either. A quota on the dataset is another way to
+              cap it.
+            </p>
           </template>
         </HelpSection>
         <ChoicePicker v-model="editing.access" :topic="NFS_ACCESS" label="Access" name="smb-access" :disabled="roOff" />
         <ChoicePicker v-model="editing.files" :topic="SMB_FILES" label="Files" name="smb-files" />
         <HelpSection v-if="editing.files === 'group'" title="Group">
-          <label class="field">
-            Group
-            <select v-model="editing.group" required>
+          <FormField label="Group">
+            <NativeSelect v-model="editing.group" required class="w-full">
               <option value="" disabled>Pick a group</option>
               <option v-for="g in groups" :key="g.name" :value="g.name">
                 {{ g.name }}{{ g.members.length ? ` (${g.members.join(', ')})` : '' }}
               </option>
-            </select>
-          </label>
+            </NativeSelect>
+          </FormField>
           <template #help>
             <p>New files and folders go to this group, and its members may change them. Name the same group under Who (as @group) to let exactly these people in.</p>
-            <p class="muted">The list holds users and the groups made for people (gid 1000 and up). Make one under Accounts.</p>
+            <p class="text-muted-foreground">The list holds users and the groups made for people (gid 1000 and up). Make one under Accounts.</p>
           </template>
         </HelpSection>
         <ChoicePicker v-model="editing.listed" :topic="SMB_VISIBLE" label="Listed" name="smb-listed" />
 
-        <pre v-if="formError" class="error console">{{ formError }}</pre>
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="busy === 'save'">{{ busy === 'save' ? 'Saving…' : editing.isNew ? 'Share' : 'Save' }}</button>
-          <button type="button" class="ghost" @click="editing = null">Cancel</button>
+        <LogView v-if="formError" class="text-bad">{{ formError }}</LogView>
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" :disabled="busy === 'save'">{{ busy === 'save' ? 'Saving…' : editing.isNew ? 'Share' : 'Save' }}</Button>
+          <Button type="button" variant="ghost" @click="editing = null">Cancel</Button>
         </div>
       </HelpForm>
     </form>
   </EditDialog>
 
-  <section v-if="part === 'passwords' && status?.installed" class="card">
-    <header class="card__head">
-      <div>
-        <h2>Accounts</h2>
-        <p class="muted small">
-          SMB logs in with an account name and a password Samba keeps itself, apart from the Linux login. Only accounts with one can open an SMB share.
-          An account for the shares only cannot log in on the NAS itself.
-        </p>
+  <Card v-if="part === 'passwords' && status?.installed" class="gap-0 pb-0">
+    <CardHeader class="border-b">
+      <CardTitle class="font-semibold">Accounts</CardTitle>
+      <CardDescription>
+        SMB logs in with an account name and a password Samba keeps itself, apart from the Linux login. Only accounts with one can open an SMB share. An
+        account for the shares only cannot log in on the NAS itself.
+      </CardDescription>
+      <CardAction v-if="!newAcc">
+        <Button :disabled="!!busy" @click="startAccount"><Plus />New account</Button>
+      </CardAction>
+    </CardHeader>
+    <form v-if="newAcc" class="grid gap-4 border-b bg-muted/30 p-4" @submit.prevent="saveAccount">
+      <div class="grid gap-3 sm:grid-cols-2">
+        <FormField label="Account name">
+          <Input v-model="newAcc.name" required pattern="[a-z][a-z0-9_\-]{0,31}" autocomplete="off" spellcheck="false" placeholder="anna" />
+        </FormField>
+        <FormField label="Full name (optional)">
+          <Input v-model="newAcc.full" maxlength="100" autocomplete="off" placeholder="Anna de Vries" />
+        </FormField>
+        <FormField label="Samba password">
+          <Input v-model="newAcc.a" type="password" autocomplete="new-password" minlength="8" required />
+        </FormField>
+        <FormField label="Again">
+          <Input v-model="newAcc.b" type="password" autocomplete="new-password" minlength="8" required />
+        </FormField>
       </div>
-      <button v-if="!newAcc" type="button" class="primary" :disabled="!!busy" @click="startAccount"><Icon name="plus" />New account</button>
-    </header>
-    <form v-if="newAcc" class="card__body form-stack" @submit.prevent="saveAccount">
-      <div class="form-row">
-        <label class="field">
-          Account name
-          <input v-model="newAcc.name" required pattern="[a-z][a-z0-9_\-]{0,31}" autocomplete="off" spellcheck="false" placeholder="anna" />
-        </label>
-        <label class="field">
-          Full name <span class="muted">(optional)</span>
-          <input v-model="newAcc.full" maxlength="100" autocomplete="off" placeholder="Anna de Vries" />
-        </label>
-      </div>
-      <div class="form-row">
-        <label class="field">
-          Samba password
-          <input v-model="newAcc.a" type="password" autocomplete="new-password" minlength="8" required />
-        </label>
-        <label class="field">
-          Again
-          <input v-model="newAcc.b" type="password" autocomplete="new-password" minlength="8" required />
-        </label>
-      </div>
-      <fieldset v-if="groups.length" class="field">
-        <legend>Groups</legend>
-        <label v-for="g in groups" :key="g.name" class="check"><input v-model="newAcc.groups" type="checkbox" :value="g.name" /> {{ g.name }}</label>
+      <fieldset v-if="groups.length" class="grid gap-2">
+        <legend class="mb-2 text-sm font-medium">Groups</legend>
+        <label v-for="g in groups" :key="g.name" :class="check"><ListCheck v-model="newAcc.groups" :value="g.name" /> {{ g.name }}</label>
       </fieldset>
-      <p class="muted small">
-        Lower-case letters, digits, _ or -, starting with a letter. The account gets no home folder, cannot log in on the NAS and has no admin rights:
-        it only opens the shares it is given.
+      <p class="text-sm text-muted-foreground">
+        Lower-case letters, digits, _ or -, starting with a letter. The account gets no home folder, cannot log in on the NAS and has no admin rights: it only
+        opens the shares it is given.
       </p>
-      <p v-if="accError" class="error small">{{ accError }}</p>
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy === 'account'">{{ busy === 'account' ? 'Making…' : 'Make account' }}</button>
-        <button type="button" class="ghost" @click="newAcc = null">Cancel</button>
+      <p v-if="accError" class="text-sm text-bad">{{ accError }}</p>
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" :disabled="busy === 'account'">{{ busy === 'account' ? 'Making…' : 'Make account' }}</Button>
+        <Button type="button" variant="ghost" @click="newAcc = null">Cancel</Button>
       </div>
     </form>
-    <div v-if="accounts.length" class="table-wrap">
-      <table class="shares">
-        <thead>
-          <tr>
-            <th scope="col">Account</th>
-            <th scope="col">Samba password</th>
-            <th scope="col">Groups</th>
-            <th scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <template v-for="u in accounts" :key="u.name">
-            <tr>
-              <th scope="row">
-                <strong>{{ u.name }}</strong>
-                <span v-if="u.full_name" class="sub">{{ u.full_name }}</span>
-                <span class="sub muted">{{ u.share_only ? 'shares only' : 'can log in on the NAS' }}</span>
-              </th>
-              <td>
-                <span v-if="!u.samba" class="muted">none</span>
-                <span v-else-if="u.disabled" class="badge warn" title="pdbedit shows the account as disabled">Switched off</span>
-                <span v-else class="badge ok">Set</span>
-              </td>
-              <td>
-                <span v-if="groupsOf(u).length">{{ groupsOf(u).join(', ') }}</span>
-                <span v-else class="muted">none</span>
-              </td>
-              <td class="row-actions">
-                <button type="button" class="ghost compact" :disabled="!!busy" @click="startPassword(u)">{{ u.samba ? 'Change password' : 'Set password' }}</button>
-                <button v-if="u.share_only" type="button" class="ghost compact" :disabled="!!busy" @click="removeAccount(u)">Delete</button>
-                <button v-else-if="u.samba" type="button" class="ghost compact" :disabled="!!busy" @click="removeUser(u)">Remove password</button>
-              </td>
-            </tr>
-            <tr v-if="pwFor === u.name">
-              <td colspan="4">
-                <form class="form-row" @submit.prevent="savePassword">
-                  <input :value="u.name" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" />
-                  <label class="field">
-                    New Samba password for {{ u.name }}
-                    <input v-model="pw.a" type="password" autocomplete="new-password" minlength="8" required />
-                  </label>
-                  <label class="field">
-                    Again
-                    <input v-model="pw.b" type="password" autocomplete="new-password" minlength="8" required />
-                  </label>
-                  <button type="submit" class="primary" :disabled="busy === 'pw'">{{ busy === 'pw' ? 'Saving…' : 'Save' }}</button>
-                  <button type="button" class="ghost" @click="pwFor = ''">Cancel</button>
-                </form>
-                <p v-if="pwError" class="error small">{{ pwError }}</p>
-                <p v-if="!u.share_only" class="muted small">
-                  It may be the same as the Linux password, or not: SMB clients often keep it in their own keychain, so a separate one keeps the
-                  Linux login out of those.
-                </p>
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
-    <p v-else-if="!newAcc" class="empty">There are no accounts yet. Make one for each person who opens the shares.</p>
-  </section>
+    <Table v-if="accounts.length" class="max-md:block">
+      <TableHeader class="max-md:hidden">
+        <TableRow>
+          <TableHead class="w-full">Account</TableHead>
+          <TableHead>Samba password</TableHead>
+          <TableHead>Groups</TableHead>
+          <TableHead><span class="sr-only">Actions</span></TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody class="max-md:block">
+        <template v-for="u in accounts" :key="u.name">
+          <TableRow :class="row">
+            <TableCell>
+              <strong>{{ u.name }}</strong>
+              <span v-if="u.full_name" :class="sub">{{ u.full_name }}</span>
+              <span :class="sub">{{ u.share_only ? 'shares only' : 'can log in on the NAS' }}</span>
+            </TableCell>
+            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+              <span v-if="!u.samba" class="text-sm text-muted-foreground">no password</span>
+              <StateBadge v-else-if="u.disabled" kind="warn" title="pdbedit shows the account as disabled">Switched off</StateBadge>
+              <StateBadge v-else kind="ok">Set</StateBadge>
+            </TableCell>
+            <TableCell class="max-md:col-span-2 max-md:text-sm">
+              <span class="text-muted-foreground md:hidden">Groups: </span>
+              <span v-if="groupsOf(u).length">{{ groupsOf(u).join(', ') }}</span>
+              <span v-else class="text-muted-foreground">none</span>
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <div :class="actions">
+                <Button variant="ghost" size="sm" :disabled="!!busy" @click="startPassword(u)">{{ u.samba ? 'Change password' : 'Set password' }}</Button>
+                <Button v-if="u.share_only" variant="ghost" size="sm" :disabled="!!busy" @click="removeAccount(u)">Delete</Button>
+                <Button v-else-if="u.samba" variant="ghost" size="sm" :disabled="!!busy" @click="removeUser(u)">Remove password</Button>
+              </div>
+            </TableCell>
+          </TableRow>
+          <TableRow v-if="pwFor === u.name" class="hover:bg-transparent max-md:block">
+            <TableCell colspan="4" class="bg-muted/30 p-4! max-md:block">
+              <form class="flex flex-wrap items-end gap-3" @submit.prevent="savePassword">
+                <input :value="u.name" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" />
+                <FormField :label="`New Samba password for ${u.name}`" class="min-w-48 flex-1">
+                  <Input v-model="pw.a" type="password" autocomplete="new-password" minlength="8" required />
+                </FormField>
+                <FormField label="Again" class="min-w-48 flex-1">
+                  <Input v-model="pw.b" type="password" autocomplete="new-password" minlength="8" required />
+                </FormField>
+                <Button type="submit" :disabled="busy === 'pw'">{{ busy === 'pw' ? 'Saving…' : 'Save' }}</Button>
+                <Button type="button" variant="ghost" @click="pwFor = ''">Cancel</Button>
+              </form>
+              <p v-if="pwError" class="mt-2 text-sm text-bad">{{ pwError }}</p>
+              <p v-if="!u.share_only" class="mt-2 text-sm text-muted-foreground">
+                It may be the same as the Linux password, or not: SMB clients often keep it in their own keychain, so a separate one keeps the Linux login out of
+                those.
+              </p>
+            </TableCell>
+          </TableRow>
+        </template>
+      </TableBody>
+    </Table>
+    <p v-else-if="!newAcc" class="p-8 text-center text-muted-foreground">There are no accounts yet. Make one for each person who opens the shares.</p>
+  </Card>
 
-  <section v-if="part === 'passwords' && status?.installed" class="card">
-    <header class="card__head">
-      <div>
-        <h2>Groups</h2>
-        <p class="muted small">A share can be for a group (@family) instead of naming each account, and can give its files to a group.</p>
-      </div>
-      <button v-if="!grpEdit" type="button" class="ghost" :disabled="!!busy" @click="startGroup()"><Icon name="plus" />New group</button>
-    </header>
-    <form v-if="grpEdit" class="card__body form-stack" @submit.prevent="saveGroup">
-      <label v-if="grpEdit.isNew" class="field">
-        Group name
-        <input v-model="grpEdit.name" required pattern="[a-z][a-z0-9_\-]{0,31}" autocomplete="off" spellcheck="false" placeholder="family" />
-      </label>
-      <fieldset class="field">
-        <legend>Members of {{ grpEdit.isNew ? 'the new group' : grpEdit.name }}</legend>
-        <label v-for="u in accounts" :key="u.name" class="check" :title="grpEdit.primary.includes(u.name) ? `It is the own group of ${u.name}` : undefined">
-          <input v-model="grpEdit.members" type="checkbox" :value="u.name" :disabled="grpEdit.primary.includes(u.name)" /> {{ u.name }}
-          <span v-if="u.full_name" class="muted">{{ u.full_name }}</span>
+  <Card v-if="part === 'passwords' && status?.installed" class="gap-0 pb-0">
+    <CardHeader class="border-b">
+      <CardTitle class="font-semibold">Groups</CardTitle>
+      <CardDescription>A share can be for a group (@family) instead of naming each account, and can give its files to a group.</CardDescription>
+      <CardAction v-if="!grpEdit">
+        <Button variant="outline" :disabled="!!busy" @click="startGroup()"><Plus />New group</Button>
+      </CardAction>
+    </CardHeader>
+    <form v-if="grpEdit" class="grid gap-4 border-b bg-muted/30 p-4" @submit.prevent="saveGroup">
+      <FormField v-if="grpEdit.isNew" label="Group name">
+        <Input v-model="grpEdit.name" required pattern="[a-z][a-z0-9_\-]{0,31}" autocomplete="off" spellcheck="false" placeholder="family" class="sm:w-64" />
+      </FormField>
+      <fieldset class="grid gap-2">
+        <legend class="mb-2 text-sm font-medium">Members of {{ grpEdit.isNew ? 'the new group' : grpEdit.name }}</legend>
+        <label
+          v-for="u in accounts"
+          :key="u.name"
+          :class="check"
+          :title="grpEdit.primary.includes(u.name) ? `It is the own group of ${u.name}` : undefined"
+        >
+          <ListCheck v-model="grpEdit.members" :value="u.name" :disabled="grpEdit.primary.includes(u.name)" /> {{ u.name }}
+          <span v-if="u.full_name" class="text-muted-foreground">{{ u.full_name }}</span>
         </label>
       </fieldset>
-      <p class="muted small">A member who is logged in to a share now gets the change when it connects again.</p>
-      <p v-if="grpError" class="error small">{{ grpError }}</p>
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy === 'group'">{{ busy === 'group' ? 'Saving…' : grpEdit.isNew ? 'Make group' : 'Save' }}</button>
-        <button type="button" class="ghost" @click="grpEdit = null">Cancel</button>
+      <p class="text-sm text-muted-foreground">A member who is logged in to a share now gets the change when it connects again.</p>
+      <p v-if="grpError" class="text-sm text-bad">{{ grpError }}</p>
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" :disabled="busy === 'group'">{{ busy === 'group' ? 'Saving…' : grpEdit.isNew ? 'Make group' : 'Save' }}</Button>
+        <Button type="button" variant="ghost" @click="grpEdit = null">Cancel</Button>
       </div>
     </form>
-    <div v-if="groups.length" class="table-wrap">
-      <table class="shares">
-        <thead>
-          <tr>
-            <th scope="col">Group</th>
-            <th scope="col">Members</th>
-            <th scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="g in groups" :key="g.name">
-            <th scope="row"><strong>{{ g.name }}</strong></th>
-            <td>
-              <span v-if="g.members.length">{{ g.members.join(', ') }}</span>
-              <span v-else class="muted">nobody yet</span>
-            </td>
-            <td class="row-actions">
-              <button type="button" class="ghost compact" :disabled="!!busy" @click="startGroup(g)">Members</button>
-              <button v-if="g.name !== 'users' && !g.primary?.length" type="button" class="ghost compact" :disabled="!!busy" @click="removeGroup(g)">Delete</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p v-else-if="!grpEdit" class="empty">No groups for people yet.</p>
-  </section>
+    <Table v-if="groups.length">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Group</TableHead>
+          <TableHead class="w-full">Members</TableHead>
+          <TableHead><span class="sr-only">Actions</span></TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow v-for="g in groups" :key="g.name">
+          <TableCell class="font-semibold">{{ g.name }}</TableCell>
+          <TableCell>
+            <span v-if="g.members.length">{{ g.members.join(', ') }}</span>
+            <span v-else class="text-muted-foreground">nobody yet</span>
+          </TableCell>
+          <TableCell>
+            <div :class="actions">
+              <Button variant="ghost" size="sm" :disabled="!!busy" @click="startGroup(g)">Members</Button>
+              <Button v-if="g.name !== 'users' && !g.primary?.length" variant="ghost" size="sm" :disabled="!!busy" @click="removeGroup(g)">Delete</Button>
+            </div>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+    <p v-else-if="!grpEdit" class="p-8 text-center text-muted-foreground">No groups for people yet.</p>
+  </Card>
 </template>

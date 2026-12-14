@@ -6,7 +6,16 @@ import ChoicePicker from './ChoicePicker.vue'
 import EditDialog from './EditDialog.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
-import Icon from './Icon.vue'
+import { Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
+import PageHead from './components/PageHead.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import InstallButton from './InstallButton.vue'
 import SmbShares from './SmbShares.vue'
 import { useLive } from './live'
@@ -146,7 +155,7 @@ async function remove(e: NfsExport) {
 
 const ACCESS_WORDS: Record<string, string> = { rw: 'read and write', ro: 'read only' }
 
-function state(e: NfsExport): { text: string; cls: string; title: string } {
+function state(e: NfsExport): { text: string; cls: StateKind; title: string } {
   if (e.missing) return { text: 'Folder missing', cls: 'bad', title: `${e.path} is not a folder on this machine` }
   if (!status.value?.running) return { text: 'Not served', cls: 'warn', title: 'The NFS server is not running' }
   if (!e.active) return { text: 'Not active', cls: 'warn', title: 'In the file, but not in the server\'s export table: exportfs -ra loads it' }
@@ -156,19 +165,18 @@ function state(e: NfsExport): { text: string; cls: string; title: string } {
 const tab = useTab('shares', ['nfs', 'smb', 'passwords'] as const)
 
 useLive(load, 15_000)
+
+// On a phone every share is a block of its own: folder and state on top.
+const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4 max-md:[&>td]:p-0!'
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Shares</h1>
-      <p>
-        Folders other machines open over the network. NFS is what Linux and most media players speak; SMB is how Windows
-        shares files, and macOS, phones and TVs speak it too. byonas keeps both in their usual files and changes only the
-        shares you change here.
-      </p>
-    </div>
-  </header>
+  <PageHead title="Shares">
+    <p class="text-muted-foreground">
+      Folders other machines open over the network. NFS is what Linux and most media players speak; SMB is how Windows shares files, and macOS, phones and TVs
+      speak it too. byonas keeps both in their usual files and changes only the shares you change here.
+    </p>
+  </PageHead>
 
   <SubTabs
     page="shares"
@@ -181,134 +189,144 @@ useLive(load, 15_000)
   />
 
   <template v-if="tab === 'nfs'">
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <div v-if="status && !status.installed" class="callout callout--warn">
+    <Notice v-if="error" kind="bad">{{ error }}</Notice>
+    <Notice v-if="status && !status.installed" kind="warn">
       <p>The NFS server is not installed.</p>
       <InstallButton name="nfs-kernel-server" @done="load">nfs-kernel-server</InstallButton>
-    </div>
-    <p v-else-if="status && !status.running" class="callout callout--warn">
+    </Notice>
+    <Notice v-else-if="status && !status.running" kind="warn">
       The NFS server is installed but not running, so nothing is shared. On the NAS, as root:
-      <code>systemctl enable --now nfs-server</code>
-    </p>
+      <code class="font-mono text-xs">systemctl enable --now nfs-server</code>
+    </Notice>
 
     <EditDialog v-if="editing" :title="editing.isNew ? 'New NFS share' : `NFS share ${editing.path}`" subtitle="/etc/exports" @close="editing = null">
-      <form class="modal__body" @submit.prevent="save">
+      <form class="p-5" @submit.prevent="save">
         <HelpForm>
           <template #intro>
             <p>A share lets other machines mount a folder of the NAS over the network, with NFS. Each client is a machine or network with its own rights.</p>
-            <p>On a Linux client: <code>{{ mountCommand }}</code> (the folder in /mnt must exist).</p>
-            <p class="muted">byonas writes one line in /etc/exports and runs exportfs, which checks it; when it refuses, the old file is put back.</p>
+            <p>On a Linux client: <code class="font-mono text-xs break-all">{{ mountCommand }}</code> (the folder in /mnt must exist).</p>
+            <p class="text-muted-foreground">byonas writes one line in /etc/exports and runs exportfs, which checks it; when it refuses, the old file is put back.</p>
           </template>
           <HelpSection v-if="editing.isNew" title="Folder">
-            <label class="field">
-              Folder
-              <input v-model.trim="editing.path" class="mono" list="share-folders" required pattern="/.+" placeholder="for example: /tank/media" spellcheck="false" />
-            </label>
+            <FormField label="Folder">
+              <Input
+                v-model.trim="editing.path"
+                class="font-mono"
+                list="share-folders"
+                required
+                pattern="/.+"
+                placeholder="for example: /tank/media"
+                spellcheck="false"
+              />
+            </FormField>
             <template #help>
               <p>The folder on the NAS to share; the suggestions are your datasets.</p>
-              <p class="muted">A dataset of its own is best: it gets its own snapshots, quota and compression, and a share cannot reach past it into other datasets.</p>
+              <p class="text-muted-foreground">
+                A dataset of its own is best: it gets its own snapshots, quota and compression, and a share cannot reach past it into other datasets.
+              </p>
             </template>
           </HelpSection>
           <datalist id="share-folders">
             <option v-for="f in suggestions" :key="f" :value="f" />
           </datalist>
 
-          <section v-for="(r, i) in editing.rows" :key="i" class="svc">
-            <header class="svc__head">
+          <section v-for="(r, i) in editing.rows" :key="i" class="grid gap-5 rounded-lg border p-4">
+            <header class="flex items-center justify-between gap-3">
               <strong>Client {{ i + 1 }}</strong>
-              <button v-if="editing.rows.length > 1" type="button" class="ghost compact" @click="editing.rows.splice(i, 1)">Remove client</button>
+              <Button v-if="editing.rows.length > 1" type="button" variant="ghost" size="sm" @click="editing.rows.splice(i, 1)">Remove client</Button>
             </header>
             <ChoicePicker :model-value="r.kind" :topic="NFS_WHO" label="Who" :name="`who-${i}`" @update:model-value="(k: string) => setKind(r, k)" />
             <HelpSection v-if="r.kind !== 'everyone'" :title="r.kind === 'network' ? 'Network' : 'Address'">
-              <label class="field">
-                {{ r.kind === 'network' ? 'Network' : 'Address or host name' }}
-                <input
+              <FormField :label="r.kind === 'network' ? 'Network' : 'Address or host name'">
+                <Input
                   v-model.trim="r.client.host"
-                  class="mono"
+                  class="font-mono"
                   spellcheck="false"
+                  :aria-invalid="!!hostProblem(r, i) || undefined"
                   :placeholder="r.kind === 'network' ? '192.168.1.0/24' : '192.168.1.20 or tv.lan'"
                 />
-                <span v-if="hostProblem(r, i)" class="small bad-text">{{ hostProblem(r, i) }}</span>
-              </label>
+                <template v-if="hostProblem(r, i)" #hint><span class="text-bad">{{ hostProblem(r, i) }}</span></template>
+              </FormField>
               <template #help>
-                <p v-if="r.kind === 'network'">A network as address/prefix: 192.168.1.0/24 is every address from 192.168.1.0 to 192.168.1.255. A wildcard such as *.lan also works, for names the NAS can look up.</p>
+                <p v-if="r.kind === 'network'">
+                  A network as address/prefix: 192.168.1.0/24 is every address from 192.168.1.0 to 192.168.1.255. A wildcard such as *.lan also works, for names
+                  the NAS can look up.
+                </p>
                 <p v-else>One address, or a host name the NAS can look up. Give the machine a fixed address in your router, or a changed address locks it out.</p>
               </template>
             </HelpSection>
             <ChoicePicker v-model="r.client.access" :topic="NFS_ACCESS" label="Access" :name="`access-${i}`" />
             <ChoicePicker v-model="r.client.squash" :topic="NFS_SQUASH" label="Users" :name="`squash-${i}`" />
-            <p v-if="r.client.squash === 'no_root_squash' && r.kind !== 'host'" class="callout callout--warn">
-              Root stays root for {{ r.kind === 'everyone' ? 'every machine' : 'every machine in this network' }}: anyone with
-              root on one of them owns this share.
-            </p>
+            <Notice v-if="r.client.squash === 'no_root_squash' && r.kind !== 'host'" kind="warn">
+              Root stays root for {{ r.kind === 'everyone' ? 'every machine' : 'every machine in this network' }}: anyone with root on one of them owns this share.
+            </Notice>
             <ChoicePicker v-model="r.client.writes" :topic="NFS_WRITES" label="Writes" :name="`writes-${i}`" />
-            <p v-if="r.client.other.length" class="muted small">Also kept for this client: {{ r.client.other.join(', ') }}.</p>
+            <p v-if="r.client.other.length" class="text-sm text-muted-foreground">Also kept for this client: {{ r.client.other.join(', ') }}.</p>
           </section>
 
           <div>
-            <button type="button" class="compact" @click="addClient"><Icon name="plus" />Add client</button>
+            <Button type="button" variant="outline" size="sm" @click="addClient"><Plus />Add client</Button>
           </div>
 
-          <pre v-if="formError" class="error console">{{ formError }}</pre>
-          <div class="form-row">
-            <button type="submit" class="primary" :disabled="busy === 'save'">{{ busy === 'save' ? 'Saving…' : editing.isNew ? 'Share' : 'Save' }}</button>
-            <button type="button" class="ghost" @click="editing = null">Cancel</button>
+          <LogView v-if="formError" class="text-bad">{{ formError }}</LogView>
+          <div class="flex flex-wrap gap-2">
+            <Button type="submit" :disabled="busy === 'save'">{{ busy === 'save' ? 'Saving…' : editing.isNew ? 'Share' : 'Save' }}</Button>
+            <Button type="button" variant="ghost" @click="editing = null">Cancel</Button>
           </div>
         </HelpForm>
       </form>
     </EditDialog>
 
-    <section v-if="status" class="card">
-      <header class="card__head">
-        <div>
-          <h2>NFS</h2>
-          <p class="muted small">For Linux, macOS and media players. Kept in /etc/exports.</p>
-        </div>
-        <div class="actions">
-          <button type="button" :disabled="!status.installed || !!editing?.isNew" @click="startNew"><Icon name="plus" />New share</button>
-        </div>
-      </header>
-      <div v-if="status.exports.length" class="table-wrap">
-        <table class="shares">
-          <thead>
-            <tr>
-              <th scope="col">Folder</th>
-              <th scope="col">Who</th>
-              <th scope="col">Status</th>
-              <th scope="col"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="e in status.exports" :key="e.file + e.line">
-              <th scope="row">
-                <span class="mono">{{ e.path }}</span>
-                <span v-if="!e.editable" class="sub">{{ e.why }}{{ e.file === '/etc/exports' ? `: line ${e.line}` : '' }}</span>
-              </th>
-              <td>
-                <ul class="clients">
-                  <li v-for="c in e.clients" :key="c.host">
-                    <span class="mono">{{ c.host }}</span>
-                    <span class="muted small">
-                      {{ ACCESS_WORDS[c.access] }}<template v-if="c.squash !== 'root_squash'">, {{ c.squash === 'all_squash' ? 'everyone one user' : 'root stays root' }}</template><template v-if="c.writes === 'async'">, async</template>
-                    </span>
-                  </li>
-                </ul>
-              </td>
-              <td>
-                <span :class="['badge', state(e).cls]" :title="state(e).title">{{ state(e).text }}</span>
-              </td>
-              <td class="row-actions">
-                <template v-if="e.editable">
-                  <button type="button" class="ghost compact" :disabled="!!busy" @click="startEdit(e)">Edit</button>
-                  <button type="button" class="ghost compact" :disabled="!!busy" @click="remove(e)">Remove</button>
-                </template>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else class="empty">Nothing is shared over NFS yet{{ status.installed ? ': New share picks a folder and who may mount it.' : '.' }}</p>
-    </section>
+    <Card v-if="status" class="gap-0 pb-0">
+      <CardHeader class="border-b">
+        <CardTitle class="font-semibold">NFS</CardTitle>
+        <CardDescription>For Linux, macOS and media players. Kept in /etc/exports.</CardDescription>
+        <CardAction>
+          <Button variant="outline" :disabled="!status.installed || !!editing?.isNew" @click="startNew"><Plus />New share</Button>
+        </CardAction>
+      </CardHeader>
+      <Table v-if="status.exports.length" class="max-md:block">
+        <TableHeader class="max-md:hidden">
+          <TableRow>
+            <TableHead class="w-2/5">Folder</TableHead>
+            <TableHead>Who</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead><span class="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody class="max-md:block">
+          <TableRow v-for="e in status.exports" :key="e.file + e.line" :class="row">
+            <TableCell>
+              <span class="font-mono font-semibold break-all">{{ e.path }}</span>
+              <span v-if="!e.editable" class="block text-xs text-muted-foreground">{{ e.why }}{{ e.file === '/etc/exports' ? `: line ${e.line}` : '' }}</span>
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <ul class="grid gap-1">
+                <li v-for="c in e.clients" :key="c.host">
+                  <span class="font-mono break-all">{{ c.host }}</span>
+                  <span class="text-xs text-muted-foreground">
+                    {{ ACCESS_WORDS[c.access] }}<template v-if="c.squash !== 'root_squash'">, {{ c.squash === 'all_squash' ? 'everyone one user' : 'root stays root' }}</template
+                    ><template v-if="c.writes === 'async'">, async</template>
+                  </span>
+                </li>
+              </ul>
+            </TableCell>
+            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+              <StateBadge :kind="state(e).cls" :title="state(e).title">{{ state(e).text }}</StateBadge>
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <div v-if="e.editable" class="flex justify-end gap-1 max-md:justify-start">
+                <Button variant="ghost" size="sm" :disabled="!!busy" @click="startEdit(e)">Edit</Button>
+                <Button variant="ghost" size="sm" :disabled="!!busy" @click="remove(e)">Remove</Button>
+              </div>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      <p v-else class="p-8 text-center text-muted-foreground">
+        Nothing is shared over NFS yet{{ status.installed ? ': New share picks a folder and who may mount it.' : '.' }}
+      </p>
+    </Card>
   </template>
 
   <SmbShares v-else :part="tab === 'smb' ? 'shares' : 'passwords'" @unauthorized="emit('unauthorized')" />

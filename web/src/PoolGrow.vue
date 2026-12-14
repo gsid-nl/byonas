@@ -6,6 +6,11 @@ import { bytes } from './format'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import DiskPicker from './DiskPicker.vue'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { NativeSelect } from '@/components/ui/native-select'
+import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
 
 // Growing a pool: the ways its layout allows, each with what it costs and
 // gives, then the disks to use.
@@ -104,31 +109,33 @@ const targetName = (v: Vdev) => (v.children?.length ? `${v.name} (${v.children.l
 </script>
 
 <template>
-  <form class="card__inset card__body" @submit.prevent="apply">
+  <form class="border-b bg-muted/30 p-4" @submit.prevent="apply">
     <HelpForm>
       <template #intro>
         <p>A pool grows in the ways its layout allows.</p>
-        <p class="muted">Not everything comes out again: a RAID-Z group added to a pool stays for good, and in a pool with RAID-Z so does any other group. Cache, log and spare devices can always be removed.</p>
+        <p class="text-muted-foreground">
+          Not everything comes out again: a RAID-Z group added to a pool stays for good, and in a pool with RAID-Z so does any other group. Cache, log and
+          spare devices can always be removed.
+        </p>
       </template>
       <ChoicePicker v-model="how" :topic="topic" label="How to grow it" :name="`grow-${pool.name}`" cards :facts="facts" />
 
-      <label v-if="targets.length > 1" class="field">
-        {{ how === 'expand' ? 'Group to expand' : 'Attach to' }}
-        <select v-model="target">
+      <FormField v-if="targets.length > 1" :label="how === 'expand' ? 'Group to expand' : 'Attach to'">
+        <NativeSelect v-model="target" class="w-full">
           <option v-for="v in targets" :key="v.name" :value="v.name">{{ targetName(v) }}</option>
-        </select>
-      </label>
+        </NativeSelect>
+      </FormField>
 
       <DiskPicker v-model="chosen" :disks="free" :max="need[how][1]" />
 
-      <pre v-if="error" class="error console">{{ error }}</pre>
-      <div class="form-row">
-        <span v-if="problem" class="muted small">{{ problem }}</span>
-        <label v-else class="check"><input v-model="sure" type="checkbox" /> Erase everything on {{ chosen.join(', ') }}</label>
-        <span class="actions">
-          <button type="button" class="ghost" @click="emit('cancel')">Cancel</button>
-          <button type="submit" class="primary" :disabled="!!problem || !sure || busy">{{ busy ? 'Working…' : 'Add to pool' }}</button>
-        </span>
+      <LogView v-if="error" class="text-bad">{{ error }}</LogView>
+      <div class="flex flex-wrap items-center gap-3">
+        <span v-if="problem" class="text-sm text-muted-foreground">{{ problem }}</span>
+        <label v-else class="flex items-center gap-2 text-sm"><Checkbox v-model="sure" /> Erase everything on {{ chosen.join(', ') }}</label>
+        <div class="ml-auto flex gap-2">
+          <Button type="button" variant="ghost" @click="emit('cancel')">Cancel</Button>
+          <Button type="submit" :disabled="!!problem || !sure || busy">{{ busy ? 'Working…' : 'Add to pool' }}</Button>
+        </div>
       </div>
     </HelpForm>
   </form>
