@@ -40,7 +40,7 @@ plan is in [docs/plan.md](docs/plan.md); the build is written up step by step on
 byonas needs Debian 13 (trixie) on amd64. One command checks the machine, downloads the newest
 release, checks it against the release's `SHA256SUMS` and installs it with apt:
 
-    curl -fsSL https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
+    curl -fsSL https://raw.githubusercontent.com/gsid-nl/byonas/main/scripts/install.sh | sudo sh
 
 (`wget -qO-` instead of `curl -fsSL` works too; without sudo, become root with `su -` and end in
 `| sh`.) Nothing changes before every check has passed. Besides the package, the script turns on
