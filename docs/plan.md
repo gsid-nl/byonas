@@ -95,6 +95,27 @@ small agent on each machine.
   in with the token of `rclone authorize`), tasks as systemd timers (every 5 minutes at the
   most often, up, down, or both ways without deletes), progress from rclone's JSON stats, and a
   mail when a run fails. Near real time through file watching comes after that.
+- **Folder sync between a machine and the NAS**: decided 2026-12-14, a sync of byonas's own in
+  byonas-agent (not Syncthing, not rclone bisync). The agent drives it. Each round it compares
+  the folder on the machine, the folder on the NAS and the archive (both sides as they were
+  after the last round, each with its own sizes and times) path by path:
+  - changed on one side: copied to the other; deleted on one side and unchanged on the other:
+    deleted there too, into a trash (`.byonas-trash` on the NAS, the agent's own on the
+    machine), kept 30 days;
+  - a change wins over a delete; changed on both sides: the same content (sha256) is fine,
+    else both are kept: the machine's version becomes `name (conflict HOST date time).ext`;
+  - the first round brings both sides together and deletes nothing;
+  - a round that would delete more than half of what was synced (from 50 paths up) or more
+    than 1000 stops and asks in byonas first: an emptied or unmounted folder looks like that.
+
+  Files go whole, to a temporary name next to the target, checked (size and sha256) before
+  the rename. Near real time: inotify on the machine; on the NAS a watcher wakes the agent
+  through its held check-in; a full rescan every hour as a safety net. On the NAS byonas-web
+  serves the HTTPS and byonasd does every file operation in the synced folder (path checks,
+  new files owned like the folder), handing open files to byonas-web over its socket so the
+  data never passes through JSON. v1: Linux machines, regular files and folders (symbolic
+  links are skipped). Steps: the plan of a round (`internal/foldersync`, done 2026-12-14),
+  the NAS side, the agent's rounds with trash and archive, the watchers, the page.
 
 ## Architecture
 
