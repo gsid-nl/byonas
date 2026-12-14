@@ -258,16 +258,10 @@ useLive(load, () => (status.value?.usage_pending ? 2_000 : anyRunning.value ? 5_
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Cloud sync</h1>
-      <p>
-        Keep folders on the NAS in step with Google Drive, Dropbox or OneDrive: a copy of your cloud files at home, or your
-        NAS folders in the cloud. rclone does the work. Every task is a systemd timer, so it keeps running when byonas is
-        not there, and System &gt; Services shows its log.
-      </p>
-    </div>
-  </header>
+  <p class="tab-intro">
+    A copy of your cloud files at home, or your NAS folders in the cloud. rclone does the work. Every task is a systemd timer,
+    so it keeps running when byonas is not there, and System &gt; Services shows its log.
+  </p>
 
   <p v-if="error" class="error" role="alert">{{ error }}</p>
 

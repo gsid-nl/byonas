@@ -203,7 +203,7 @@ func UnitName(task string) string { return UnitPrefix + task }
 // unitFiles are the service and timer of a task.
 func (t Task) unitFiles(kind string) (service, timer string) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s: cloud sync task %s. Change it on the Cloud sync page.\n", marker, t.Name)
+	fmt.Fprintf(&b, "%s: cloud sync task %s. Change it in byonas under Cloud, Sync.\n", marker, t.Name)
 	b.WriteString("[Unit]\n")
 	fmt.Fprintf(&b, "Description=byonas cloud sync %s\n", t.Name)
 	b.WriteString("After=network-online.target\nWants=network-online.target\n")
@@ -217,7 +217,7 @@ func (t Task) unitFiles(kind string) (service, timer string) {
 		fmt.Fprintf(&b, "ExecStart=%s\n", strings.Join(words, " "))
 	}
 	service = b.String()
-	timer = fmt.Sprintf("%s: cloud sync task %s. Change it on the Cloud sync page.\n[Unit]\nDescription=byonas cloud sync %s, %s\n\n[Timer]\nOnCalendar=%s\nPersistent=true\nRandomizedDelaySec=30s\n\n[Install]\nWantedBy=timers.target\n",
+	timer = fmt.Sprintf("%s: cloud sync task %s. Change it in byonas under Cloud, Sync.\n[Unit]\nDescription=byonas cloud sync %s, %s\n\n[Timer]\nOnCalendar=%s\nPersistent=true\nRandomizedDelaySec=30s\n\n[Install]\nWantedBy=timers.target\n",
 		marker, t.Name, t.Name, everyText(t.EveryMinutes), Every[t.EveryMinutes])
 	return service, timer
 }

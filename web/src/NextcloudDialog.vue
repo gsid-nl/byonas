@@ -160,7 +160,7 @@ async function install() {
             <p>
               byonas writes a plain compose stack to <span class="mono">/opt/stacks/nextcloud</span> and starts it: Nextcloud, MariaDB for its database,
               Redis as its cache, a container for its background jobs and Caddy for HTTPS. Downloading the images takes a while; then Nextcloud installs
-              itself, a few minutes more. The Apps page shows how it goes.
+              itself, a few minutes more. The Nextcloud tab shows how it goes.
             </p>
             <p>After that it is an app like any other: its compose file is yours to read and change, and it runs without byonas too.</p>
           </template>

@@ -256,7 +256,7 @@ const chosenSize = (names: string[]) => names.reduce((n, d) => n + size(d), 0)
     <template v-else-if="!st.config">
       <p>
         There is no off-site copy yet. It goes to an SFTP server (a Hetzner Storage Box, a NAS at a friend's, any server
-        with SSH) or to a cloud account from the Cloud sync page.
+        with SSH) or to a cloud account from Cloud, Sync.
       </p>
       <div class="form-row">
         <button type="button" class="primary" :disabled="!st.datasets.length" @click="startSetup">Set up</button>
@@ -372,10 +372,10 @@ const chosenSize = (names: string[]) => names.reduce((n, d) => n + size(d), 0)
               is relative to the account's home folder unless it starts with a slash.
             </p>
             <p v-else>
-              One of the accounts on the Cloud sync page: Google Drive, Dropbox or OneDrive. restic stores the copy there as
+              One of the accounts under Cloud, Sync: Google Drive, Dropbox or OneDrive. restic stores the copy there as
               encrypted pieces in the folder; the provider cannot read it. Large first copies to these services are slow.
             </p>
-            <p v-if="!st.accounts.length" class="muted">Add a cloud account on the Cloud sync page to use one.</p>
+            <p v-if="!st.accounts.length" class="muted">Add a cloud account under Cloud, Sync to use one.</p>
           </template>
         </HelpSection>
 

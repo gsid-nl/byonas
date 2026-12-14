@@ -4,13 +4,11 @@ import {
   checkUpdates,
   getDatasets,
   getNextcloud,
-  stepNextcloudMajor,
   getStackLogs,
   getStacks,
   stackAction,
   Unauthorized,
   type Container,
-  type NextcloudStatus,
   type Stack,
   type StackAction,
   type UpdateState,
@@ -18,8 +16,6 @@ import {
 import { ago, bytes, duration, moment } from './format'
 import Icon from './Icon.vue'
 import ComposeDialog from './ComposeDialog.vue'
-import NextcloudDialog from './NextcloudDialog.vue'
-import NextcloudFolders from './NextcloudFolders.vue'
 import { useLive } from './live'
 
 // Apps are Docker Compose stacks: one folder per app in /opt/stacks, as
@@ -74,7 +70,7 @@ function loadFolders() {
 }
 function usedPorts(except = ''): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const s of stacks.value ?? [])
+  for (const s of all.value ?? [])
     if (s.name !== except) for (const c of s.containers) for (const p of c.ports) out[p.split('->')[0]] = s.name
   return out
 }
@@ -256,46 +252,25 @@ function fail(e: unknown, target = error) {
   else target.value = (e as Error).message
 }
 
-// Nextcloud as byonas set it up: its address and certificate.
-const cloud = ref<NextcloudStatus | null>(null)
-const addingCloud = ref(false)
-const cloudFolders = ref(false)
-const hasCloud = computed(() => !!stacks.value?.some((s) => s.name === 'nextcloud' && s.managed))
-const cloudURL = computed(() => (cloud.value?.host ? `https://${cloud.value.host}${cloud.value.port ? ':' + cloud.value.port : ''}` : ''))
+// The stacks of /opt/stacks and elsewhere, and all of them: Nextcloud as
+// byonas set it up lives on the Cloud page, not among the apps, but its
+// ports still count as taken.
+const all = ref<Stack[] | null>(null)
+const cloudHidden = ref(false)
 
 async function load() {
   try {
-    stacks.value = await getStacks()
-    cloud.value = hasCloud.value ? await getNextcloud() : null
+    const list = await getStacks()
+    const cloud = list.some((s) => s.name === 'nextcloud' && s.managed) ? await getNextcloud() : null
+    cloudHidden.value = !!cloud?.set
+    all.value = list
+    stacks.value = cloudHidden.value ? list.filter((s) => !(s.name === 'nextcloud' && s.managed)) : list
     error.value = ''
   } catch (e) {
     fail(e)
   }
 }
 
-// The step to the next major version runs as the app's update job.
-async function stepMajor(s: Stack) {
-  busy.value = key(s)
-  error.value = ''
-  try {
-    await stepNextcloudMajor()
-    await load()
-  } catch (e) {
-    fail(e)
-  } finally {
-    busy.value = ''
-  }
-}
-
-// Background jobs that stayed away an hour: cron runs them every 5 minutes.
-const cronLate = (h: NonNullable<NextcloudStatus['health']>) => !h.last_cron || Date.now() / 1000 - h.last_cron > 3600
-
-async function cloudInstalled() {
-  addingCloud.value = false
-  await load()
-  const s = stacks.value?.find((x) => x.name === 'nextcloud' && x.managed)
-  if (s) open.value = key(s)
-}
 // Every 2 seconds while a job runs, else every 5.
 useLive(load, () => (stacks.value?.some(jobRunning) ? 2_000 : 5_000))
 
@@ -378,10 +353,15 @@ function applyNow(name: string) {
   <header class="page__head">
     <div>
       <h1>Apps</h1>
-      <p>Docker Compose stacks, one folder per app in /opt/stacks. byonas adds no files of its own: each folder also works with plain docker compose.</p>
+      <p>
+        Docker Compose stacks, one folder per app in /opt/stacks. byonas adds no files of its own: each folder also works with plain docker compose.<template
+          v-if="cloudHidden"
+        >
+          Nextcloud is under <a href="#cloud/nextcloud">Cloud</a>.</template
+        >
+      </p>
     </div>
     <div class="actions">
-      <button v-if="stacks && !hasCloud" type="button" @click="addingCloud = true"><Icon name="plus" />Add Nextcloud</button>
       <button type="button" @click="edit(null)"><Icon name="plus" />New app</button>
     </div>
   </header>
@@ -510,47 +490,6 @@ function applyNow(name: string) {
                     <ul v-if="s.problems.length" class="callout callout--warn problems">
                       <li v-for="p in s.problems" :key="p">{{ p }}</li>
                     </ul>
-                    <div v-if="s.name === 'nextcloud' && s.managed && cloud?.set" class="callout callout--stack cloud-info">
-                      <p>
-                        <strong>Nextcloud</strong> is at <a :href="cloudURL" target="_blank" rel="noopener">{{ cloudURL }}</a
-                        ><template v-if="!cloud.installed && s.state !== 'down'">, once it has installed itself: that takes a few minutes after the start</template
-                        ><template v-else-if="!cloud.installed">. Start the app: Nextcloud installs itself at its first start</template>.
-                      </p>
-                      <p v-if="cloud.cert?.cert && !cloud.cert.cert.self_signed">Its certificate is from {{ cloud.cert.cert.issuer }}, until {{ moment(cloud.cert.cert.not_after) }}; byonas renews it.</p>
-                      <p v-else-if="cloud.cert?.running">byonas is asking Let's Encrypt for its certificate; until then it has a self-signed one.</p>
-                      <p v-else-if="cloud.cert?.last && !cloud.cert.last.ok">
-                        Its certificate is self-signed: Let's Encrypt said "{{ cloud.cert.last.message }}"<template v-if="cloud.cert.next">; byonas tries again {{ moment(cloud.cert.next) }}</template>.
-                      </p>
-                      <p v-else-if="cloud.cert">Its certificate is self-signed: browsers and the Nextcloud apps warn about it. With Let's Encrypt set up (System), byonas certifies its name too.</p>
-                      <p v-else>Its certificate is self-signed: Let's Encrypt only certifies names in a public domain, so browsers and the Nextcloud apps warn about it.</p>
-                      <template v-if="cloud.installed && cloud.health?.running">
-                        <p v-if="cloud.health.error" class="bad-text">Nextcloud does not answer: {{ cloud.health.error }}</p>
-                        <template v-else>
-                          <p>
-                            Nextcloud {{ cloud.health.version }}<template v-if="cloud.health.last_cron">; its background jobs ran {{ ago(cloud.health.last_cron) }}</template>.
-                            <span v-if="cronLate(cloud.health)" class="bad-text">Its background jobs {{ cloud.health.last_cron ? 'are late' : 'have never run' }}: look at the cron container.</span>
-                          </p>
-                          <p v-if="cloud.health.maintenance" class="bad-text">It is in maintenance mode: nobody can use it until it is switched off, unless an update is still busy.</p>
-                          <p v-if="cloud.health.needs_upgrade" class="bad-text">It waits for its database upgrade: the update did not finish. The log of the nextcloud container says why.</p>
-                        </template>
-                      </template>
-                      <p>Before every update byonas dumps the database and takes a snapshot of the Nextcloud datasets; the last 3 of each stay.</p>
-                      <p v-if="cloud.next_major">
-                        Nextcloud {{ cloud.next_major }} is out. Updating to it goes one version at a time: first the dump and the snapshot, then Nextcloud upgrades itself as it starts, which takes a few minutes. Apps you added inside Nextcloud may not support it yet.
-                      </p>
-                      <div class="cloud-actions">
-                        <button v-if="cloud.installed && s.state === 'running'" type="button" class="compact" @click="cloudFolders = true">NAS folders in Nextcloud</button>
-                        <button
-                          v-if="cloud.next_major && cloud.installed && s.state === 'running'"
-                          type="button"
-                          class="compact"
-                          :disabled="jobRunning(s) || busy === key(s)"
-                          @click="stepMajor(s)"
-                        >
-                          Update to Nextcloud {{ cloud.next_major }}
-                        </button>
-                      </div>
-                    </div>
                     <div v-if="s.access?.length" :class="['callout', 'callout--stack', s.access.some((a) => a.full) ? 'callout--bad' : 'callout--warn']">
                       <p v-if="s.access.some((a) => a.full)"><strong>This app can take over the NAS:</strong> its compose file gives it what root has.</p>
                       <p v-else><strong>This app reaches beyond its own containers.</strong></p>
@@ -620,8 +559,6 @@ function applyNow(name: string) {
     <p v-else-if="!error" class="empty">Reading the apps…</p>
   </section>
 
-  <NextcloudFolders v-if="cloudFolders" @close="cloudFolders = false" @changed="load" @unauthorized="emit('unauthorized')" />
-  <NextcloudDialog v-if="addingCloud" :used-ports="usedPorts()" @close="addingCloud = false" @installed="cloudInstalled" @unauthorized="emit('unauthorized')" />
 
   <ComposeDialog
     v-if="editing"

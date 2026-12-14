@@ -71,7 +71,8 @@ compares it with the image the container runs. Nothing is pulled until Update is
 
 ## Nextcloud
 
-"Add Nextcloud" on the Apps page asks three things: the dataset its files go in, its name and port,
+Nextcloud has a tab of its own under Cloud, next to Sync, rather than a row among the apps.
+"Add Nextcloud" there asks three things: the dataset its files go in, its name and port,
 and its first admin. byonasd then makes the dataset `nextcloud` in it, with `html` (the program
 files), `data` (everyone's files) and `db` (MariaDB, record size 16K), owned by the image's
 www-data where Nextcloud writes. When the dataset has no snapshot schedule, `nextcloud` gets one
@@ -94,18 +95,18 @@ days before it ends, and restarts the proxy (only when it runs) to load it. A na
 cannot certify, such as `cloud.lan`, keeps the self-signed one. After the install it is an app like
 any other: byonas keeps the certificate going, guards its updates and changes nothing else.
 
-Before every update of the stack, the Apps page's or a step to a new major version, byonasd dumps
+Before every update of the stack, the Update button's or a step to a new major version, byonasd dumps
 the database with `mariadb-dump` in the db container to `dumps/` in the `nextcloud` dataset (root
 only), then takes the snapshot `byonas-update-<time>` of `nextcloud` and the datasets in it. The
 last 3 dumps and update snapshots stay. When the dump fails the update does not start; a stopped
 database gets no dump, the snapshot still. A dump is what brings the database back on another
 MariaDB version, the snapshot brings back everything as it was. The image is pinned to a major
 version, so an update pulls the newest release within it. When the next major is on Docker Hub
-(byonasd asks at most every 6 hours) the Apps page offers the step to it: after the dump and the
+(byonasd asks at most every 6 hours) the Nextcloud tab offers the step to it: after the dump and the
 snapshot byonasd writes the new tag into the compose file for the nextcloud and cron containers,
 and the image upgrades Nextcloud as it starts. One major at a time, as Nextcloud requires.
 
-The Apps page and the overview show what `occ status` says (checked at most once a minute): the
+The Nextcloud tab and the overview show what `occ status` says (checked at most once a minute): the
 version, maintenance mode, a database upgrade that did not finish, and when the background jobs last
 ran. Maintenance mode, a pending upgrade and background jobs that stayed away more than an hour are
 notes on the overview; a Nextcloud you stopped yourself is not.
@@ -266,6 +267,6 @@ browser, through rclone's own OAuth app or one of your own. Each task is the sys
 `byonas-sync-<name>` with a timer of the same name, written from `/etc/byonas/cloudsync.json`:
 `rclone sync` to or from the cloud, or `rclone copy` both ways (nothing is deleted; Debian's rclone
 1.60 has no dependable two-way sync with deletes). rclone logs JSON stats every 5 seconds; byonas
-reads them from the journal of the run for the progress and the totals on the Cloud sync page, and
+reads them from the journal of the run for the progress and the totals under Cloud, Sync, and
 mails when a run fails. Other units in `/etc/systemd/system` that run rclone are shown as set up by
 hand: byonas starts them on request but does not change them.

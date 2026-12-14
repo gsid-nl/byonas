@@ -175,7 +175,7 @@ func portFree(port int) bool {
 }
 
 // Install sets Nextcloud up and starts it in the background, as an app job
-// the Apps page shows. What it made is taken away again when a step fails.
+// the Cloud page shows. What it made is taken away again when a step fails.
 func (m *Manager) Install(ctx context.Context, a InstallArgs) (err error) {
 	parent, err := m.check(ctx, &a)
 	if err != nil {
@@ -309,7 +309,7 @@ func (m *Manager) forgetPassword(dataset, html string) {
 	m.Log.Warn("nextcloud did not finish its install within the hour; the first admin password stays", "file", file)
 }
 
-// Status is what the Apps page shows of Nextcloud.
+// Status is what the Cloud page shows of Nextcloud.
 type Status struct {
 	// Set: byonas set Nextcloud up (its stack has byonas's .env).
 	Set  bool   `json:"set"`

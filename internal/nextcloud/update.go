@@ -18,7 +18,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Before an update (the Apps page's, or a step to the next major version)
+// Before an update (the Update button's, or a step to the next major version)
 // byonasd dumps the database into the dataset and then snapshots the
 // dataset with everything inside it, so both the files and a database
 // that MariaDB can read on any version come back. The last few of each

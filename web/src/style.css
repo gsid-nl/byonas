@@ -2460,3 +2460,9 @@ td.empty {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+/* A line about the open tab, under the tabs. */
+.tab-intro {
+  margin: 0 0 1rem;
+  color: var(--muted);
+}

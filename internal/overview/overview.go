@@ -277,11 +277,11 @@ func (o *Overview) addNextcloud(st *nextcloud.Status, now time.Time) {
 	case h.Maintenance:
 		o.Notes = append(o.Notes, "Nextcloud is in maintenance mode: nobody can use it until it is switched off (occ maintenance:mode --off), unless an update is still busy.")
 	case h.NeedsUpgrade:
-		o.Notes = append(o.Notes, "Nextcloud waits for its database upgrade: the update did not finish. Look at the log of the nextcloud container under Apps.")
+		o.Notes = append(o.Notes, "Nextcloud waits for its database upgrade: the update did not finish. Its logs are under Cloud, Nextcloud.")
 	case h.LastCron == 0:
-		o.Notes = append(o.Notes, "Nextcloud's background jobs have never run: check the cron container under Apps.")
+		o.Notes = append(o.Notes, "Nextcloud's background jobs have never run: look at its logs under Cloud, Nextcloud.")
 	case now.Sub(time.Unix(h.LastCron, 0)) > CronLate:
-		o.Notes = append(o.Notes, fmt.Sprintf("Nextcloud's background jobs last ran %s ago: check the cron container under Apps.", ago(now.Sub(time.Unix(h.LastCron, 0)))))
+		o.Notes = append(o.Notes, fmt.Sprintf("Nextcloud's background jobs last ran %s ago: look at its logs under Cloud, Nextcloud.", ago(now.Sub(time.Unix(h.LastCron, 0)))))
 	}
 }
 
