@@ -386,7 +386,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
         <TableHeader class="max-md:hidden">
           <TableRow>
             <TableHead>Machine</TableHead>
-            <TableHead class="w-full">Last backup</TableHead>
+            <TableHead class="w-72">Last backup</TableHead>
             <TableHead>Status</TableHead>
             <TableHead class="text-right">Size</TableHead>
             <TableHead><span class="sr-only">Actions</span></TableHead>
@@ -406,58 +406,60 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                 {{ plural(agent(m.name)!.settings.paths.length, 'folder') }}, every {{ agent(m.name)!.settings.every_hours }} h
               </span>
             </TableCell>
-            <TableCell class="grid gap-1 max-md:col-span-2">
-              <template v-if="m.last">
-                <span :title="new Date(m.last.time).toLocaleString()">{{ ago(unix(m.last.time)) }}</span>
-                <span v-if="m.last.summary" :class="sub">
-                  {{ m.last.summary.files_new + m.last.summary.files_changed }} files new or changed, {{ bytes(m.last.summary.data_added) }} added<template
-                    v-if="m.last.duration"
-                    >, took {{ duration(m.last.duration) }}</template
+            <TableCell class="max-md:col-span-2">
+              <div class="grid gap-1">
+                <template v-if="m.last">
+                  <span :title="new Date(m.last.time).toLocaleString()">{{ ago(unix(m.last.time)) }}</span>
+                  <span v-if="m.last.summary" :class="sub">
+                    {{ m.last.summary.files_new + m.last.summary.files_changed }} files new or changed, {{ bytes(m.last.summary.data_added) }} added<template
+                      v-if="m.last.duration"
+                      >, took {{ duration(m.last.duration) }}</template
+                    >
+                  </span>
+                  <span :class="sub">{{ m.snapshots }} backups kept</span>
+                </template>
+                <div v-if="agent(m.name)?.progress" class="grid gap-1">
+                  <MeterBar :value="agent(m.name)!.progress!.percent" :full="101" :label="`Backup of ${m.name}`">{{ progressText(agent(m.name)!.progress!) }}</MeterBar>
+                  <span
+                    v-if="agent(m.name)!.progress!.current_files?.length"
+                    :class="cn(sub, 'truncate font-mono md:max-w-72')"
+                    :title="agent(m.name)!.progress!.current_files!.join('\n')"
                   >
+                    {{ agent(m.name)!.progress!.current_files![0] }}
+                  </span>
+                </div>
+                <template v-if="!agent(m.name)?.running">
+                  <span v-if="agent(m.name)?.last?.stopped" :class="cn(sub, 'text-warn')">
+                    Last backup stopped {{ ago(unix(agent(m.name)!.last!.end)) }}; the next starts on schedule, or with Back up now
+                  </span>
+                  <span v-else-if="agent(m.name)?.last?.error" :class="cn(sub, agent(m.name)!.last!.ok ? 'text-warn' : 'text-bad')">
+                    {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ clean(agent(m.name)!.last!.error!) }}
+                  </span>
+                  <span v-else-if="m.error" :class="cn(sub, 'text-bad')">{{ m.error }}</span>
+                  <span v-else-if="!m.last && m.sent" :class="sub">The first backup did not finish: {{ bytes(m.sent) }} sent so far, the next one goes on from there.</span>
+                  <span v-else-if="!m.last" class="text-muted-foreground">Added {{ ago(unix(m.created)) }}, nothing yet</span>
+                </template>
+                <span v-if="agent(m.name)?.restore_pending" :class="sub">
+                  Restore of <span class="font-mono">{{ agent(m.name)!.restore_pending!.path }}</span> waits for the agent
                 </span>
-                <span :class="sub">{{ m.snapshots }} backups kept</span>
-              </template>
-              <div v-if="agent(m.name)?.progress" class="grid gap-1">
-                <MeterBar :value="agent(m.name)!.progress!.percent" :full="101" :label="`Backup of ${m.name}`">{{ progressText(agent(m.name)!.progress!) }}</MeterBar>
-                <span
-                  v-if="agent(m.name)!.progress!.current_files?.length"
-                  :class="cn(sub, 'truncate font-mono')"
-                  :title="agent(m.name)!.progress!.current_files!.join('\n')"
+                <MeterBar
+                  v-else-if="agent(m.name)?.restore && !agent(m.name)!.restore!.end"
+                  :value="agent(m.name)!.restore!.progress?.percent ?? 0"
+                  :full="101"
+                  :label="`Restore on ${m.name}`"
                 >
-                  {{ agent(m.name)!.progress!.current_files![0] }}
-                </span>
+                  {{ restoreText(agent(m.name)!.restore!) }}
+                </MeterBar>
+                <template v-else-if="recentRestore(agent(m.name)?.restore)">
+                  <span v-if="agent(m.name)!.restore!.ok" :class="sub">
+                    Restored <span class="font-mono">{{ agent(m.name)!.restore!.path }}</span> into <span class="font-mono">{{ agent(m.name)!.restore!.target }}</span>
+                    {{ ago(unix(agent(m.name)!.restore!.end!)) }}: {{ plural(agent(m.name)!.restore!.files, 'file') }}, {{ bytes(agent(m.name)!.restore!.bytes) }}
+                  </span>
+                  <span v-else :class="cn(sub, 'text-bad')">
+                    Restore of <span class="font-mono">{{ agent(m.name)!.restore!.path }}</span> failed: {{ clean(agent(m.name)!.restore!.error ?? '') }}
+                  </span>
+                </template>
               </div>
-              <template v-if="!agent(m.name)?.running">
-                <span v-if="agent(m.name)?.last?.stopped" :class="cn(sub, 'text-warn')">
-                  Last backup stopped {{ ago(unix(agent(m.name)!.last!.end)) }}; the next starts on schedule, or with Back up now
-                </span>
-                <span v-else-if="agent(m.name)?.last?.error" :class="cn(sub, agent(m.name)!.last!.ok ? 'text-warn' : 'text-bad')">
-                  {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ clean(agent(m.name)!.last!.error!) }}
-                </span>
-                <span v-else-if="m.error" :class="cn(sub, 'text-bad')">{{ m.error }}</span>
-                <span v-else-if="!m.last && m.sent" :class="sub">The first backup did not finish: {{ bytes(m.sent) }} sent so far, the next one goes on from there.</span>
-                <span v-else-if="!m.last" class="text-muted-foreground">Added {{ ago(unix(m.created)) }}, nothing yet</span>
-              </template>
-              <span v-if="agent(m.name)?.restore_pending" :class="sub">
-                Restore of <span class="font-mono">{{ agent(m.name)!.restore_pending!.path }}</span> waits for the agent
-              </span>
-              <MeterBar
-                v-else-if="agent(m.name)?.restore && !agent(m.name)!.restore!.end"
-                :value="agent(m.name)!.restore!.progress?.percent ?? 0"
-                :full="101"
-                :label="`Restore on ${m.name}`"
-              >
-                {{ restoreText(agent(m.name)!.restore!) }}
-              </MeterBar>
-              <template v-else-if="recentRestore(agent(m.name)?.restore)">
-                <span v-if="agent(m.name)!.restore!.ok" :class="sub">
-                  Restored <span class="font-mono">{{ agent(m.name)!.restore!.path }}</span> into <span class="font-mono">{{ agent(m.name)!.restore!.target }}</span>
-                  {{ ago(unix(agent(m.name)!.restore!.end!)) }}: {{ plural(agent(m.name)!.restore!.files, 'file') }}, {{ bytes(agent(m.name)!.restore!.bytes) }}
-                </span>
-                <span v-else :class="cn(sub, 'text-bad')">
-                  Restore of <span class="font-mono">{{ agent(m.name)!.restore!.path }}</span> failed: {{ clean(agent(m.name)!.restore!.error ?? '') }}
-                </span>
-              </template>
             </TableCell>
             <TableCell class="max-md:col-start-2 max-md:row-start-1">
               <StateBadge :kind="badge(m).cls">{{ badge(m).text }}</StateBadge>

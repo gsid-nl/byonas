@@ -303,8 +303,8 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
         <TableHeader class="max-md:hidden">
           <TableRow>
             <TableHead>Account</TableHead>
-            <TableHead class="w-full">Space</TableHead>
-            <TableHead>Used by</TableHead>
+            <TableHead class="w-72">Space</TableHead>
+            <TableHead class="w-48">Used by</TableHead>
             <TableHead><span class="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
@@ -355,7 +355,7 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
         <TableHeader class="max-md:hidden">
           <TableRow>
             <TableHead>Task</TableHead>
-            <TableHead class="w-full">Last run</TableHead>
+            <TableHead class="w-72">Last run</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>Next run</TableHead>
             <TableHead><span class="sr-only">Actions</span></TableHead>
@@ -377,20 +377,22 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
                 <span v-for="(c, i) in t.commands" :key="i" :class="cn(sub, 'font-mono break-all')">{{ c.join(' ') }}</span>
               </template>
             </TableCell>
-            <TableCell class="grid gap-1 max-md:col-span-2">
-              <template v-if="t.running && t.progress">
-                <MeterBar :value="percent(t.progress)" :full="101" :label="`Sync of ${taskName(t)}`">{{ progressText(t, t.progress) }}</MeterBar>
-                <span v-if="t.progress.current?.length" :class="cn(sub, 'truncate font-mono')" :title="t.progress.current.join('\n')">{{ t.progress.current[0] }}</span>
-              </template>
-              <span v-else-if="t.running" class="text-sm text-muted-foreground"
-                >Started {{ ago(t.started!) }}<template v-if="t.manual">; rclone in this unit does not report its progress</template></span
-              >
-              <template v-else-if="t.ended">
-                <span :title="moment(t.ended)">{{ ago(t.ended) }}</span>
-                <span v-if="summary(t)" :class="sub">{{ summary(t) }}</span>
-              </template>
-              <span v-else class="text-sm text-muted-foreground">Nothing since the NAS started</span>
-              <span v-if="t.error" :class="cn(sub, t.result === 'failed' ? 'text-bad' : 'text-warn')">{{ t.error }}</span>
+            <TableCell class="max-md:col-span-2">
+              <div class="grid gap-1">
+                <template v-if="t.running && t.progress">
+                  <MeterBar :value="percent(t.progress)" :full="101" :label="`Sync of ${taskName(t)}`">{{ progressText(t, t.progress) }}</MeterBar>
+                  <span v-if="t.progress.current?.length" :class="cn(sub, 'truncate font-mono md:max-w-72')" :title="t.progress.current.join('\n')">{{ t.progress.current[0] }}</span>
+                </template>
+                <span v-else-if="t.running" class="text-sm text-muted-foreground"
+                  >Started {{ ago(t.started!) }}<template v-if="t.manual">; rclone in this unit does not report its progress</template></span
+                >
+                <template v-else-if="t.ended">
+                  <span :title="moment(t.ended)">{{ ago(t.ended) }}</span>
+                  <span v-if="summary(t)" :class="sub">{{ summary(t) }}</span>
+                </template>
+                <span v-else class="text-sm text-muted-foreground">Nothing since the NAS started</span>
+                <span v-if="t.error" :class="cn(sub, t.result === 'failed' ? 'text-bad' : 'text-warn')">{{ t.error }}</span>
+              </div>
             </TableCell>
             <TableCell class="max-md:col-start-2 max-md:row-start-1">
               <StateBadge :kind="badge(t).cls">{{ badge(t).text }}</StateBadge>

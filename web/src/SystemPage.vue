@@ -226,7 +226,7 @@ const sub = 'block text-xs font-normal text-muted-foreground'
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Package</TableHead>
+                <TableHead class="w-full">Package</TableHead>
                 <TableHead class="max-md:hidden">Installed</TableHead>
                 <TableHead>New</TableHead>
                 <TableHead>From</TableHead>

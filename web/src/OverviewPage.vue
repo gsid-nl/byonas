@@ -253,7 +253,7 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
             <TableRow>
               <TableHead>Pool</TableHead>
               <TableHead>Health</TableHead>
-              <TableHead class="w-full">Used</TableHead>
+              <TableHead class="w-1/2">Used</TableHead>
               <TableHead class="text-right max-sm:hidden">Free</TableHead>
             </TableRow>
           </TableHeader>
@@ -299,7 +299,7 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
           <TableHeader>
             <TableRow>
               <TableHead>Mounted on</TableHead>
-              <TableHead class="w-full">Used</TableHead>
+              <TableHead class="w-1/2">Used</TableHead>
               <TableHead class="text-right max-sm:hidden">Free</TableHead>
             </TableRow>
           </TableHeader>
@@ -370,7 +370,7 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
           <TableHeader>
             <TableRow>
               <TableHead>Chip</TableHead>
-              <TableHead class="w-full">Busy</TableHead>
+              <TableHead class="w-1/2">Busy</TableHead>
               <TableHead class="text-right max-sm:hidden">Memory</TableHead>
               <TableHead class="text-right max-sm:hidden">Temperature</TableHead>
             </TableRow>
