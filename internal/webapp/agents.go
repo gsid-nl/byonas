@@ -76,6 +76,10 @@ type agentStore struct {
 	folders map[string]map[string]agentproto.Folder
 	// pokes wake a held check-in: there is something for the agent.
 	pokes map[string]chan struct{}
+	// restoreReq: a restore the page asked for, handed to the agent
+	// until it reports it; restores: what the agent says of its restore.
+	restoreReq map[string]*agentproto.Restore
+	restores   map[string]*agentproto.RestoreRun
 }
 
 // AgentInfo is what the Backups page shows of a machine's agent.
@@ -93,6 +97,10 @@ type AgentInfo struct {
 	// Features: what the agent can do beyond the first version.
 	Features []string `json:"features"`
 	Stopping bool     `json:"stopping,omitempty"`
+	// Restore is the restore that runs or ran last; RestorePending one
+	// the agent did not pick up yet.
+	Restore        *agentproto.RestoreRun `json:"restore,omitempty"`
+	RestorePending *agentproto.Restore    `json:"restore_pending,omitempty"`
 }
 
 // PendingPairing is a code that waits for its machine.
@@ -106,7 +114,8 @@ func openAgents(log *slog.Logger, file string) *agentStore {
 	s := &agentStore{log: log, file: file, now: time.Now, machines: map[string]*agentRecord{},
 		seen: map[string]time.Time{}, running: map[string]*time.Time{}, progress: map[string]*agentproto.Progress{},
 		pairings: map[string]pairing{}, features: map[string][]string{}, stop: map[string]bool{}, stopping: map[string]bool{},
-		listing: map[string]map[string]bool{}, folders: map[string]map[string]agentproto.Folder{}, pokes: map[string]chan struct{}{}}
+		listing: map[string]map[string]bool{}, folders: map[string]map[string]agentproto.Folder{}, pokes: map[string]chan struct{}{},
+		restoreReq: map[string]*agentproto.Restore{}, restores: map[string]*agentproto.RestoreRun{}}
 	if file == "" {
 		return s
 	}
@@ -246,6 +255,8 @@ func (s *agentStore) remove(name string) {
 		delete(s.stopping, name)
 		delete(s.listing, name)
 		delete(s.folders, name)
+		delete(s.restoreReq, name)
+		delete(s.restores, name)
 		s.save()
 	}
 }
@@ -280,6 +291,12 @@ func (s *agentStore) checkin(name string, req agentproto.CheckinRequest) (resp a
 		s.progress[name] = nil
 		s.stop[name], s.stopping[name] = false, false
 	}
+	if req.Restore != nil {
+		s.restores[name] = req.Restore
+		if p := s.restoreReq[name]; p != nil && p.ID == req.Restore.ID {
+			delete(s.restoreReq, name)
+		}
+	}
 	for _, f := range req.Folders {
 		if s.folders[name] == nil {
 			s.folders[name] = map[string]agentproto.Folder{}
@@ -296,7 +313,7 @@ func (s *agentStore) checkin(name string, req agentproto.CheckinRequest) (resp a
 		s.save()
 	}
 	resp = s.respond(name)
-	return resp, req.WaitSeconds > 0 && !resp.RunNow && !resp.Stop && len(resp.List) == 0
+	return resp, req.WaitSeconds > 0 && !resp.RunNow && !resp.Stop && len(resp.List) == 0 && resp.Restore == nil
 }
 
 // respond is the answer to a check-in, with s.mu held. Run now is handed
@@ -315,6 +332,7 @@ func (s *agentStore) respond(name string) agentproto.CheckinResponse {
 	for p := range s.listing[name] {
 		resp.List = append(resp.List, p)
 	}
+	resp.Restore = s.restoreReq[name]
 	slices.Sort(resp.List)
 	if rec.RunNow {
 		rec.RunNow = false
@@ -415,7 +433,8 @@ func (s *agentStore) info() map[string]AgentInfo {
 	for name, rec := range s.machines {
 		i := AgentInfo{Hostname: rec.Hostname, OS: rec.OS, Version: rec.Version, Paired: rec.Paired, Last: rec.Last,
 			Settings: rec.Settings, RunNow: rec.RunNow, Running: s.running[name], Progress: s.progress[name],
-			Features: s.features[name], Stopping: (s.stop[name] || s.stopping[name]) && s.running[name] != nil}
+			Features: s.features[name], Stopping: (s.stop[name] || s.stopping[name]) && s.running[name] != nil,
+			Restore: s.restores[name], RestorePending: s.restoreReq[name]}
 		if i.Features == nil {
 			i.Features = []string{}
 		}

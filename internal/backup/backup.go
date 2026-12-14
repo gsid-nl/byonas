@@ -135,9 +135,11 @@ type Manager struct {
 	Server, Restic   string
 	Log              *slog.Logger
 
-	mu        sync.Mutex
-	cacheMu   sync.Mutex
-	cache     map[string]cached
+	mu      sync.Mutex
+	cacheMu sync.Mutex
+	cache   map[string]cached
+	// listings are folders of snapshots as read, under cacheMu.
+	listings  map[string]Listing
 	now       func() time.Time
 	systemctl func(ctx context.Context, args ...string) (string, error)
 	runner    func() (*runner, error)
@@ -155,7 +157,7 @@ func NewManager(log *slog.Logger) *Manager {
 		DefaultFile: DefaultFile, Htpasswd: Htpasswd, TLSDir: TLSDir, KeyDir: KeyDir,
 		ACMEDir: "/etc/byonas/acme", SelfDir: "/var/lib/byonas/tls",
 		Server: "/usr/bin/restic-rest-server", Restic: "/usr/bin/restic",
-		Log: log, cache: map[string]cached{}, now: time.Now, systemctl: systemctl,
+		Log: log, cache: map[string]cached{}, listings: map[string]Listing{}, now: time.Now, systemctl: systemctl,
 	}
 	m.runner = func() (*runner, error) { return newRunner(m.Restic, Account) }
 	return m

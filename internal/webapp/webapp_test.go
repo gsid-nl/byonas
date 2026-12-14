@@ -12,9 +12,11 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/iotest"
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/alerts"
+	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
@@ -94,6 +96,20 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 			return nil, &rpc.Error{Code: rpc.CodeFailed, Message: "cannot cancel scrubbing tank: there is no active scrub"}
 		}
 		return struct{}{}, nil
+	})
+	srv.HandleStream("backup.dump", func(_ context.Context, raw json.RawMessage) (any, io.ReadCloser, error) {
+		var a backup.DumpArgs
+		if err := rpc.DecodeArgs(raw, &a); err != nil {
+			return nil, nil, err
+		}
+		if a.Path == "/missing" {
+			return nil, nil, rpc.BadRequest("/missing is not in this backup")
+		}
+		var r io.Reader = strings.NewReader("contents of " + a.Path)
+		if a.Path == "/broken" {
+			r = io.MultiReader(r, iotest.ErrReader(&rpc.Error{Code: rpc.CodeFailed, Message: "restic dump: pack missing"}))
+		}
+		return backup.Download{Filename: "Lettre à Anne.txt", ContentType: "text/plain"}, io.NopCloser(r), nil
 	})
 	srv.Handle("stacks.list", func(context.Context, json.RawMessage) (any, error) {
 		return nil, rpc.Unavailable("Docker is not installed or not running")

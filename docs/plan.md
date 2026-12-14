@@ -73,6 +73,8 @@ small agent on each machine.
   installer, with the NAS address and the code already in it.
 - **Restore**: browsing and downloading files on the NAS; restoring a folder through the agent,
   into a separate folder unless asked otherwise.
+  First step (2026-12-14): browsing, downloads (a folder as zip) and restoring through the agent
+  into a new folder. Restoring over the original and the periodic restore test come later.
 - **Reporting**: one row per machine (green, orange, red) with the last backup, its size and what
   changed; one mail when a backup is late and one when it runs again; the date of the last
   restore test.

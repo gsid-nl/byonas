@@ -1,10 +1,12 @@
 package backup
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -12,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/gsid-nl/byonas/internal/rpc"
 )
 
 // Snapshot is one backup of a machine, as restic snapshots --json gives it.
@@ -67,15 +71,19 @@ func parseSnapshots(out []byte) (int, *Snapshot, error) {
 	if last == nil {
 		return 0, nil, nil
 	}
-	s := &Snapshot{ID: last.ID, Time: last.Time, Host: last.Hostname, Paths: last.Paths}
-	if sum := last.Summary; sum != nil {
+	return len(list), last.snapshot(), nil
+}
+
+func (rs *resticSnapshot) snapshot() *Snapshot {
+	s := &Snapshot{ID: rs.ID, Time: rs.Time, Host: rs.Hostname, Paths: rs.Paths}
+	if sum := rs.Summary; sum != nil {
 		s.Summary = &Summary{FilesNew: sum.FilesNew, FilesChanged: sum.FilesChanged, DataAdded: sum.DataAdded,
 			Files: sum.TotalFilesProcessed, Bytes: sum.TotalBytesProcessed}
 		if !sum.BackupStart.IsZero() && sum.BackupEnd.After(sum.BackupStart) {
 			s.Duration = sum.BackupEnd.Sub(sum.BackupStart).Seconds()
 		}
 	}
-	return len(list), s, nil
+	return s
 }
 
 // States of a machine: green, orange and red on the page, and red is mailed.
@@ -164,6 +172,81 @@ func (r *runner) run(ctx context.Context, repo, password, stdin string, args ...
 		return nil, fmt.Errorf("restic %s: %s", args[0], msg)
 	}
 	return out.Bytes(), nil
+}
+
+// start starts restic on repo with password, for its output as it comes:
+// the reader ends with an error when restic fails, with what it said on
+// stderr. Closing it ends restic.
+func (r *runner) start(ctx context.Context, repo, password string, args ...string) (*bufio.Reader, io.Closer, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	full := append([]string{"--repo", repo, "--no-cache", "--quiet"}, args...)
+	cmd := exec.CommandContext(ctx, r.restic, full...)
+	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent", "RESTIC_PASSWORD=" + password}
+	cmd.Dir = "/"
+	if r.cred != nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: r.cred}
+	}
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	stdout, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	p := &process{cmd: cmd, stdout: stdout, stderr: &errOut, cancel: cancel, what: args[0]}
+	return bufio.NewReaderSize(p, 64<<10), p, nil
+}
+
+// process is a running restic: its stdout, and at the end its exit.
+type process struct {
+	cmd    *exec.Cmd
+	stdout io.Reader
+	stderr *bytes.Buffer
+	cancel context.CancelFunc
+	what   string
+	err    error
+	done   bool
+}
+
+func (p *process) Read(b []byte) (int, error) {
+	if p.done {
+		return 0, p.err
+	}
+	n, err := p.stdout.Read(b)
+	if err == io.EOF {
+		p.done, p.err = true, p.wait()
+		if p.err == nil {
+			p.err = io.EOF
+		}
+		if n > 0 {
+			return n, nil
+		}
+		return 0, p.err
+	}
+	return n, err
+}
+
+func (p *process) wait() error {
+	if err := p.cmd.Wait(); err != nil {
+		msg := strings.TrimSpace(p.stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return &rpc.Error{Code: rpc.CodeFailed, Message: "restic " + p.what + ": " + msg}
+	}
+	return nil
+}
+
+func (p *process) Close() error {
+	p.cancel()
+	if !p.done {
+		p.done, p.err = true, io.ErrClosedPipe
+		p.cmd.Wait()
+	}
+	return nil
 }
 
 // chown gives path to the restic-rest-server account; nothing when not root.

@@ -136,7 +136,7 @@ var reads = []string{
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
-	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "cloudsync.status",
+	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
@@ -224,6 +224,9 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("backup.setup", backups.HandleSetup)
 	srv.Handle("backup.add", backups.HandleAdd)
 	srv.Handle("backup.remove", backups.HandleRemove)
+	srv.Handle("backup.snapshots", backups.HandleSnapshots)
+	srv.Handle("backup.ls", backups.HandleList)
+	srv.HandleStream("backup.dump", backups.HandleDump)
 	clouds := cloudsync.NewManager(log)
 	srv.Handle("cloudsync.status", clouds.HandleStatus)
 	srv.Handle("cloudsync.account.add", clouds.HandleAddAccount)

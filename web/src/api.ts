@@ -983,6 +983,43 @@ export interface AgentInfo {
   run_now: boolean
   features: string[]
   stopping?: boolean
+  // The restore that runs or ran last, and one the agent did not pick up yet.
+  restore?: RestoreRun
+  restore_pending?: RestoreRequest
+}
+
+// Putting a file or folder of a backup back on its machine, by the agent,
+// in a new folder: target gets the last element of path.
+export interface RestoreRequest {
+  id: string
+  snapshot: string
+  path: string
+  target: string
+}
+
+export interface RestoreRun extends RestoreRequest {
+  start: string
+  end?: string
+  ok: boolean
+  error?: string
+  progress?: AgentProgress
+  files: number
+  bytes: number
+}
+
+// One folder of a backup, as byonasd reads it on the NAS.
+export interface SnapshotListing {
+  path: string
+  entries: SnapshotEntry[]
+  more?: boolean
+}
+
+export interface SnapshotEntry {
+  name: string
+  type: 'dir' | 'file' | 'symlink' | string
+  path: string
+  size: number
+  mtime: string
 }
 
 // A folder on a machine and its subfolders, as its agent lists them.
@@ -1051,6 +1088,18 @@ export const setBackupSettings = (name: string, s: AgentSettings) =>
   request<void>('PUT', `/api/backup/machines/${encodeURIComponent(name)}/settings`, s)
 export const removeBackupMachine = (name: string, data: boolean) =>
   request<void>('DELETE', `/api/backup/machines/${encodeURIComponent(name)}`, { data })
+export const getBackupSnapshots = (name: string) =>
+  request<BackupSnapshot[]>('GET', `/api/backup/machines/${encodeURIComponent(name)}/snapshots`)
+export const listSnapshot = (name: string, snapshot: string, path: string) =>
+  request<SnapshotListing>(
+    'GET',
+    `/api/backup/machines/${encodeURIComponent(name)}/snapshots/${snapshot}/ls?path=${encodeURIComponent(path)}`,
+  )
+// The browser downloads this itself: a file as it is, a folder as a zip file.
+export const snapshotDownloadURL = (name: string, snapshot: string, path: string, zip: boolean) =>
+  `/api/backup/machines/${encodeURIComponent(name)}/snapshots/${snapshot}/download?path=${encodeURIComponent(path)}${zip ? '&zip=1' : ''}`
+export const restoreToMachine = (name: string, r: { snapshot: string; path: string; target: string }) =>
+  request<void>('POST', `/api/backup/machines/${encodeURIComponent(name)}/restore`, r)
 
 // Cloud sync: folders on the NAS kept in step with Google Drive, Dropbox
 // and OneDrive through rclone.

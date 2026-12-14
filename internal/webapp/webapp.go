@@ -156,6 +156,10 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("POST /api/backup/machines/{name}/folders", a.requireSession(a.backupFolders))
 	mux.HandleFunc("PUT /api/backup/machines/{name}/settings", a.requireSession(a.backupSettings))
 	mux.HandleFunc("POST /api/backup/pairings", a.requireSession(a.backupPair))
+	mux.HandleFunc("GET /api/backup/machines/{name}/snapshots", a.requireSession(a.backupSnapshots))
+	mux.HandleFunc("GET /api/backup/machines/{name}/snapshots/{snapshot}/ls", a.requireSession(a.backupList))
+	mux.HandleFunc("GET /api/backup/machines/{name}/snapshots/{snapshot}/download", a.requireSession(a.backupDownload))
+	mux.HandleFunc("POST /api/backup/machines/{name}/restore", a.requireSession(a.backupRestore))
 	mux.HandleFunc("GET /api/cloudsync", a.requireSession(a.cloudsync))
 	mux.HandleFunc("POST /api/cloudsync/accounts", a.requireSession(act[cloudsync.AccountArgs](a, "cloudsync.account.add", nil)))
 	mux.HandleFunc("PUT /api/cloudsync/accounts/{name}/token", a.requireSession(act(a, "cloudsync.account.token",

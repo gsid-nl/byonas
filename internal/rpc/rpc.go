@@ -1,5 +1,6 @@
 // Package rpc is the protocol between byonas-web and byonasd: one JSON request
-// and one JSON response per connection, over a unix socket.
+// and one JSON response per connection, over a unix socket. A stream action
+// (a download) sends its bytes after the response, see stream.go.
 //
 // byonasd runs as root and only ever listens on that socket. Every action it
 // offers is registered by name with Server.Handle; a request for any other name
@@ -79,6 +80,7 @@ type Server struct {
 	timeout  time.Duration
 	mu       sync.RWMutex
 	handlers map[string]Handler
+	streams  map[string]StreamHandler
 	// reads, when set: the server runs read-only, only these actions.
 	reads map[string]bool
 }
@@ -94,7 +96,8 @@ func (s *Server) ReadOnly(actions ...string) {
 	defer s.mu.Unlock()
 	s.reads = map[string]bool{}
 	for _, a := range actions {
-		if _, ok := s.handlers[a]; !ok {
+		_, ok := s.handlers[a]
+		if _, stream := s.streams[a]; !ok && !stream {
 			panic("rpc: read-only action not registered: " + a)
 		}
 		s.reads[a] = true
@@ -104,7 +107,7 @@ func (s *Server) ReadOnly(actions ...string) {
 // NewServer returns a server with no actions. timeout bounds one request,
 // from accepting the connection to writing the response.
 func NewServer(log *slog.Logger, timeout time.Duration) *Server {
-	return &Server{log: log, timeout: timeout, handlers: map[string]Handler{}}
+	return &Server{log: log, timeout: timeout, handlers: map[string]Handler{}, streams: map[string]StreamHandler{}}
 }
 
 // Handle registers h under action. Registering a name twice is a programming
@@ -112,7 +115,8 @@ func NewServer(log *slog.Logger, timeout time.Duration) *Server {
 func (s *Server) Handle(action string, h Handler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, dup := s.handlers[action]; dup {
+	_, dup := s.handlers[action]
+	if _, dupStream := s.streams[action]; dup || dupStream {
 		panic("rpc: action registered twice: " + action)
 	}
 	s.handlers[action] = h
@@ -136,9 +140,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	}
 }
 
-func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
+func (s *Server) serveConn(parent context.Context, conn net.Conn) {
 	defer conn.Close()
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	ctx, cancel := context.WithTimeout(parent, s.timeout)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
 	conn.SetDeadline(deadline)
@@ -147,6 +151,9 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 	resp := Response{}
 	if err := json.NewDecoder(io.LimitReader(conn, MaxRequestBytes)).Decode(&req); err != nil {
 		resp.Error = BadRequest("request is not valid JSON")
+	} else if h, ok := s.stream(req.Action); ok {
+		s.serveStream(parent, conn, req, h)
+		return
 	} else {
 		resp = s.Dispatch(ctx, req)
 	}
@@ -171,12 +178,17 @@ func (s *Server) Dispatch(ctx context.Context, req Request) Response {
 		return Response{Error: &Error{Code: CodeFailed, Message: ReadOnlyMessage}}
 	}
 	result, err := h(ctx, req.Args)
+	return s.result(req.Action, result, err)
+}
+
+// result is the response to a handler's result and error.
+func (s *Server) result(action string, result any, err error) Response {
 	if err != nil {
 		var rpcErr *Error
 		if errors.As(err, &rpcErr) {
 			return Response{Error: rpcErr}
 		}
-		s.log.Error("action failed", "action", req.Action, "err", err)
+		s.log.Error("action failed", "action", action, "err", err)
 		return Response{Error: &Error{Code: CodeInternal, Message: err.Error()}}
 	}
 	raw, err := json.Marshal(result)

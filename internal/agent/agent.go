@@ -214,16 +214,18 @@ type Agent struct {
 	running  *time.Time
 	progress *agentproto.Progress
 	now      func() time.Time
-	// started wakes the loop when a backup begins, so byonas hears of it
-	// at once.
-	started chan struct{}
+	// wake cuts the loop's held check-in short when a backup or restore
+	// begins or ends, so byonas hears of it at once.
+	wake chan struct{}
 	// stop ends the running backup; stopped says byonas asked for it.
 	stop    context.CancelFunc
 	stopped bool
+	// restore is the restore that runs, or the last one.
+	restore *agentproto.RestoreRun
 }
 
 // Features are what this agent tells byonas it can do.
-var Features = []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop}
+var Features = []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop, agentproto.FeatureRestore}
 
 // New returns an agent for the config in d.
 func New(log *slog.Logger, d Dirs, restic string) (*Agent, error) {
@@ -231,7 +233,15 @@ func New(log *slog.Logger, d Dirs, restic string) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{Dirs: d, Restic: restic, Log: log, cfg: cfg, now: time.Now, started: make(chan struct{}, 1)}, nil
+	return &Agent{Dirs: d, Restic: restic, Log: log, cfg: cfg, now: time.Now, wake: make(chan struct{}, 1)}, nil
+}
+
+// wakeUp cuts a held check-in short.
+func (a *Agent) wakeUp() {
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
 }
 
 // due says whether a backup should start: none yet, the last good one is
@@ -266,22 +276,22 @@ func (a *Agent) Run(ctx context.Context) error {
 				return nil
 			case <-time.After(pause):
 			case <-done:
-			case <-a.started:
+			case <-a.wake:
 			}
 		}
 		if ctx.Err() != nil {
 			return nil
 		}
 		a.mu.Lock()
-		running := a.running != nil
+		running := a.running != nil || (a.restore != nil && a.restore.End == nil)
 		a.mu.Unlock()
 		wait := agentproto.MaxWait
 		if running {
 			// Progress goes along with each check-in.
 			wait = agentproto.ProgressEvery
 		}
-		// A backup that starts or ends cuts a held check-in short, so
-		// byonas hears of it at once.
+		// A backup or restore that starts or ends cuts a held check-in
+		// short, so byonas hears of it at once.
 		cctx, cancel := context.WithCancel(ctx)
 		exited := make(chan struct{})
 		woken := false
@@ -291,7 +301,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			case <-done:
 				woken = true
 				cancel()
-			case <-a.started:
+			case <-a.wake:
 				woken = true
 				cancel()
 			case <-cctx.Done():
@@ -324,7 +334,11 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		a.mu.Lock()
 		start := a.running == nil && (resp.RunNow || due(a.now(), a.cfg.Settings, a.cfg.LastGood, a.cfg.Last))
+		restore := resp.Restore != nil && (a.restore == nil || (a.restore.End != nil && a.restore.ID != resp.Restore.ID))
 		a.mu.Unlock()
+		if restore {
+			go a.Restore(ctx, *resp.Restore)
+		}
 		if start {
 			go func() {
 				a.Backup(ctx)
@@ -360,6 +374,10 @@ func (a *Agent) checkin(ctx context.Context, waitSeconds int, folders []agentpro
 	a.mu.Lock()
 	req := agentproto.CheckinRequest{Hostname: hostname(), OS: runtime.GOOS, Version: Version, Running: a.running, Progress: a.progress, Last: a.cfg.Last,
 		Features: Features, WaitSeconds: waitSeconds, Folders: folders}
+	if a.restore != nil {
+		r := *a.restore
+		req.Restore = &r
+	}
 	url, token, fp := a.cfg.URL, a.cfg.Token, a.cfg.Fingerprint
 	a.mu.Unlock()
 	var resp agentproto.CheckinResponse
@@ -473,10 +491,7 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	defer stop()
 	a.stop, a.stopped = stop, false
 	a.mu.Unlock()
-	select {
-	case a.started <- struct{}{}:
-	default:
-	}
+	a.wakeUp()
 
 	a.Log.Info("backup started", "paths", cfg.Settings.Paths)
 	cmd := exec.CommandContext(bctx, a.Restic, backupArgs(cfg.Settings)...)

@@ -141,6 +141,13 @@ on the [GSID blog](https://gsid.nl/en/blog).
   after "Back up now", and only when it reaches the NAS; "Stop" interrupts restic, which keeps
   what it sent for the next backup. restic is the system's (`apt install restic`) or one next to
   the agent.
+- **Getting files back**: "Restore" on the Backups page browses a machine's backups on the NAS
+  with byonas's own key (`restic ls` and `restic dump`, read-only with `--no-lock`), so it works
+  while the machine is off. A file downloads as it is, a folder as a zip file, streamed from
+  restic through byonasd's socket to the browser. Restoring on the machine goes through its
+  agent (`restic restore`), always into a new folder that must not exist yet, so nothing on the
+  machine is overwritten; the folder gets the owner and permissions of the one it is in, and the
+  Backups page shows the restore's progress and result.
 - **Cloud sync** keeps folders on the NAS in step with Google Drive, Dropbox and OneDrive through
   Debian's `rclone` (a suggested package). The accounts are the remotes in
   `/etc/rclone/rclone.conf` (root only); one is added with the token that

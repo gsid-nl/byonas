@@ -17,6 +17,7 @@ import {
   type BackupMachine,
   type BackupStatus,
   type Pairing,
+  type RestoreRun,
 } from './api'
 import EditDialog from './EditDialog.vue'
 import FolderPicker from './FolderPicker.vue'
@@ -24,6 +25,7 @@ import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
 import InstallButton from './InstallButton.vue'
+import RestoreDialog from './RestoreDialog.vue'
 import { ago, bytes, duration } from './format'
 import { useLive } from './live'
 
@@ -48,6 +50,8 @@ const arch = ref('amd64')
 // The settings form: folders and excludes one per line.
 const editing = ref<{ name: string; paths: string; excludes: string; every: number; limit: number; tree: boolean; error: string } | null>(null)
 const removing = ref<{ machine: BackupMachine; data: boolean; error: string } | null>(null)
+// The machine whose backups are open to get files back from.
+const restoreFrom = ref<string | null>(null)
 
 function fail(e: unknown) {
   if (e instanceof Unauthorized) emit('unauthorized')
@@ -215,7 +219,18 @@ function progressText(p: AgentProgress): string {
   return done + left + errs
 }
 
-const anyRunning = computed(() => Object.values(status.value?.agents ?? {}).some((a) => a.running || a.run_now))
+const anyRunning = computed(() =>
+  Object.values(status.value?.agents ?? {}).some((a) => a.running || a.run_now || a.restore_pending || (a.restore && !a.restore.end)),
+)
+
+// A restore that ended shows for a day.
+const recentRestore = (r?: RestoreRun) => !!r?.end && Date.now() - Date.parse(r.end) < 24 * 3600_000
+
+function restoreText(r: RestoreRun): string {
+  const p = r.progress
+  if (!p || !p.total_bytes) return `Restoring ${r.path} into ${r.target}…`
+  return `Restoring ${r.path} into ${r.target}: ${Math.floor(p.percent)}%, ${bytes(p.bytes_done)} of ${bytes(p.total_bytes)}`
+}
 
 // The commands that fetch, check and install the agent on a Linux machine.
 const installCommands = computed(() => {
@@ -406,6 +421,25 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                   <span v-else-if="!m.last && m.sent" class="sub">The first backup did not finish: {{ bytes(m.sent) }} sent so far, the next one goes on from there.</span>
                   <span v-else-if="!m.last" class="muted">Added {{ ago(unix(m.created)) }}, nothing yet</span>
                 </template>
+                <template v-if="agent(m.name)?.restore_pending">
+                  <span class="sub">Restore of <span class="mono">{{ agent(m.name)!.restore_pending!.path }}</span> waits for the agent</span>
+                </template>
+                <div v-else-if="agent(m.name)?.restore && !agent(m.name)!.restore!.end" class="meter backup-progress">
+                  <div class="bar" role="progressbar" :aria-valuenow="Math.round(agent(m.name)!.restore!.progress?.percent ?? 0)" aria-valuemin="0" aria-valuemax="100" :aria-label="`Restore on ${m.name}`">
+                    <div class="bar__fill" :style="{ width: `${agent(m.name)!.restore!.progress?.percent ?? 0}%` }" />
+                  </div>
+                  <span class="bar__text">{{ restoreText(agent(m.name)!.restore!) }}</span>
+                </div>
+                <template v-else-if="recentRestore(agent(m.name)?.restore)">
+                  <span v-if="agent(m.name)!.restore!.ok" class="sub">
+                    Restored <span class="mono">{{ agent(m.name)!.restore!.path }}</span> into
+                    <span class="mono">{{ agent(m.name)!.restore!.target }}</span> {{ ago(unix(agent(m.name)!.restore!.end!)) }}:
+                    {{ plural(agent(m.name)!.restore!.files, 'file') }}, {{ bytes(agent(m.name)!.restore!.bytes) }}
+                  </span>
+                  <span v-else class="sub bad-text">
+                    Restore of <span class="mono">{{ agent(m.name)!.restore!.path }}</span> failed: {{ clean(agent(m.name)!.restore!.error ?? '') }}
+                  </span>
+                </template>
               </td>
               <td>
                 <span :class="['badge', badge(m).cls]">{{ badge(m).text }}</span>
@@ -425,6 +459,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                   <button v-else type="button" class="ghost compact" :disabled="!!busy || !!agent(m.name)!.running" @click="backupNow(m.name)">Back up now</button>
                   <button type="button" class="ghost compact" :disabled="!!busy" @click="startSettings(m.name)">Settings</button>
                 </template>
+                <button v-if="m.snapshots" type="button" class="ghost compact" :disabled="!!busy" @click="restoreFrom = m.name">Restore</button>
                 <button type="button" class="ghost compact" :disabled="!status.byonas || !!busy" @click="removing = { machine: m, data: false, error: '' }">Remove</button>
               </td>
             </tr>
@@ -601,6 +636,15 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
       </div>
     </div>
   </EditDialog>
+
+  <RestoreDialog
+    v-if="restoreFrom"
+    :machine="restoreFrom"
+    :agent="agent(restoreFrom)"
+    @close="restoreFrom = null"
+    @started="restoreFrom = null; load()"
+    @unauthorized="emit('unauthorized')"
+  />
 
   <EditDialog v-if="removing" :title="`Remove ${removing.machine.name}`" @close="removing = null">
     <form class="modal__body stack" @submit.prevent="remove">

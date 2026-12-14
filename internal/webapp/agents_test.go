@@ -123,3 +123,49 @@ func TestCheckSettings(t *testing.T) {
 		}
 	}
 }
+
+// A restore is handed to the agent until it reports it, and a second one
+// waits until the first is done.
+func TestAgentRestore(t *testing.T) {
+	s := openAgents(slog.Default(), "")
+	s.add("pc", &agentRecord{Settings: agentproto.DefaultSettings("linux")})
+	r := agentproto.Restore{ID: "r1", Snapshot: "88f10603", Path: "/home/dev", Target: "/home/restored"}
+	if msg := s.startRestore("pc", r); msg != "" {
+		t.Fatal(msg)
+	}
+	if msg := s.startRestore("pc", r); msg == "" {
+		t.Error("a second restore while one waits")
+	}
+	for range 2 {
+		resp, hold := s.checkin("pc", agentproto.CheckinRequest{WaitSeconds: 25})
+		if hold || resp.Restore == nil || resp.Restore.ID != "r1" {
+			t.Fatalf("answer: %+v, hold %v", resp, hold)
+		}
+	}
+	running := &agentproto.RestoreRun{Restore: r, Start: time.Now()}
+	resp, _ := s.checkin("pc", agentproto.CheckinRequest{WaitSeconds: 25, Restore: running})
+	if resp.Restore != nil || s.info()["pc"].RestorePending != nil || s.info()["pc"].Restore == nil {
+		t.Errorf("after the agent reported it: %+v %+v", resp.Restore, s.info()["pc"])
+	}
+	if msg := s.startRestore("pc", agentproto.Restore{ID: "r2"}); msg == "" {
+		t.Error("a second restore while one runs")
+	}
+	end := time.Now()
+	done := *running
+	done.End, done.OK = &end, true
+	s.checkin("pc", agentproto.CheckinRequest{Restore: &done})
+	if msg := s.startRestore("pc", agentproto.Restore{ID: "r2"}); msg != "" {
+		t.Errorf("a restore after the last one ended: %s", msg)
+	}
+}
+
+func TestCheckTarget(t *testing.T) {
+	for target, ok := range map[string]bool{
+		"/home/dev/restored": true, `C:\Users\anne\restored`: true,
+		"/": false, "": false, "restored": false, " /x": false, "/a\nb": false,
+	} {
+		if (checkTarget(target) == "") != ok {
+			t.Errorf("%q: %s", target, checkTarget(target))
+		}
+	}
+}

@@ -108,6 +108,9 @@ type CheckinRequest struct {
 	WaitSeconds int `json:"wait_seconds,omitempty"`
 	// Folders answers CheckinResponse.List.
 	Folders []Folder `json:"folders,omitempty"`
+	// Restore is the restore that runs, else the last one since the
+	// agent started; nil before the first.
+	Restore *RestoreRun `json:"restore,omitempty"`
 }
 
 // What an agent can do, in CheckinRequest.Features.
@@ -115,6 +118,9 @@ const (
 	FeatureWait   = "wait"
 	FeatureBrowse = "browse"
 	FeatureStop   = "stop"
+	// FeatureRestore: the agent puts back files from a backup
+	// (CheckinResponse.Restore).
+	FeatureRestore = "restore"
 )
 
 // MaxWait is the longest byonas holds a check-in.
@@ -181,4 +187,33 @@ type CheckinResponse struct {
 	// in again at once. An older byonas does not, and the agent waits
 	// CheckinEvery between check-ins.
 	Wait bool `json:"wait,omitempty"`
+	// Restore: put files back from a backup. byonas hands it out until
+	// the agent reports a RestoreRun with its ID.
+	Restore *Restore `json:"restore,omitempty"`
+}
+
+// Restore asks the agent to put a file or folder of a backup back, in a
+// new folder: Target must not exist yet, and gets the last element of
+// Path in it. Nothing that is on the machine now is overwritten.
+type Restore struct {
+	ID       string `json:"id"`
+	Snapshot string `json:"snapshot"`
+	// Path is the file or folder in the snapshot, / for all of it.
+	Path   string `json:"path"`
+	Target string `json:"target"`
+}
+
+// RestoreRun is how a restore goes, or went.
+type RestoreRun struct {
+	Restore
+	Start time.Time `json:"start"`
+	// End is nil while the restore runs.
+	End   *time.Time `json:"end,omitempty"`
+	OK    bool       `json:"ok"`
+	Error string     `json:"error,omitempty"`
+	// Progress while it runs: restic's last status line.
+	Progress *Progress `json:"progress,omitempty"`
+	// Files and Bytes are what restic restored, once it is done.
+	Files int   `json:"files"`
+	Bytes int64 `json:"bytes"`
 }
