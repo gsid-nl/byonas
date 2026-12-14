@@ -12,6 +12,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/foldersync"
 	"github.com/gsid-nl/byonas/internal/gpu"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
@@ -44,6 +45,10 @@ func (a *app) answer(w http.ResponseWriter, action string, err error) bool {
 	if !errors.As(err, &e) {
 		a.log.Warn("byonasd unreachable", "action", action, "err", err)
 		writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "byonasd is not answering. Is the byonasd service running?"})
+		return false
+	}
+	if e.Code == foldersync.CodeChanged {
+		writeJSON(w, http.StatusConflict, apiError{Error: e.Message, Code: e.Code})
 		return false
 	}
 	status := http.StatusInternalServerError

@@ -152,6 +152,10 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("POST /api/disks/{disk}/erase", a.requireSession(act(a, "disks.erase",
 		func(v *disks.EraseArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
 	mux.HandleFunc("GET /api/backup", a.requireSession(a.backup))
+	mux.HandleFunc("GET /api/foldersync", a.requireSession(a.folderSyncs))
+	mux.HandleFunc("POST /api/foldersync", a.requireSession(a.folderSyncAdd))
+	mux.HandleFunc("DELETE /api/foldersync/{id}", a.requireSession(a.folderSyncRemove))
+	mux.HandleFunc("PUT /api/foldersync/{id}/paused", a.requireSession(a.folderSyncPause))
 	mux.HandleFunc("PUT /api/backup", a.requireSession(act[backup.SetupArgs](a, "backup.setup", nil)))
 	mux.HandleFunc("POST /api/backup/machines", a.requireSession(a.backupAdd))
 	mux.HandleFunc("DELETE /api/backup/machines/{name}", a.requireSession(a.backupRemove))
@@ -187,6 +191,12 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	// byonas-agent: no session, a pairing code or the machine's token.
 	mux.HandleFunc("POST "+agentproto.PairPath, a.agentPair)
 	mux.HandleFunc("POST "+agentproto.CheckinPath, a.agentCheckin)
+	mux.HandleFunc("POST "+agentproto.SyncListPath, a.agentSyncList)
+	mux.HandleFunc("POST "+agentproto.SyncHashPath, a.agentSyncHash)
+	mux.HandleFunc("POST "+agentproto.SyncMkdirPath, a.agentSyncMkdir)
+	mux.HandleFunc("POST "+agentproto.SyncDeletePath, a.agentSyncDelete)
+	mux.HandleFunc("GET "+agentproto.SyncFilePath, a.agentSyncGet)
+	mux.HandleFunc("PUT "+agentproto.SyncFilePath, a.agentSyncPut)
 	mux.HandleFunc("GET /agent/{file}", a.agentDownload)
 	mux.HandleFunc("GET /api/shares", a.requireSession(a.shares))
 	mux.HandleFunc("PUT /api/shares/{path...}", a.requireSession(act(a, "shares.set",
@@ -288,6 +298,8 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 
 type apiError struct {
 	Error string `json:"error"`
+	// Code is for programs, such as the agent: "changed".
+	Code string `json:"code,omitempty"`
 }
 
 func (a *app) overview(w http.ResponseWriter, r *http.Request) {

@@ -14,6 +14,19 @@ import (
 const (
 	PairPath    = "/api/agent/pair"
 	CheckinPath = "/api/agent/checkin"
+	// Folder sync: list, hash, mkdir and delete take JSON; SyncFilePath
+	// is GET for a download and PUT for an upload, the arguments in the
+	// query and the entries in the headers below.
+	SyncListPath   = "/api/agent/sync/list"
+	SyncHashPath   = "/api/agent/sync/hash"
+	SyncMkdirPath  = "/api/agent/sync/mkdir"
+	SyncDeletePath = "/api/agent/sync/delete"
+	SyncFilePath   = "/api/agent/sync/file"
+	// EntryHeader carries the NAS's entry of a downloaded file (JSON);
+	// ExpectHeader what the agent expects on the NAS before an upload
+	// replaces it (JSON, absent for nothing).
+	EntryHeader  = "X-Byonas-Entry"
+	ExpectHeader = "X-Byonas-Expect"
 )
 
 // CheckinEvery is how often an agent checks in; ProgressEvery while a
@@ -121,6 +134,8 @@ const (
 	// FeatureRestore: the agent puts back files from a backup
 	// (CheckinResponse.Restore).
 	FeatureRestore = "restore"
+	// FeatureSync: the agent keeps folders in sync with the NAS.
+	FeatureSync = "sync"
 )
 
 // MaxWait is the longest byonas holds a check-in.
@@ -190,6 +205,15 @@ type CheckinResponse struct {
 	// Restore: put files back from a backup. byonas hands it out until
 	// the agent reports a RestoreRun with its ID.
 	Restore *Restore `json:"restore,omitempty"`
+	// Syncs are the folders this machine keeps in sync with the NAS.
+	Syncs []Sync `json:"syncs,omitempty"`
+}
+
+// Sync is a folder on the machine kept the same as a folder on the NAS.
+type Sync struct {
+	ID     string `json:"id"`
+	Local  string `json:"local"`
+	Paused bool   `json:"paused,omitempty"`
 }
 
 // Restore asks the agent to put a file or folder of a backup back, in a

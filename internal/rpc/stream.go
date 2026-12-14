@@ -33,8 +33,7 @@ const frameSize = 64 << 10
 func (s *Server) HandleStream(action string, h StreamHandler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, dup := s.handlers[action]
-	if _, dupStream := s.streams[action]; dup || dupStream {
+	if s.registered(action) {
 		panic("rpc: action registered twice: " + action)
 	}
 	s.streams[action] = h

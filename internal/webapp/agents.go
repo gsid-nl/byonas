@@ -724,6 +724,9 @@ func (a *app) agentCheckin(w http.ResponseWriter, r *http.Request) {
 		t.Stop()
 		resp = a.agents.answer(name)
 	}
+	if slices.Contains(req.Features, agentproto.FeatureSync) {
+		resp.Syncs = a.syncsFor(r, name)
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 

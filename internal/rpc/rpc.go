@@ -81,6 +81,7 @@ type Server struct {
 	mu       sync.RWMutex
 	handlers map[string]Handler
 	streams  map[string]StreamHandler
+	uploads  map[string]UploadHandler
 	// reads, when set: the server runs read-only, only these actions.
 	reads map[string]bool
 }
@@ -96,8 +97,7 @@ func (s *Server) ReadOnly(actions ...string) {
 	defer s.mu.Unlock()
 	s.reads = map[string]bool{}
 	for _, a := range actions {
-		_, ok := s.handlers[a]
-		if _, stream := s.streams[a]; !ok && !stream {
+		if !s.registered(a) {
 			panic("rpc: read-only action not registered: " + a)
 		}
 		s.reads[a] = true
@@ -107,7 +107,16 @@ func (s *Server) ReadOnly(actions ...string) {
 // NewServer returns a server with no actions. timeout bounds one request,
 // from accepting the connection to writing the response.
 func NewServer(log *slog.Logger, timeout time.Duration) *Server {
-	return &Server{log: log, timeout: timeout, handlers: map[string]Handler{}, streams: map[string]StreamHandler{}}
+	return &Server{log: log, timeout: timeout, handlers: map[string]Handler{}, streams: map[string]StreamHandler{}, uploads: map[string]UploadHandler{}}
+}
+
+// registered says whether an action is registered, of any kind. Call with
+// s.mu held.
+func (s *Server) registered(action string) bool {
+	_, h := s.handlers[action]
+	_, st := s.streams[action]
+	_, up := s.uploads[action]
+	return h || st || up
 }
 
 // Handle registers h under action. Registering a name twice is a programming
@@ -115,8 +124,7 @@ func NewServer(log *slog.Logger, timeout time.Duration) *Server {
 func (s *Server) Handle(action string, h Handler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, dup := s.handlers[action]
-	if _, dupStream := s.streams[action]; dup || dupStream {
+	if s.registered(action) {
 		panic("rpc: action registered twice: " + action)
 	}
 	s.handlers[action] = h
@@ -149,10 +157,14 @@ func (s *Server) serveConn(parent context.Context, conn net.Conn) {
 
 	var req Request
 	resp := Response{}
-	if err := json.NewDecoder(io.LimitReader(conn, MaxRequestBytes)).Decode(&req); err != nil {
+	dec := json.NewDecoder(io.LimitReader(conn, MaxRequestBytes))
+	if err := dec.Decode(&req); err != nil {
 		resp.Error = BadRequest("request is not valid JSON")
 	} else if h, ok := s.stream(req.Action); ok {
 		s.serveStream(parent, conn, req, h)
+		return
+	} else if h, ok := s.upload(req.Action); ok {
+		s.serveUpload(parent, conn, req, h, dec.Buffered())
 		return
 	} else {
 		resp = s.Dispatch(ctx, req)

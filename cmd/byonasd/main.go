@@ -24,6 +24,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/foldersync"
 	"github.com/gsid-nl/byonas/internal/gpu"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/login"
@@ -159,7 +160,7 @@ var reads = []string{
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
-	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery",
+	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery", "foldersync.syncs",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions", "stacks.image", "stacks.search", "nextcloud.status", "nextcloud.folders",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
@@ -250,6 +251,16 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("backup.snapshots", backups.HandleSnapshots)
 	srv.Handle("backup.ls", backups.HandleList)
 	srv.HandleStream("backup.dump", backups.HandleDump)
+	// Folder sync: the folders on the NAS that agents keep in sync.
+	folders := foldersync.NewStore(log)
+	fh := folders.Handlers()
+	for _, name := range []string{"foldersync.syncs", "foldersync.add", "foldersync.remove", "foldersync.pause",
+		"foldersync.list", "foldersync.hash", "foldersync.mkdir", "foldersync.delete"} {
+		srv.Handle(name, fh[name])
+	}
+	srv.HandleStream("foldersync.get", folders.HandleGet)
+	srv.HandleUpload("foldersync.put", folders.HandlePut)
+	go folders.Run(context.Background())
 	off := offsite.NewManager(log)
 	srv.Handle("offsite.status", off.HandleStatus)
 	srv.Handle("offsite.key", off.HandleKey)
