@@ -2407,7 +2407,6 @@ td.empty {
 
 .about__intro > p,
 .about__text p {
-  max-width: 46rem;
   margin: 0;
 }
 
