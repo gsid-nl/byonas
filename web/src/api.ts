@@ -1283,8 +1283,23 @@ export interface NextcloudStatus {
   installed: boolean
   cert?: AppCertStatus
   images: Record<string, string>
+  // The version the stack runs (or a new install starts on), and the next
+  // one when it is out.
   major: number
+  next_major?: number
+  health?: NextcloudHealth
   free_port?: number
+}
+
+// What occ says; last_cron in Unix seconds, 0 or absent: never.
+export interface NextcloudHealth {
+  at: number
+  running: boolean
+  version?: string
+  maintenance: boolean
+  needs_upgrade: boolean
+  last_cron?: number
+  error?: string
 }
 
 export interface NextcloudInstall {
@@ -1297,6 +1312,7 @@ export interface NextcloudInstall {
 
 export const getNextcloud = () => request<NextcloudStatus>('GET', '/api/nextcloud')
 export const installNextcloud = (a: NextcloudInstall) => request<void>('POST', '/api/nextcloud', a)
+export const stepNextcloudMajor = () => request<void>('POST', '/api/nextcloud/major', {})
 
 export interface NextcloudFolder {
   path: string

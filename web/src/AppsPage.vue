@@ -4,6 +4,7 @@ import {
   checkUpdates,
   getDatasets,
   getNextcloud,
+  stepNextcloudMajor,
   getStackLogs,
   getStacks,
   stackAction,
@@ -272,6 +273,23 @@ async function load() {
   }
 }
 
+// The step to the next major version runs as the app's update job.
+async function stepMajor(s: Stack) {
+  busy.value = key(s)
+  error.value = ''
+  try {
+    await stepNextcloudMajor()
+    await load()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
+// Background jobs that stayed away an hour: cron runs them every 5 minutes.
+const cronLate = (h: NonNullable<NextcloudStatus['health']>) => !h.last_cron || Date.now() / 1000 - h.last_cron > 3600
+
 async function cloudInstalled() {
   addingCloud.value = false
   await load()
@@ -505,7 +523,33 @@ function applyNow(name: string) {
                       </p>
                       <p v-else-if="cloud.cert">Its certificate is self-signed: browsers and the Nextcloud apps warn about it. With Let's Encrypt set up (System), byonas certifies its name too.</p>
                       <p v-else>Its certificate is self-signed: Let's Encrypt only certifies names in a public domain, so browsers and the Nextcloud apps warn about it.</p>
-                      <button v-if="cloud.installed && s.state === 'running'" type="button" class="compact" @click="cloudFolders = true">NAS folders in Nextcloud</button>
+                      <template v-if="cloud.installed && cloud.health?.running">
+                        <p v-if="cloud.health.error" class="bad-text">Nextcloud does not answer: {{ cloud.health.error }}</p>
+                        <template v-else>
+                          <p>
+                            Nextcloud {{ cloud.health.version }}<template v-if="cloud.health.last_cron">; its background jobs ran {{ ago(cloud.health.last_cron) }}</template>.
+                            <span v-if="cronLate(cloud.health)" class="bad-text">Its background jobs {{ cloud.health.last_cron ? 'are late' : 'have never run' }}: look at the cron container.</span>
+                          </p>
+                          <p v-if="cloud.health.maintenance" class="bad-text">It is in maintenance mode: nobody can use it until it is switched off, unless an update is still busy.</p>
+                          <p v-if="cloud.health.needs_upgrade" class="bad-text">It waits for its database upgrade: the update did not finish. The log of the nextcloud container says why.</p>
+                        </template>
+                      </template>
+                      <p>Before every update byonas dumps the database and takes a snapshot of the Nextcloud datasets; the last 3 of each stay.</p>
+                      <p v-if="cloud.next_major">
+                        Nextcloud {{ cloud.next_major }} is out. Updating to it goes one version at a time: first the dump and the snapshot, then Nextcloud upgrades itself as it starts, which takes a few minutes. Apps you added inside Nextcloud may not support it yet.
+                      </p>
+                      <div class="cloud-actions">
+                        <button v-if="cloud.installed && s.state === 'running'" type="button" class="compact" @click="cloudFolders = true">NAS folders in Nextcloud</button>
+                        <button
+                          v-if="cloud.next_major && cloud.installed && s.state === 'running'"
+                          type="button"
+                          class="compact"
+                          :disabled="jobRunning(s) || busy === key(s)"
+                          @click="stepMajor(s)"
+                        >
+                          Update to Nextcloud {{ cloud.next_major }}
+                        </button>
+                      </div>
                     </div>
                     <div v-if="s.access?.length" :class="['callout', 'callout--stack', s.access.some((a) => a.full) ? 'callout--bad' : 'callout--warn']">
                       <p v-if="s.access.some((a) => a.full)"><strong>This app can take over the NAS:</strong> its compose file gives it what root has.</p>

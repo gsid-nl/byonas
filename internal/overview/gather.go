@@ -55,5 +55,8 @@ func Gather(ctx context.Context, call Caller) (Input, error) {
 	if err := call(ctx, "offsite.status", nil, &in.Offsite); err != nil {
 		in.Offsite = nil
 	}
+	if err := call(ctx, "nextcloud.status", nil, &in.Nextcloud); err != nil || !in.Nextcloud.Set {
+		in.Nextcloud = nil
+	}
 	return in, nil
 }

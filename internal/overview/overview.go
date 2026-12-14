@@ -22,6 +22,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
+	"github.com/gsid-nl/byonas/internal/nextcloud"
 	"github.com/gsid-nl/byonas/internal/offsite"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
@@ -115,6 +116,9 @@ type Input struct {
 	CloudSync *cloudsync.Status
 	// Offsite is the off-site copy of the NAS; nil when unknown.
 	Offsite *offsite.Status
+	// Nextcloud is how Nextcloud is, when byonas set it up; nil when
+	// unknown.
+	Nextcloud *nextcloud.Status
 }
 
 // Build makes the overview.
@@ -155,6 +159,7 @@ func Build(in Input) Overview {
 	o.addBackups(in.Backups, now)
 	o.addCloudSync(in.CloudSync)
 	o.addOffsite(in.Offsite, now)
+	o.addNextcloud(in.Nextcloud, now)
 	o.addHardware(in.Hardware)
 	o.Safe = len(o.Attention) == 0
 	return o
@@ -255,8 +260,35 @@ func BackupLate(m backup.Machine, now time.Time) string {
 	return fmt.Sprintf("%s has not backed up for %s", m.Name, ago(now.Sub(m.Last.Time)))
 }
 
+// CronLate is how long Nextcloud's background jobs can stay away: cron
+// runs them every 5 minutes.
+const CronLate = time.Hour
+
+// addNextcloud: what occ says, as notes. A stopped Nextcloud says nothing:
+// the Apps list shows that, and it can be meant.
+func (o *Overview) addNextcloud(st *nextcloud.Status, now time.Time) {
+	if st == nil || st.Health == nil || !st.Health.Running {
+		return
+	}
+	h := st.Health
+	switch {
+	case h.Error != "":
+		o.Notes = append(o.Notes, "Nextcloud runs but does not answer: "+h.Error)
+	case h.Maintenance:
+		o.Notes = append(o.Notes, "Nextcloud is in maintenance mode: nobody can use it until it is switched off (occ maintenance:mode --off), unless an update is still busy.")
+	case h.NeedsUpgrade:
+		o.Notes = append(o.Notes, "Nextcloud waits for its database upgrade: the update did not finish. Look at the log of the nextcloud container under Apps.")
+	case h.LastCron == 0:
+		o.Notes = append(o.Notes, "Nextcloud's background jobs have never run: check the cron container under Apps.")
+	case now.Sub(time.Unix(h.LastCron, 0)) > CronLate:
+		o.Notes = append(o.Notes, fmt.Sprintf("Nextcloud's background jobs last ran %s ago: check the cron container under Apps.", ago(now.Sub(time.Unix(h.LastCron, 0)))))
+	}
+}
+
 func ago(d time.Duration) string {
-	if h := int(d.Hours()); h < 48 {
+	if h := int(d.Hours()); h == 1 {
+		return "1 hour"
+	} else if h < 48 {
 		return fmt.Sprintf("%d hours", h)
 	}
 	return fmt.Sprintf("%d days", int(d.Hours()/24))

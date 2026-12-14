@@ -2449,3 +2449,8 @@ td.empty {
   color: var(--accent);
   font-weight: 600;
 }
+.cloud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

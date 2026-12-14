@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"text/template"
 	"time"
 
@@ -58,6 +59,7 @@ type Stacks interface {
 	Start(name, action string) error
 	RestartRunning(ctx context.Context, name, service string) error
 	Exec(ctx context.Context, name, service, user string, args ...string) (string, error)
+	Tags(ctx context.Context, repo string) ([]string, error)
 }
 
 // Certs is what this package needs of the certificate manager.
@@ -80,16 +82,30 @@ type Manager struct {
 	chown         func(path string, uid, gid int) error
 	portFree      func(port int) bool
 	selfSigned    func(host, dir string) error
+	listSnapshots func(ctx context.Context, datasets ...string) ([]zfs.Snapshot, error)
+	snapshot      func(ctx context.Context, dataset, name string, recursive bool) error
+	now           func() time.Time
 	// watch, after an install, waits for Nextcloud to finish its own
 	// install and then empties the first admin password's file.
 	watch time.Duration
+
+	mu sync.Mutex
+	// pending is the major version the next update steps to, 0 none.
+	pending int
+	next    nextMajor
+	asking  bool
+	// The last answer of occ, when it came, and whether it is being asked.
+	last     *Health
+	healthAt time.Time
+	checking bool
 }
 
 // NewManager returns the Manager for this machine.
 func NewManager(log *slog.Logger, stacks Stacks, c Certs) *Manager {
 	return &Manager{Root: "/opt/stacks", Log: log, Stacks: stacks, Certs: c,
 		listDatasets: zfs.ListDatasets, createDataset: zfs.CreateDataset, destroy: zfs.Destroy,
-		chown: os.Chown, portFree: portFree, selfSigned: certs.SelfSigned, watch: time.Hour}
+		chown: os.Chown, portFree: portFree, selfSigned: certs.SelfSigned, watch: time.Hour,
+		listSnapshots: zfs.ListSnapshots, snapshot: zfs.TakeSnapshot, now: time.Now}
 }
 
 func (m *Manager) dir() string { return filepath.Join(m.Root, Name) }
@@ -200,9 +216,14 @@ func (m *Manager) Install(ctx context.Context, a InstallArgs) (err error) {
 	if err := os.Chmod(filepath.Join(mp, "data"), 0o770); err != nil {
 		return err
 	}
+	// The database dumps made before an update; root only.
+	if err := os.Mkdir(filepath.Join(mp, "dumps"), 0o700); err != nil {
+		return err
+	}
 
 	files, err := render(values{Host: a.Host, Port: a.Port, HTML: filepath.Join(mp, "html"),
-		Data: filepath.Join(mp, "data"), DB: filepath.Join(mp, "db"), Images: images})
+		Data: filepath.Join(mp, "data"), DB: filepath.Join(mp, "db"),
+		Dumps: filepath.Join(mp, "dumps"), Images: images})
 	if err != nil {
 		return err
 	}
@@ -299,13 +320,31 @@ type Status struct {
 	Cert      *certs.AppStatus  `json:"cert,omitempty"`
 	Datasets  []string          `json:"datasets,omitempty"`
 	Images    map[string]string `json:"images"`
-	Major     int               `json:"major"`
+	// Major: the Nextcloud version the stack runs, or a new install starts
+	// on; NextMajor: the next one, when it is out (0: not, or not known yet).
+	Major     int `json:"major"`
+	NextMajor int `json:"next_major,omitempty"`
+	// Health: what occ said, once installed.
+	Health *Health `json:"health,omitempty"`
 	// FreePort: before the install, a port nothing listens on yet.
 	FreePort int `json:"free_port,omitempty"`
 }
 
 // Status reads the stack's files; it changes nothing.
 func (m *Manager) Status(ctx context.Context) (Status, error) {
+	st, err := m.status(ctx)
+	if err == nil && st.Major > 0 && st.NextMajor == 0 {
+		m.newerMajor(st.Major, true)
+	}
+	if err == nil && st.Installed {
+		st.Health = m.health()
+	}
+	return st, err
+}
+
+// status is Status without asking anything in the background: what the
+// files say, and the answers so far.
+func (m *Manager) status(ctx context.Context) (Status, error) {
 	st := Status{Images: images, Major: Major}
 	env, err := os.ReadFile(filepath.Join(m.dir(), ".env"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -335,6 +374,12 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 	if h := regexp.MustCompile(`(?m)^\s*- (/\S+):/var/www/html\s*$`).FindSubmatch(compose); h != nil {
 		st.Installed = installed(string(h[1]))
 	}
+	if doc, err := m.composeDoc(); err == nil {
+		st.Major = major(doc)
+	}
+	if st.Major > 0 && m.newerMajor(st.Major, false) {
+		st.NextMajor = st.Major + 1
+	}
 	if c, ok := m.Certs.App(filepath.Join(m.dir(), "certs")); ok {
 		st.Cert = &c
 	}
@@ -353,9 +398,9 @@ func (m *Manager) CertSaved(dir string) {
 }
 
 type values struct {
-	Host, HTML, Data, DB string
-	Port                 int
-	Images               map[string]string
+	Host, HTML, Data, DB, Dumps string
+	Port                        int
+	Images                      map[string]string
 }
 
 type file struct {

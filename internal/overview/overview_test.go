@@ -10,6 +10,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
+	"github.com/gsid-nl/byonas/internal/nextcloud"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -108,6 +109,40 @@ func TestBuildApps(t *testing.T) {
 	o = Build(Input{StacksErr: rpc.Unavailable("Docker is not installed or not running")})
 	if o.Apps != nil || len(o.Attention) != 0 {
 		t.Fatalf("without Docker: apps %+v, attention %q", o.Apps, o.Attention)
+	}
+}
+
+func TestBuildNextcloud(t *testing.T) {
+	note := func(h *nextcloud.Health) string {
+		o := Build(Input{Now: now, Nextcloud: &nextcloud.Status{Set: true, Installed: true, Health: h}})
+		var notes []string
+		for _, n := range o.Notes {
+			if strings.Contains(n, "Nextcloud") {
+				notes = append(notes, n)
+			}
+		}
+		if len(o.Attention) != 0 || len(notes) > 1 {
+			t.Fatalf("attention %q, notes %q", o.Attention, notes)
+		}
+		return strings.Join(notes, "")
+	}
+	recent := now.Add(-4 * time.Minute).Unix()
+	for _, c := range []struct {
+		h    *nextcloud.Health
+		want string
+	}{
+		{nil, ""},
+		{&nextcloud.Health{Running: false}, ""},
+		{&nextcloud.Health{Running: true, LastCron: recent}, ""},
+		{&nextcloud.Health{Running: true, Error: "exit status 1"}, "does not answer: exit status 1"},
+		{&nextcloud.Health{Running: true, Maintenance: true, LastCron: recent}, "maintenance mode"},
+		{&nextcloud.Health{Running: true, NeedsUpgrade: true, LastCron: recent}, "database upgrade"},
+		{&nextcloud.Health{Running: true}, "never run"},
+		{&nextcloud.Health{Running: true, LastCron: now.Add(-90 * time.Minute).Unix()}, "last ran 1 hour ago"},
+	} {
+		if got := note(c.h); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%+v: %q", c.h, got)
+		}
 	}
 }
 

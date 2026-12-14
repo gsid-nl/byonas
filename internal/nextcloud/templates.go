@@ -69,6 +69,8 @@ services:
       MARIADB_AUTO_UPGRADE: "1"
     volumes:
       - {{.DB}}:/var/lib/mysql
+      # byonas dumps the database here before an update.
+      - {{.Dumps}}:/dumps
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s

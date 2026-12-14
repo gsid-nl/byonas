@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -293,12 +294,15 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("stacks.create", apps.HandleCreate)
 	cloud := nextcloud.NewManager(log, apps, acme)
 	acme.Saved = cloud.CertSaved
+	// Before an update of Nextcloud: a database dump and a snapshot.
+	apps.Before = map[string]func(context.Context, string, io.Writer) error{nextcloud.Name: cloud.BeforeAction}
 	go acme.Run(context.Background()) // after Saved is set: it calls it
 	srv.Handle("nextcloud.install", cloud.HandleInstall)
 	srv.Handle("nextcloud.status", cloud.HandleStatus)
 	srv.Handle("nextcloud.folders", cloud.HandleFolders)
 	srv.Handle("nextcloud.folder.add", cloud.HandleAddFolder)
 	srv.Handle("nextcloud.folder.remove", cloud.HandleRemoveFolder)
+	srv.Handle("nextcloud.major", cloud.HandleMajor)
 	diskActions := disks.NewActions(log)
 	srv.Handle("disks.list", diskActions.HandleList)
 	srv.Handle("disks.test", diskActions.HandleTest)

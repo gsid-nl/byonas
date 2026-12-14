@@ -49,6 +49,10 @@ type Manager struct {
 	Root   string
 	Socket string
 	Log    *slog.Logger
+	// Before runs ahead of a job on the stack it is named for, writing to
+	// the job's output; an error ends the job there. Set before the
+	// manager is used.
+	Before map[string]func(ctx context.Context, action string, w io.Writer) error
 
 	mu   sync.Mutex
 	jobs map[string]*job
@@ -191,6 +195,13 @@ func (m *Manager) Start(name, action string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
 		defer cancel()
 		var err error
+		if before := m.Before[name]; before != nil {
+			err = before(ctx, action, j.out)
+			if err != nil {
+				fmt.Fprintf(j.out, "%v\n", err)
+				steps = nil
+			}
+		}
 		for _, args := range steps {
 			fmt.Fprintf(j.out, "$ docker compose %s\n", strings.Join(args, " "))
 			if err = m.compose(ctx, dir, j.out, args...); err != nil {
@@ -205,6 +216,9 @@ func (m *Manager) Start(name, action string) error {
 	}()
 	return nil
 }
+
+// Tags lists the tags of an image repository, such as nextcloud.
+func (m *Manager) Tags(ctx context.Context, repo string) ([]string, error) { return m.tags(ctx, repo) }
 
 // RestartRunning restarts one service of a stack when it runs, so it reads
 // its files again; a stopped service stays stopped.

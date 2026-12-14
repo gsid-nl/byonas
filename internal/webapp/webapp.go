@@ -254,6 +254,7 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/nextcloud/folders", a.requireSession(a.nextcloudFolders))
 	mux.HandleFunc("POST /api/nextcloud/folders", a.requireSession(act[nextcloud.FolderArgs](a, "nextcloud.folder.add", nil)))
 	mux.HandleFunc("DELETE /api/nextcloud/folders", a.requireSession(act[nextcloud.FolderArgs](a, "nextcloud.folder.remove", nil)))
+	mux.HandleFunc("POST /api/nextcloud/major", a.requireSession(act[struct{}](a, "nextcloud.major", nil)))
 	mux.HandleFunc("GET /api/stacks", a.requireSession(a.stacks))
 	mux.HandleFunc("POST /api/stacks", a.requireSession(act[stacks.ComposeArgs](a, "stacks.create", nil)))
 	mux.HandleFunc("POST /api/stacks/check", a.requireSession(act[struct{}](a, "stacks.check", nil)))

@@ -189,7 +189,7 @@ func (m *Manager) checkFolder(path string) (string, error) {
 // AddFolder shows a NAS folder in Nextcloud, to everyone or to its admin
 // group only. Nextcloud restarts to mount it.
 func (m *Manager) AddFolder(ctx context.Context, a FolderArgs) error {
-	st, err := m.Status(ctx)
+	st, err := m.status(ctx)
 	if err != nil {
 		return err
 	}

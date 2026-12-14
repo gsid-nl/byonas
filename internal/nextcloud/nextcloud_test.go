@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -23,6 +24,7 @@ type fakeStacks struct {
 	started []string
 	saveErr error
 	exec    func(args []string) (string, error)
+	tags    []string
 }
 
 func (f *fakeStacks) Save(ctx context.Context, name, content string) error {
@@ -41,6 +43,9 @@ func (f *fakeStacks) Exec(ctx context.Context, name, service, user string, args 
 		return "", errors.New("not running")
 	}
 	return f.exec(args)
+}
+func (f *fakeStacks) Tags(ctx context.Context, repo string) ([]string, error) {
+	return f.tags, nil
 }
 func (f *fakeStacks) RestartRunning(ctx context.Context, name, service string) error {
 	f.started = append(f.started, name+" restart "+service)
@@ -85,6 +90,7 @@ func setup(t *testing.T) (*Manager, *fakeStacks, *fakeCerts, *[]string) {
 		},
 		portFree:   func(port int) bool { return port != 8080 },
 		selfSigned: certs.SelfSigned,
+		now:        time.Now,
 	}
 	return m, st, c, &log
 }
@@ -144,7 +150,7 @@ func TestInstall(t *testing.T) {
 	if s := compose.Services["proxy"]; !slices.Equal(s.Ports, []string{"8443:443"}) {
 		t.Errorf("proxy ports %v", s.Ports)
 	}
-	if s := compose.Services["db"]; len(s.Volumes) != 1 || !strings.HasSuffix(s.Volumes[0], "/tank/nextcloud/db:/var/lib/mysql") {
+	if s := compose.Services["db"]; len(s.Volumes) != 2 || !strings.HasSuffix(s.Volumes[0], "/tank/nextcloud/db:/var/lib/mysql") || !strings.HasSuffix(s.Volumes[1], "/tank/nextcloud/dumps:/dumps") {
 		t.Errorf("db volumes %v", s.Volumes)
 	}
 	if compose.Services["nextcloud"].Image != "nextcloud:35-apache" || compose.Services["cron"].Image != compose.Services["nextcloud"].Image {

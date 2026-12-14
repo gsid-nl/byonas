@@ -188,6 +188,27 @@ func TestStart(t *testing.T) {
 	}
 }
 
+func TestStartBefore(t *testing.T) {
+	m, f := manager(t)
+	var actions []string
+	m.Before = map[string]func(context.Context, string, io.Writer) error{"hello": func(_ context.Context, action string, w io.Writer) error {
+		actions = append(actions, action)
+		if action == "update" {
+			fmt.Fprintln(w, "dumped")
+			return errors.New("no snapshot")
+		}
+		return nil
+	}}
+	m.Start("hello", "update")
+	if j := waitJob(t, m, "hello"); j.OK || j.Output != "dumped\nno snapshot\n" || len(f.calls) != 0 {
+		t.Fatalf("job %+v, calls %v", j, f.calls)
+	}
+	m.Start("hello", "up")
+	if j := waitJob(t, m, "hello"); !j.OK || len(f.calls) != 1 || strings.Join(actions, " ") != "update up" {
+		t.Fatalf("job %+v, calls %v, before %v", j, f.calls, actions)
+	}
+}
+
 func TestStartWhileBusy(t *testing.T) {
 	m, f := manager(t)
 	f.block = make(chan struct{})

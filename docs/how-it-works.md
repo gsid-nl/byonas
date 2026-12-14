@@ -92,20 +92,37 @@ The certificate is in `certs/`. It starts self-signed; when Let's Encrypt is set
 byonasd asks for one for Nextcloud's name too, with the same account and DNS provider, renews it 30
 days before it ends, and restarts the proxy (only when it runs) to load it. A name Let's Encrypt
 cannot certify, such as `cloud.lan`, keeps the self-signed one. After the install it is an app like
-any other: byonas keeps the certificate going and changes nothing else.
+any other: byonas keeps the certificate going, guards its updates and changes nothing else.
+
+Before every update of the stack, the Apps page's or a step to a new major version, byonasd dumps
+the database with `mariadb-dump` in the db container to `dumps/` in the `nextcloud` dataset (root
+only), then takes the snapshot `byonas-update-<time>` of `nextcloud` and the datasets in it. The
+last 3 dumps and update snapshots stay. When the dump fails the update does not start; a stopped
+database gets no dump, the snapshot still. A dump is what brings the database back on another
+MariaDB version, the snapshot brings back everything as it was. The image is pinned to a major
+version, so an update pulls the newest release within it. When the next major is on Docker Hub
+(byonasd asks at most every 6 hours) the Apps page offers the step to it: after the dump and the
+snapshot byonasd writes the new tag into the compose file for the nextcloud and cron containers,
+and the image upgrades Nextcloud as it starts. One major at a time, as Nextcloud requires.
+
+The Apps page and the overview show what `occ status` says (checked at most once a minute): the
+version, maintenance mode, a database upgrade that did not finish, and when the background jobs last
+ran. Maintenance mode, a pending upgrade and background jobs that stayed away more than an hour are
+notes on the overview; a Nextcloud you stopped yourself is not.
 
 NAS folders (a share, a dataset) show in Nextcloud as External storage of the type Local. byonasd
 adds the folder as a volume (`/nas/<name>`) to the nextcloud and cron containers, lets them join the
 folder's group (`group_add`; Apache and cron drop to www-data with the groups of the container's
 `/etc/group`, so a start script in the stack, `byonas/join-groups.sh`, puts www-data in those
-groups before the image's own entrypoint runs), registers the mount with `occ files_external:create` (for everyone,
-or for Nextcloud's admin group only) and recreates the two containers. byonas changes no
+groups before the image's own entrypoint runs), registers the mount with
+`occ files_external:create` (for everyone, or for Nextcloud's admin group only) and recreates the
+two containers. byonas changes no
 permissions: Nextcloud may write where the folder's group may write and only reads the rest, and the
 dialog says which. Root's group is never joined, and system folders and the folders that hold
 Nextcloud's own files are refused. Files changed over SMB or NFS show in Nextcloud the next time the
 folder is opened. Nextcloud writes files 664 and folders 775 (`localstorage.umask`), owned by
-www-data; with the setgid bit on the folder they get its group. The compose file says which folders are mounted, Nextcloud's own list how each
-shows.
+www-data; with the setgid bit on the folder they get its group. The compose file says which folders
+are mounted, Nextcloud's own list how each shows.
 
 ## NFS shares
 
