@@ -10,9 +10,10 @@ exist yet (gsid-nl/byonas only has its initial commit). It can only go live afte
 publish the code there and makes the first release. If the download ends up elsewhere, change the
 "Get byonas" section and the commands that use the file name.
 
-Screenshots still to take (dev VM, no host names in view): 05-login.png (the login page with the
-self-signed warning accepted), 05-create-pool.png (Disks, Create pool with free disks), maybe
-05-read-only.png (a refused change in read-only mode).
+Screenshots (2026-12-14, headless Chromium on the dev VM): 05-new-pool.png (Storage, New pool with
+the free NVMe disk ticked), 05-read-only.png (the overview with byonasd -read-only; the broken app
+is the VM's test stack). Guido said publish on 2026-12-14 with the download still missing; the
+"Get byonas" section says the first release is on its way.
 
 ---
 
@@ -31,7 +32,7 @@ A word of warning first. byonas is young. It runs my NAS every day and I trust i
 
 ## Get byonas
 
-byonas comes as one .deb file. Download the latest one from the [releases page](https://github.com/gsid-nl/byonas/releases): `byonas_<version>_amd64.deb`. There is no apt repository yet, so an update means installing the next .deb the same way. I'll add a repository once the version numbers mean something.
+byonas comes as one .deb file. Download the latest one from the [releases page](https://github.com/gsid-nl/byonas/releases): `byonas_<version>_amd64.deb`. The first release is on its way; until it is there, the page is empty. There is no apt repository yet, so an update means installing the next .deb the same way. I'll add a repository once the version numbers mean something.
 
 ## Route 1: a new machine
 
@@ -76,13 +77,15 @@ That installs two services, `byonasd` (root, on a unix socket only) and `byonas-
 
 The overview starts nearly empty, which is correct: there is nothing to keep safe yet.
 
-- **Disks**: every disk with its health. Free disks can become a pool: pick a layout (mirror, RAID-Z) and the disks. byonas uses their stable names, so a pool doesn't care which port a disk is plugged into.
-- **Storage**: datasets in the pool, one per kind of data (photos, documents, media), each with its own snapshot schedule.
+- **Disks**: every disk with its health, from SMART.
+- **Storage**: New pool joins free disks into a pool: pick the disks and a layout (mirror, RAID-Z), and the form explains what each choice costs. byonas uses the disks' stable names, so a pool doesn't care which port a disk is plugged into. Then datasets in the pool, one per kind of data (photos, documents, media), each with its own snapshot schedule.
 - **Shares**: NFS and SMB. byonas offers to install the server you need when you make the first share, and SMB gets accounts for the people in the house that can only reach their shares, not log in.
 - **Alerts**: where mail goes. ZFS, smartd and mdadm already report problems to root; byonas sends that mail on through your own mail account. Do this one early: a NAS that can't tell you something is wrong is only quiet.
 - **System, HTTPS**: a real certificate, so the browser stops complaining and passkeys work. byonas gets one from Let's Encrypt through your DNS provider's API (ClouDNS for now), or uses one you already have (see `/etc/default/byonas-web`). The same file puts byonas on port 443.
 - **Apps**: Docker Compose apps, one folder per app in `/opt/stacks`. byonas doesn't install Docker for you, because there are two good choices: Debian's own (`sudo apt install docker.io docker-compose`) or Docker's packages. Pick one, and the Apps page takes it from there.
 - **Backups**: other machines back up to the NAS, as described in the [previous post](https://gsid.nl/en/blog/byonas-backups-and-cloud-sync).
+
+![New pool on the Storage page: only free disks are offered, and the panel beside the form explains each choice.](img/05-new-pool.png)
 
 ## Route 2: a machine you already have
 
@@ -97,6 +100,8 @@ BYONASD_ARGS="-read-only"
 ```
 
 and restart it with `sudo systemctl restart byonasd`. Now every page works, and every change is refused with a message that says why. Nothing changes by itself between installing byonas and this step: the snapshot timer only works on datasets you gave a schedule in byonas, and the backup timer does nothing until backups are set up. I ran my own NAS like this for days. When you're happy with what you see, empty the line again and restart.
+
+![The overview of my test VM in read-only mode: the badge at the top says so, everything shows (including a test app that is broken on purpose), and nothing can be changed.](img/05-read-only.png)
 
 ### It runs TrueNAS SCALE
 
