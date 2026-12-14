@@ -1297,3 +1297,18 @@ export interface NextcloudInstall {
 
 export const getNextcloud = () => request<NextcloudStatus>('GET', '/api/nextcloud')
 export const installNextcloud = (a: NextcloudInstall) => request<void>('POST', '/api/nextcloud', a)
+
+export interface NextcloudFolder {
+  path: string
+  target: string
+  name?: string
+  id?: number
+  everyone: boolean
+  groups?: string[]
+  group: string
+  access: 'write' | 'read' | 'none'
+}
+
+export const getNextcloudFolders = () => request<NextcloudFolder[]>('GET', '/api/nextcloud/folders')
+export const addNextcloudFolder = (f: { path: string; name: string; everyone: boolean }) => request<void>('POST', '/api/nextcloud/folders', f)
+export const removeNextcloudFolder = (path: string) => request<void>('DELETE', '/api/nextcloud/folders', { path })

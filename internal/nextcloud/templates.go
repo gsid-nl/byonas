@@ -13,6 +13,10 @@ services:
   nextcloud:
     image: {{index .Images "app"}}
     restart: unless-stopped
+    # Joins www-data to the groups below (group_add), then the image's own
+    # start: see byonas/join-groups.sh.
+    entrypoint: ["/byonas/join-groups.sh", "/entrypoint.sh"]
+    command: ["apache2-foreground"]
     depends_on:
       db:
         condition: service_healthy
@@ -39,17 +43,19 @@ services:
       - {{.HTML}}:/var/www/html
       - {{.Data}}:/var/www/html/data
       - ./hooks:/docker-entrypoint-hooks.d/post-installation:ro
+      - ./byonas:/byonas:ro
 
   # Nextcloud's background jobs, every 5 minutes.
   cron:
     image: {{index .Images "app"}}
     restart: unless-stopped
-    entrypoint: /cron.sh
+    entrypoint: ["/byonas/join-groups.sh", "/cron.sh"]
     depends_on:
       - nextcloud
     volumes:
       - {{.HTML}}:/var/www/html
       - {{.Data}}:/var/www/html/data
+      - ./byonas:/byonas:ro
 
   db:
     image: {{index .Images "db"}}
@@ -112,6 +118,25 @@ https://{{.Host}} {
 }
 `},
 
+	"byonas/join-groups.sh": {0o755, `#!/bin/sh
+# Set up by byonas. Docker gives the groups of group_add (the groups of
+# the NAS folders in Nextcloud) to the container's first process only;
+# Apache and cron switch to www-data with the groups /etc/group gives it.
+# So each of those groups goes into /etc/group with www-data in it, and
+# then the image's own entrypoint runs.
+set -e
+for gid in $(id -G); do
+	[ "$gid" = 0 ] && continue
+	name=$(getent group "$gid" | cut -d: -f1)
+	if [ -z "$name" ]; then
+		name="nas$gid"
+		groupadd -g "$gid" "$name"
+	fi
+	usermod -a -G "$name" www-data
+done
+exec "$@"
+`},
+
 	"hooks/byonas.sh": {0o755, `#!/bin/sh
 # Run once by the nextcloud image, as www-data, right after Nextcloud
 # installed itself. Set up by byonas.
@@ -123,5 +148,8 @@ occ background:cron
 occ config:system:set maintenance_window_start --type=integer --value=1
 # For the NAS's own folders as external storage.
 occ app:enable files_external
+# New files 664, folders 775: what Nextcloud writes in a NAS folder stays
+# changeable for its group (SMB, NFS). Its own data folder is 0770.
+occ config:system:set localstorage.umask --type=integer --value=2
 `},
 }

@@ -18,6 +18,7 @@ import { ago, bytes, duration, moment } from './format'
 import Icon from './Icon.vue'
 import ComposeDialog from './ComposeDialog.vue'
 import NextcloudDialog from './NextcloudDialog.vue'
+import NextcloudFolders from './NextcloudFolders.vue'
 import { useLive } from './live'
 
 // Apps are Docker Compose stacks: one folder per app in /opt/stacks, as
@@ -257,6 +258,7 @@ function fail(e: unknown, target = error) {
 // Nextcloud as byonas set it up: its address and certificate.
 const cloud = ref<NextcloudStatus | null>(null)
 const addingCloud = ref(false)
+const cloudFolders = ref(false)
 const hasCloud = computed(() => !!stacks.value?.some((s) => s.name === 'nextcloud' && s.managed))
 const cloudURL = computed(() => (cloud.value?.host ? `https://${cloud.value.host}${cloud.value.port ? ':' + cloud.value.port : ''}` : ''))
 
@@ -503,6 +505,7 @@ function applyNow(name: string) {
                       </p>
                       <p v-else-if="cloud.cert">Its certificate is self-signed: browsers and the Nextcloud apps warn about it. With Let's Encrypt set up (System), byonas certifies its name too.</p>
                       <p v-else>Its certificate is self-signed: Let's Encrypt only certifies names in a public domain, so browsers and the Nextcloud apps warn about it.</p>
+                      <button v-if="cloud.installed && s.state === 'running'" type="button" class="compact" @click="cloudFolders = true">NAS folders in Nextcloud</button>
                     </div>
                     <div v-if="s.access?.length" :class="['callout', 'callout--stack', s.access.some((a) => a.full) ? 'callout--bad' : 'callout--warn']">
                       <p v-if="s.access.some((a) => a.full)"><strong>This app can take over the NAS:</strong> its compose file gives it what root has.</p>
@@ -573,6 +576,7 @@ function applyNow(name: string) {
     <p v-else-if="!error" class="empty">Reading the apps…</p>
   </section>
 
+  <NextcloudFolders v-if="cloudFolders" @close="cloudFolders = false" @changed="load" @unauthorized="emit('unauthorized')" />
   <NextcloudDialog v-if="addingCloud" :used-ports="usedPorts()" @close="addingCloud = false" @installed="cloudInstalled" @unauthorized="emit('unauthorized')" />
 
   <ComposeDialog

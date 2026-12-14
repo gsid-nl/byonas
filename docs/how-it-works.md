@@ -94,6 +94,19 @@ days before it ends, and restarts the proxy (only when it runs) to load it. A na
 cannot certify, such as `cloud.lan`, keeps the self-signed one. After the install it is an app like
 any other: byonas keeps the certificate going and changes nothing else.
 
+NAS folders (a share, a dataset) show in Nextcloud as External storage of the type Local. byonasd
+adds the folder as a volume (`/nas/<name>`) to the nextcloud and cron containers, lets them join the
+folder's group (`group_add`; Apache and cron drop to www-data with the groups of the container's
+`/etc/group`, so a start script in the stack, `byonas/join-groups.sh`, puts www-data in those
+groups before the image's own entrypoint runs), registers the mount with `occ files_external:create` (for everyone,
+or for Nextcloud's admin group only) and recreates the two containers. byonas changes no
+permissions: Nextcloud may write where the folder's group may write and only reads the rest, and the
+dialog says which. Root's group is never joined, and system folders and the folders that hold
+Nextcloud's own files are refused. Files changed over SMB or NFS show in Nextcloud the next time the
+folder is opened. Nextcloud writes files 664 and folders 775 (`localstorage.umask`), owned by
+www-data; with the setgid bit on the folder they get its group. The compose file says which folders are mounted, Nextcloud's own list how each
+shows.
+
 ## NFS shares
 
 NFS shares live in `/etc/exports`, as without byonas. byonas changes only the line of the share you

@@ -230,6 +230,21 @@ func (m *Manager) RestartRunning(ctx context.Context, name, service string) erro
 	return nil
 }
 
+// Exec runs a command in a running service of a stack, as user, and
+// returns what it printed. For byonas's own use, such as Nextcloud's occ;
+// the page cannot ask for it.
+func (m *Manager) Exec(ctx context.Context, name, service, user string, args ...string) (string, error) {
+	dir, err := m.managed(name)
+	if err != nil {
+		return "", err
+	}
+	out := newTail(1 << 20)
+	if err := m.compose(ctx, dir, out, append([]string{"exec", "-T", "-u", user, service}, args...)...); err != nil {
+		return "", failed(err, out)
+	}
+	return out.String(), nil
+}
+
 // Logs returns the last lines the stack's containers wrote.
 func (m *Manager) Logs(ctx context.Context, name string, lines int) (string, error) {
 	dir, err := m.managed(name)

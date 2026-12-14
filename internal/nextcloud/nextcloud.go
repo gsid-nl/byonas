@@ -57,6 +57,7 @@ type Stacks interface {
 	Save(ctx context.Context, name, content string) error
 	Start(name, action string) error
 	RestartRunning(ctx context.Context, name, service string) error
+	Exec(ctx context.Context, name, service, user string, args ...string) (string, error)
 }
 
 // Certs is what this package needs of the certificate manager.
@@ -220,8 +221,10 @@ func (m *Manager) Install(ctx context.Context, a InstallArgs) (err error) {
 			return err
 		}
 	}
-	if err := os.Mkdir(filepath.Join(m.dir(), "hooks"), 0o755); err != nil {
-		return err
+	for _, d := range []string{"hooks", "byonas"} {
+		if err := os.Mkdir(filepath.Join(m.dir(), d), 0o755); err != nil {
+			return err
+		}
 	}
 	for name, f := range files {
 		if name == "compose.yaml" {

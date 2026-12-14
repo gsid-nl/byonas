@@ -22,6 +22,7 @@ type fakeStacks struct {
 	saved   string
 	started []string
 	saveErr error
+	exec    func(args []string) (string, error)
 }
 
 func (f *fakeStacks) Save(ctx context.Context, name, content string) error {
@@ -34,6 +35,12 @@ func (f *fakeStacks) Save(ctx context.Context, name, content string) error {
 func (f *fakeStacks) Start(name, action string) error {
 	f.started = append(f.started, name+" "+action)
 	return nil
+}
+func (f *fakeStacks) Exec(ctx context.Context, name, service, user string, args ...string) (string, error) {
+	if f.exec == nil {
+		return "", errors.New("not running")
+	}
+	return f.exec(args)
 }
 func (f *fakeStacks) RestartRunning(ctx context.Context, name, service string) error {
 	f.started = append(f.started, name+" restart "+service)
@@ -110,7 +117,7 @@ func TestInstall(t *testing.T) {
 		t.Errorf("certificate %v", c.added)
 	}
 	modes := map[string]os.FileMode{".env": 0o600, "secrets/admin_password": 0o600, "secrets": 0o700, "certs": 0o700,
-		"certs/privkey.pem": 0o600, "hooks/byonas.sh": 0o755, "Caddyfile": 0o644}
+		"certs/privkey.pem": 0o600, "hooks/byonas.sh": 0o755, "byonas/join-groups.sh": 0o755, "Caddyfile": 0o644}
 	for name, mode := range modes {
 		fi, err := os.Stat(filepath.Join(dir, name))
 		if err != nil || fi.Mode().Perm() != mode {

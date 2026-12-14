@@ -158,7 +158,7 @@ var reads = []string{
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
 	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery",
-	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions", "nextcloud.status",
+	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions", "nextcloud.status", "nextcloud.folders",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
 	"certs.status", "certs.set", "certs.renew",
@@ -296,6 +296,9 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	go acme.Run(context.Background()) // after Saved is set: it calls it
 	srv.Handle("nextcloud.install", cloud.HandleInstall)
 	srv.Handle("nextcloud.status", cloud.HandleStatus)
+	srv.Handle("nextcloud.folders", cloud.HandleFolders)
+	srv.Handle("nextcloud.folder.add", cloud.HandleAddFolder)
+	srv.Handle("nextcloud.folder.remove", cloud.HandleRemoveFolder)
 	diskActions := disks.NewActions(log)
 	srv.Handle("disks.list", diskActions.HandleList)
 	srv.Handle("disks.test", diskActions.HandleTest)
