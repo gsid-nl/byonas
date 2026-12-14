@@ -1257,3 +1257,12 @@ export const saveSyncTask = (t: SyncTask, isNew: boolean) =>
   request<void>('PUT', `/api/cloudsync/tasks/${encodeURIComponent(t.name)}`, { ...t, new: isNew })
 export const removeSyncTask = (name: string) => request<void>('DELETE', `/api/cloudsync/tasks/${encodeURIComponent(name)}`, {})
 export const runSyncTask = (unit: string) => request<void>('POST', `/api/cloudsync/units/${encodeURIComponent(unit)}/run`, {})
+
+export interface About {
+  version: string
+  os?: string
+  kernel?: string
+  zfs?: string
+}
+
+export const getAbout = () => request<About>('GET', '/api/about')

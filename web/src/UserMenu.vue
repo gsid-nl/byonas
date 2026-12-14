@@ -7,13 +7,13 @@ import { usePopup } from './popup'
 // about that account and the way out.
 
 const props = defineProps<{ user: string; name?: string }>()
-const emit = defineEmits<{ go: [page: 'profile' | 'passkeys']; logout: [] }>()
+const emit = defineEmits<{ go: [page: 'profile' | 'passkeys' | 'about']; logout: [] }>()
 const { open, toggle } = usePopup()
 
 const shown = computed(() => props.name || props.user)
 const initial = computed(() => shown.value.slice(0, 1).toUpperCase())
 
-function pick(e: 'profile' | 'passkeys' | 'logout') {
+function pick(e: 'profile' | 'passkeys' | 'about' | 'logout') {
   open.value = false
   if (e === 'logout') emit('logout')
   else emit('go', e)
@@ -31,6 +31,7 @@ function pick(e: 'profile' | 'passkeys' | 'logout') {
       <p v-if="name" class="user-menu__who muted small">Logged in as {{ user }}</p>
       <button type="button" role="menuitem" @click="pick('profile')"><Icon name="user" /> Profile</button>
       <button type="button" role="menuitem" @click="pick('passkeys')"><Icon name="key" /> Passkeys</button>
+      <button type="button" role="menuitem" @click="pick('about')"><Icon name="info" /> About byonas</button>
       <hr />
       <button type="button" role="menuitem" @click="pick('logout')"><Icon name="logout" /> Log out</button>
     </div>

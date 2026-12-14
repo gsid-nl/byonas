@@ -247,6 +247,7 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		func(v *smb.GroupArgs, r *http.Request) { v.Name = r.PathValue("group") })))
 	mux.HandleFunc("DELETE /api/smb/groups/{group}", a.requireSession(act(a, "smb.group.delete",
 		func(v *smb.GroupArgs, r *http.Request) { v.Name = r.PathValue("group") })))
+	mux.HandleFunc("GET /api/about", a.requireSession(a.about))
 	mux.HandleFunc("GET /api/stacks", a.requireSession(a.stacks))
 	mux.HandleFunc("POST /api/stacks", a.requireSession(act[stacks.ComposeArgs](a, "stacks.create", nil)))
 	mux.HandleFunc("POST /api/stacks/check", a.requireSession(act[struct{}](a, "stacks.check", nil)))

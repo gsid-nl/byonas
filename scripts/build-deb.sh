@@ -38,18 +38,20 @@ if [ "$arch" != "$(go env GOARCH)" ]; then
 	echo "byonasd needs cgo (PAM): build $arch on an $arch machine" >&2
 	exit 1
 fi
+# Every program knows the version it was built as.
+vpkg=github.com/gsid-nl/byonas/internal/version
 # byonasd: cgo, for PAM (libpam is loaded at run time, no headers needed).
 # byonas-web: pure Go, static.
 GOOS=linux GOARCH="$arch" CGO_ENABLED=1 \
-	go build -trimpath -ldflags "-s -w" -o "$root/usr/sbin/byonasd" ./cmd/byonasd
+	go build -trimpath -ldflags "-s -w -X $vpkg.Version=$VERSION" -o "$root/usr/sbin/byonasd" ./cmd/byonasd
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
-	go build -trimpath -ldflags "-s -w" -o "$root/usr/bin/byonas-web" ./cmd/byonas-web
+	go build -trimpath -ldflags "-s -w -X $vpkg.Version=$VERSION" -o "$root/usr/bin/byonas-web" ./cmd/byonas-web
 # byonas-agent, for the machines that back up to the NAS: byonas-web offers
 # it on the Backups page. Pure Go, so every architecture builds here.
 mkdir -p "$root/usr/share/byonas/agent"
 for a in amd64 arm64; do
 	GOOS=linux GOARCH="$a" CGO_ENABLED=0 \
-		go build -trimpath -ldflags "-s -w -X github.com/gsid-nl/byonas/internal/agent.Version=$VERSION" \
+		go build -trimpath -ldflags "-s -w -X $vpkg.Version=$VERSION" \
 		-o "$root/usr/share/byonas/agent/byonas-agent-linux-$a" ./cmd/byonas-agent
 done
 

@@ -4,6 +4,7 @@ import { confirmNetwork, getSession, logout, Unauthorized } from './api'
 import LoginForm from './LoginForm.vue'
 import OverviewPage from './OverviewPage.vue'
 import PasskeysPage from './PasskeysPage.vue'
+import AboutPage from './AboutPage.vue'
 import ProfilePage from './ProfilePage.vue'
 import StoragePage from './StoragePage.vue'
 import DisksPage from './DisksPage.vue'
@@ -25,7 +26,7 @@ const user = ref<string | null | undefined>(undefined)
 const name = ref('') // the full name, when the account has one
 const readOnly = ref(false)
 const error = ref('')
-type Page = 'overview' | 'storage' | 'disks' | 'shares' | 'backups' | 'cloudsync' | 'apps' | 'alerts' | 'system' | 'profile' | 'passkeys'
+type Page = 'overview' | 'storage' | 'disks' | 'shares' | 'backups' | 'cloudsync' | 'apps' | 'alerts' | 'system' | 'profile' | 'passkeys' | 'about'
 const tabs: { id: Page; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'storage', label: 'Storage' },
@@ -37,7 +38,7 @@ const tabs: { id: Page; label: string }[] = [
   { id: 'alerts', label: 'Alerts' },
   { id: 'system', label: 'System' },
 ]
-const PAGES: Page[] = [...tabs.map((t) => t.id), 'profile', 'passkeys']
+const PAGES: Page[] = [...tabs.map((t) => t.id), 'profile', 'passkeys', 'about']
 // The page in the URL hash; the overview when it names none.
 const page = computed<Page>(() => (PAGES.includes(route.value.page as Page) ? (route.value.page as Page) : 'overview'))
 
@@ -140,6 +141,7 @@ onMounted(() => {
       <AlertsPage v-else-if="page === 'alerts'" @unauthorized="user = null" />
       <SystemPage v-else-if="page === 'system'" @unauthorized="user = null" />
       <ProfilePage v-else-if="page === 'profile'" @unauthorized="user = null" />
+      <AboutPage v-else-if="page === 'about'" @unauthorized="user = null" />
       <PasskeysPage v-else @unauthorized="user = null" />
     </main>
   </template>

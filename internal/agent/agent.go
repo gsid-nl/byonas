@@ -31,10 +31,11 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/agentproto"
+	"github.com/gsid-nl/byonas/internal/version"
 )
 
-// Version is set at build time.
-var Version = "dev"
+// Version is the version of byonas the agent came with.
+var Version = version.Version
 
 // RetryAfter is how long the agent waits after a failed backup.
 const RetryAfter = time.Hour

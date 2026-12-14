@@ -1,7 +1,7 @@
 <script lang="ts">
 // The few icons byonas uses, drawn on a 24-unit grid with a 2-unit stroke so
 // they match each other and the text next to them.
-export type IconName = 'sun' | 'moon' | 'monitor' | 'check' | 'alert' | 'cross' | 'chevron' | 'refresh' | 'plus' | 'play' | 'stop' | 'download' | 'search' | 'notice' | 'user' | 'key' | 'logout' | 'folder' | 'file'
+export type IconName = 'sun' | 'moon' | 'monitor' | 'check' | 'alert' | 'cross' | 'chevron' | 'refresh' | 'plus' | 'play' | 'stop' | 'download' | 'search' | 'notice' | 'info' | 'user' | 'key' | 'logout' | 'folder' | 'file'
 </script>
 
 <script setup lang="ts">
@@ -48,6 +48,10 @@ defineProps<{ name: IconName }>()
     <template v-else-if="name === 'notice'">
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7.5v6M12 16.5h.01" />
+    </template>
+    <template v-else-if="name === 'info'">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5.5M12 7.5h.01" />
     </template>
     <template v-else-if="name === 'user'">
       <circle cx="12" cy="8.5" r="3.5" />
