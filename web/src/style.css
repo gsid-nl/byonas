@@ -682,42 +682,43 @@ thead th,
   overflow-x: auto;
 }
 
-table {
+/* Element rules here skip the new components: those carry data-slot. */
+table:where(:not([data-slot])) {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.94rem;
 }
 
-th,
-td {
+th:where(:not([data-slot])),
+td:where(:not([data-slot])) {
   padding: 0.7rem 0.75rem;
   text-align: left;
   vertical-align: middle;
   border-bottom: 1px solid var(--border);
 }
 
-th:first-child,
-td:first-child {
+th:where(:not([data-slot]):first-child),
+td:where(:not([data-slot]):first-child) {
   padding-left: 1.25rem;
 }
 
-th:last-child,
-td:last-child {
+th:where(:not([data-slot]):last-child),
+td:where(:not([data-slot]):last-child) {
   padding-right: 1.25rem;
 }
 
-thead th {
+thead th:where(:not([data-slot])) {
   padding-top: 0.55rem;
   padding-bottom: 0.55rem;
   background: var(--surface-2);
   white-space: nowrap;
 }
 
-tbody tr:last-child > * {
+tbody tr:last-child > :where(:not([data-slot])) {
   border-bottom: 0;
 }
 
-tbody th {
+tbody th:where(:not([data-slot])) {
   font-weight: 600;
 }
 
@@ -938,8 +939,8 @@ button:disabled {
 }
 
 /* Forms. */
-input:not([type='checkbox']),
-select {
+input:where(:not([type='checkbox'], [data-slot])),
+select:where(:not([data-slot])) {
   min-width: 0;
   padding: 0.45rem 0.65rem;
   font: inherit;
@@ -951,13 +952,13 @@ select {
   border-radius: var(--radius);
 }
 
-input:not([type='checkbox']):focus-visible,
-select:focus-visible {
+input:where(:not([type='checkbox'], [data-slot])):focus-visible,
+select:where(:not([data-slot])):focus-visible {
   outline-offset: -1px;
   border-color: var(--accent);
 }
 
-input[type='checkbox'] {
+input[type='checkbox']:where(:not([data-slot])) {
   width: 1rem;
   height: 1rem;
   margin: 0;

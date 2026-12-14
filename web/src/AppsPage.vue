@@ -13,8 +13,19 @@ import {
   type StackAction,
   type UpdateState,
 } from './api'
+import { ChevronRight, Download, Play, Plus, RotateCw, Search, Square } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
+import PageHead from './components/PageHead.vue'
+import Segmented from './components/Segmented.vue'
+import SortButton from './components/SortButton.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import { ago, bytes, duration, moment } from './format'
-import Icon from './Icon.vue'
 import ComposeDialog from './ComposeDialog.vue'
 import { useLive } from './live'
 
@@ -93,7 +104,7 @@ const JOB_WORDS: Record<string, [string, string]> = {
   update: ['Updating', 'Updated'],
 }
 
-function status(s: Stack): { text: string; cls: string; rank: number } {
+function status(s: Stack): { text: string; cls: StateKind; rank: number } {
   if (jobRunning(s)) return { text: `${JOB_WORDS[s.job!.action]?.[0] ?? 'Working'}…`, cls: 'info', rank: 0 }
   if (s.problems.length) return { text: 'Problem', cls: 'warn', rank: 1 }
   switch (s.state) {
@@ -209,9 +220,10 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: 'problems', label: 'Problems' },
   { id: 'updates', label: 'Updates' },
 ]
-const counts = computed(() =>
-  Object.fromEntries(FILTERS.map((f) => [f.id, stacks.value?.filter((s) => matches(s, f.id)).length ?? 0])),
+const filterOptions = computed(() =>
+  FILTERS.map((f) => ({ value: f.id, label: f.label, count: stacks.value?.filter((s) => matches(s, f.id)).length ?? 0 })),
 )
+const hasUpdate = (s: Stack) => stackUpdate(s) === 'available' || stackUpdate(s) === 'restart'
 
 function searchText(s: Stack): string {
   return [s.name, s.dir, ...s.containers.flatMap((c) => [c.name, c.image, c.version ?? '', ...c.endpoints, ...c.ports])]
@@ -242,6 +254,13 @@ function sortBy(k: SortKey) {
   }
 }
 const ariaSort = (k: SortKey) => (sortKey.value !== k ? 'none' : sortDesc.value ? 'descending' : 'ascending')
+
+// Classes used more than once below. On a phone only the app and its state
+// show; the rest moves into the opened row.
+const sub = 'block text-xs font-normal text-muted-foreground'
+const hide = { version: 'max-lg:hidden', endpoint: 'max-md:hidden', usage: 'max-sm:hidden', update: 'max-md:hidden', actions: 'max-md:hidden' }
+const num = 'text-right whitespace-nowrap tabular-nums'
+const link = 'text-primary hover:underline'
 
 const lastChecked = computed(() =>
   Math.max(0, ...(stacks.value ?? []).flatMap((s) => s.containers.map((c) => c.checked ?? 0))),
@@ -350,215 +369,271 @@ function applyNow(name: string) {
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Apps</h1>
-      <p>
-        Docker Compose stacks, one folder per app in /opt/stacks. byonas adds no files of its own: each folder also works with plain docker compose.<template
-          v-if="cloudHidden"
-        >
-          Nextcloud is under <a href="#cloud/nextcloud">Cloud</a>.</template
-        >
-      </p>
-    </div>
-    <div class="actions">
-      <button type="button" @click="edit(null)"><Icon name="plus" />New app</button>
-    </div>
-  </header>
+  <PageHead title="Apps">
+    <p class="text-muted-foreground">
+      Docker Compose stacks, one folder per app in /opt/stacks. byonas adds no files of its own: each folder also works with plain docker compose.
+      <template v-if="cloudHidden">Nextcloud is under <a href="#cloud/nextcloud" :class="link">Cloud</a>.</template>
+    </p>
+    <template #actions>
+      <Button variant="outline" size="lg" @click="edit(null)"><Plus />New app</Button>
+    </template>
+  </PageHead>
 
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <Notice v-if="error" kind="bad">{{ error }}</Notice>
 
-  <section class="card">
-    <div class="toolbar">
-      <label class="search">
-        <Icon name="search" />
-        <input v-model="query" type="search" placeholder="Filter by name, image or address" aria-label="Filter apps" />
-      </label>
-      <div class="segmented" role="group" aria-label="Show">
-        <button v-for="f in FILTERS" :key="f.id" type="button" :aria-pressed="filter === f.id" @click="filter = f.id">
-          {{ f.label }}<span class="count">{{ counts[f.id] }}</span>
-        </button>
+  <Card class="gap-0 py-0">
+    <div class="flex flex-wrap items-center gap-3 border-b p-3">
+      <div class="relative min-w-48 flex-1">
+        <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input v-model="query" type="search" class="pl-8" placeholder="Filter by name, image or address" aria-label="Filter apps" />
       </div>
-      <span class="toolbar__end">
-        <span v-if="lastChecked" class="muted small">Updates checked {{ ago(lastChecked) }}</span>
-        <button type="button" class="compact" :disabled="busy === 'check'" @click="check">
-          <Icon name="refresh" />{{ busy === 'check' ? 'Checking…' : 'Check for updates' }}
-        </button>
-      </span>
+      <Segmented v-model="filter" aria-label="Show" :options="filterOptions" />
+      <div class="ml-auto flex flex-wrap items-center gap-3">
+        <span v-if="lastChecked" class="text-xs text-muted-foreground">Updates checked {{ ago(lastChecked) }}</span>
+        <Button variant="outline" size="sm" :disabled="busy === 'check'" @click="check">
+          <RotateCw />{{ busy === 'check' ? 'Checking…' : 'Check for updates' }}
+        </Button>
+      </div>
     </div>
 
-    <div v-if="stacks?.length" class="table-wrap">
-      <table class="apps">
-        <thead>
-          <tr>
-            <th scope="col" :aria-sort="ariaSort('name')"><button type="button" class="sort" @click="sortBy('name')">App</button></th>
-            <th scope="col" :aria-sort="ariaSort('status')"><button type="button" class="sort" @click="sortBy('status')">Status</button></th>
-            <th scope="col">Version</th>
-            <th scope="col">Endpoint</th>
-            <th scope="col" class="num" :aria-sort="ariaSort('memory')"><button type="button" class="sort" @click="sortBy('memory')">Memory</button></th>
-            <th scope="col" class="num" :aria-sort="ariaSort('cpu')"><button type="button" class="sort" @click="sortBy('cpu')">CPU</button></th>
-            <th scope="col" :aria-sort="ariaSort('update')"><button type="button" class="sort" @click="sortBy('update')">Updates</button></th>
-            <th scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <template v-for="s in rows" :key="key(s)">
-            <tr :class="['row', { 'row--open': open === key(s) }]" @click="toggle(s)">
-              <th scope="row">
-                <button type="button" class="tree" :aria-expanded="open === key(s)">
-                  <Icon name="chevron" />
-                  <span>{{ s.name }}</span>
-                </button>
-                <span v-if="s.job?.ended && !s.job.ok" class="sub bad-text">{{ JOB_WORDS[s.job.action]?.[0] ?? s.job.action }} failed {{ ago(s.job.ended) }}</span>
-                <span v-else-if="!s.managed" class="sub">outside /opt/stacks</span>
-                <span v-else-if="!s.file" class="sub">no compose file yet</span>
-                <span v-else-if="s.access?.some((a) => a.full)" class="sub bad-text">can take over the NAS</span>
-              </th>
-              <td>
-                <span :class="['badge', status(s).cls]" :title="s.problems.join('\n') || main(s)?.status">{{ status(s).text }}</span>
-                <span v-if="since(s)" class="sub" :title="since(s)!.title">{{ since(s)!.text }}</span>
-              </td>
-              <td class="mono small">{{ main(s)?.version || '–' }}</td>
-              <td class="links">
+    <Table v-if="stacks?.length">
+      <TableHeader>
+        <TableRow>
+          <TableHead :aria-sort="ariaSort('name')"><SortButton :active="sortKey === 'name'" :desc="sortDesc" @click="sortBy('name')">App</SortButton></TableHead>
+          <TableHead :aria-sort="ariaSort('status')"><SortButton :active="sortKey === 'status'" :desc="sortDesc" @click="sortBy('status')">Status</SortButton></TableHead>
+          <TableHead :class="hide.version">Version</TableHead>
+          <TableHead :class="hide.endpoint">Endpoint</TableHead>
+          <TableHead :class="[hide.usage, 'text-right']" :aria-sort="ariaSort('memory')">
+            <SortButton :active="sortKey === 'memory'" :desc="sortDesc" @click="sortBy('memory')">Memory</SortButton>
+          </TableHead>
+          <TableHead :class="[hide.usage, 'text-right']" :aria-sort="ariaSort('cpu')">
+            <SortButton :active="sortKey === 'cpu'" :desc="sortDesc" @click="sortBy('cpu')">CPU</SortButton>
+          </TableHead>
+          <TableHead :class="hide.update" :aria-sort="ariaSort('update')">
+            <SortButton :active="sortKey === 'update'" :desc="sortDesc" @click="sortBy('update')">Updates</SortButton>
+          </TableHead>
+          <TableHead :class="hide.actions"><span class="sr-only">Actions</span></TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <template v-for="s in rows" :key="key(s)">
+          <TableRow class="cursor-pointer" :data-state="open === key(s) ? 'selected' : undefined" @click="toggle(s)">
+            <TableCell>
+              <button type="button" data-slot="tree" class="inline-flex items-center gap-1.5 text-left font-semibold" :aria-expanded="open === key(s)">
+                <ChevronRight :class="['size-4 shrink-0 text-muted-foreground transition-transform', { 'rotate-90': open === key(s) }]" aria-hidden="true" />
+                {{ s.name }}
+              </button>
+              <span class="block pl-5.5">
+                <span v-if="s.job?.ended && !s.job.ok" :class="[sub, 'text-bad']">{{ JOB_WORDS[s.job.action]?.[0] ?? s.job.action }} failed {{ ago(s.job.ended) }}</span>
+                <span v-else-if="!s.managed" :class="sub">outside /opt/stacks</span>
+                <span v-else-if="!s.file" :class="sub">no compose file yet</span>
+                <span v-else-if="s.access?.some((a) => a.full)" :class="[sub, 'text-bad']">can take over the NAS</span>
+                <StateBadge v-if="hasUpdate(s)" kind="info" class="mt-1 md:hidden">{{ UPDATE_WORDS[stackUpdate(s)!] }}</StateBadge>
+              </span>
+            </TableCell>
+            <TableCell>
+              <StateBadge :kind="status(s).cls" :title="s.problems.join('\n') || main(s)?.status">{{ status(s).text }}</StateBadge>
+              <span v-if="since(s)" :class="[sub, 'mt-0.5']" :title="since(s)!.title">{{ since(s)!.text }}</span>
+            </TableCell>
+            <TableCell :class="[hide.version, 'font-mono text-xs']">{{ main(s)?.version || '–' }}</TableCell>
+            <TableCell :class="hide.endpoint">
+              <span class="flex flex-wrap gap-x-2.5">
                 <template v-for="(l, i) in links(s.containers)" :key="l.href">
-                  <a v-if="i < 2" :href="l.href" target="_blank" rel="noopener" @click.stop>{{ l.text }}</a>
+                  <a v-if="i < 2" :href="l.href" target="_blank" rel="noopener" :class="link" @click.stop>{{ l.text }}</a>
                 </template>
-                <span v-if="links(s.containers).length > 2" class="more" :title="links(s.containers).slice(2).map((l) => l.text).join('\n')">+{{ links(s.containers).length - 2 }}</span>
-                <span v-if="!links(s.containers).length" class="muted">–</span>
-              </td>
-              <td class="num">
-                <template v-if="memory(s.containers)">{{ bytes(memory(s.containers)) }}</template>
-                <span v-else class="muted">–</span>
-                <span v-if="s.containers.length === 1 && s.containers[0].memory_limit" class="sub">of {{ bytes(s.containers[0].memory_limit) }}</span>
-              </td>
-              <td class="num">
-                <template v-if="cpu(s.containers) !== undefined">{{ percent(cpu(s.containers)!) }}</template>
-                <span v-else class="muted">–</span>
-              </td>
-              <td>
-                <template v-if="stackUpdate(s)">
-                  <span v-if="stackUpdate(s) === 'available' || stackUpdate(s) === 'restart'" class="badge info" :title="updateTitle(stackUpdate(s)!, s.containers)">{{ UPDATE_WORDS[stackUpdate(s)!] }}</span>
-                  <span v-else :class="['small', stackUpdate(s) === 'error' ? 'bad-text' : 'muted']" :title="updateTitle(stackUpdate(s)!, s.containers)">{{ UPDATE_WORDS[stackUpdate(s)!] }}</span>
-                </template>
-                <span v-else class="muted">–</span>
-              </td>
-              <td class="row-actions" @click.stop>
-                <template v-if="s.managed && !jobRunning(s)">
-                  <button v-if="s.state === 'running' || s.state === 'partial'" type="button" class="icon-btn" title="Stop" aria-label="Stop" :disabled="busy === key(s)" @click="act(s, 'stop')"><Icon name="stop" /></button>
-                  <button v-else type="button" class="icon-btn" title="Start" aria-label="Start" :disabled="busy === key(s) || !s.file" @click="act(s, 'up')"><Icon name="play" /></button>
-                  <button type="button" class="icon-btn" title="Restart" aria-label="Restart" :disabled="busy === key(s) || s.state === 'down'" @click="act(s, 'restart')"><Icon name="refresh" /></button>
-                  <button
-                    type="button"
-                    :class="['icon-btn', { 'icon-btn--accent': stackUpdate(s) === 'available' || stackUpdate(s) === 'restart' }]"
-                    title="Update: pull the images, then restart what changed"
-                    aria-label="Update"
-                    :disabled="busy === key(s) || !s.file"
-                    @click="act(s, 'update')"
-                  >
-                    <Icon name="download" />
-                  </button>
-                  <button type="button" class="ghost compact" @click="edit(s)">Edit</button>
-                </template>
-              </td>
-            </tr>
+                <span v-if="links(s.containers).length > 2" class="text-muted-foreground" :title="links(s.containers).slice(2).map((l) => l.text).join('\n')">
+                  +{{ links(s.containers).length - 2 }}
+                </span>
+                <span v-if="!links(s.containers).length" class="text-muted-foreground">–</span>
+              </span>
+            </TableCell>
+            <TableCell :class="[hide.usage, num]">
+              <template v-if="memory(s.containers)">{{ bytes(memory(s.containers)) }}</template>
+              <span v-else class="text-muted-foreground">–</span>
+              <span v-if="s.containers.length === 1 && s.containers[0].memory_limit" :class="sub">of {{ bytes(s.containers[0].memory_limit) }}</span>
+            </TableCell>
+            <TableCell :class="[hide.usage, num]">
+              <template v-if="cpu(s.containers) !== undefined">{{ percent(cpu(s.containers)!) }}</template>
+              <span v-else class="text-muted-foreground">–</span>
+            </TableCell>
+            <TableCell :class="hide.update">
+              <template v-if="stackUpdate(s)">
+                <StateBadge v-if="hasUpdate(s)" kind="info" :title="updateTitle(stackUpdate(s)!, s.containers)">{{ UPDATE_WORDS[stackUpdate(s)!] }}</StateBadge>
+                <span v-else :class="['text-xs', stackUpdate(s) === 'error' ? 'text-bad' : 'text-muted-foreground']" :title="updateTitle(stackUpdate(s)!, s.containers)">
+                  {{ UPDATE_WORDS[stackUpdate(s)!] }}
+                </span>
+              </template>
+              <span v-else class="text-muted-foreground">–</span>
+            </TableCell>
+            <TableCell :class="[hide.actions, 'text-right whitespace-nowrap']" @click.stop>
+              <template v-if="s.managed && !jobRunning(s)">
+                <Button v-if="s.state === 'running' || s.state === 'partial'" variant="ghost" size="icon-sm" title="Stop" aria-label="Stop" :disabled="busy === key(s)" @click="act(s, 'stop')">
+                  <Square />
+                </Button>
+                <Button v-else variant="ghost" size="icon-sm" title="Start" aria-label="Start" :disabled="busy === key(s) || !s.file" @click="act(s, 'up')"><Play /></Button>
+                <Button variant="ghost" size="icon-sm" title="Restart" aria-label="Restart" :disabled="busy === key(s) || s.state === 'down'" @click="act(s, 'restart')">
+                  <RotateCw />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  :class="{ 'text-primary': hasUpdate(s) }"
+                  title="Update: pull the images, then restart what changed"
+                  aria-label="Update"
+                  :disabled="busy === key(s) || !s.file"
+                  @click="act(s, 'update')"
+                >
+                  <Download />
+                </Button>
+                <Button variant="ghost" size="sm" @click="edit(s)">Edit</Button>
+              </template>
+            </TableCell>
+          </TableRow>
 
-            <template v-if="open === key(s)">
-              <tr v-for="c in s.containers" :key="c.name" class="row--child">
-                <th scope="row">
-                  <span class="mono">{{ c.service || c.name }}</span>
-                  <span class="sub mono" :title="c.image">{{ shortImage(c.image) }}<template v-if="c.image.includes('@sha256:')">, pinned to a digest</template></span>
-                </th>
-                <td :class="['small', { 'bad-text': c.state === 'restarting' || c.health === 'unhealthy' }]" :title="c.state === 'running' && c.started ? `Started ${moment(c.started)}` : c.finished ? `Stopped ${moment(c.finished)}` : undefined">{{ c.status }}</td>
-                <td class="mono small">{{ c.version || '–' }}</td>
-                <td class="links">
-                  <a v-for="l in links([c])" :key="l.href" :href="l.href" target="_blank" rel="noopener">{{ l.text }}</a>
-                </td>
-                <td class="num">
-                  <template v-if="c.memory">{{ bytes(c.memory) }}</template>
-                  <span v-if="c.memory_limit" class="sub">of {{ bytes(c.memory_limit) }}</span>
-                </td>
-                <td class="num">{{ c.cpu !== undefined ? percent(c.cpu) : '' }}</td>
-                <td :class="['small', c.update === 'available' || c.update === 'restart' ? 'accent-text' : c.update === 'error' ? 'bad-text' : 'muted']" :title="updateTitle(c.update, [c])">
-                  {{ UPDATE_WORDS[c.update] }}
-                </td>
-                <td />
-              </tr>
+          <template v-if="open === key(s)">
+            <TableRow v-for="c in s.containers" :key="c.name" class="bg-muted/30 text-sm">
+              <TableCell class="pl-10!">
+                <span class="font-mono">{{ c.service || c.name }}</span>
+                <span :class="[sub, 'font-mono break-all']" :title="c.image">{{ shortImage(c.image) }}<template v-if="c.image.includes('@sha256:')">, pinned to a digest</template></span>
+              </TableCell>
+              <TableCell
+                :class="['text-xs', { 'text-bad': c.state === 'restarting' || c.health === 'unhealthy' }]"
+                :title="c.state === 'running' && c.started ? `Started ${moment(c.started)}` : c.finished ? `Stopped ${moment(c.finished)}` : undefined"
+              >
+                {{ c.status }}
+              </TableCell>
+              <TableCell :class="[hide.version, 'font-mono text-xs']">{{ c.version || '–' }}</TableCell>
+              <TableCell :class="hide.endpoint">
+                <span class="flex flex-wrap gap-x-2.5">
+                  <a v-for="l in links([c])" :key="l.href" :href="l.href" target="_blank" rel="noopener" :class="link">{{ l.text }}</a>
+                </span>
+              </TableCell>
+              <TableCell :class="[hide.usage, num]">
+                <template v-if="c.memory">{{ bytes(c.memory) }}</template>
+                <span v-if="c.memory_limit" :class="sub">of {{ bytes(c.memory_limit) }}</span>
+              </TableCell>
+              <TableCell :class="[hide.usage, num]">{{ c.cpu !== undefined ? percent(c.cpu) : '' }}</TableCell>
+              <TableCell
+                :class="[hide.update, 'text-xs', c.update === 'available' || c.update === 'restart' ? 'text-primary' : c.update === 'error' ? 'text-bad' : 'text-muted-foreground']"
+                :title="updateTitle(c.update, [c])"
+              >
+                {{ UPDATE_WORDS[c.update] }}
+              </TableCell>
+              <TableCell :class="hide.actions" />
+            </TableRow>
 
-              <tr class="detail">
-                <td colspan="8">
-                  <div class="stack">
-                    <ul v-if="s.problems.length" class="callout callout--warn problems">
+            <TableRow class="hover:bg-transparent">
+              <TableCell colspan="8" class="bg-muted/30 p-4!">
+                <div class="grid gap-3">
+                  <!-- A phone: what the hidden columns show, and the buttons. -->
+                  <div class="grid gap-3 md:hidden">
+                    <div v-if="s.managed && !jobRunning(s)" class="flex flex-wrap gap-2">
+                      <Button v-if="s.state === 'running' || s.state === 'partial'" variant="outline" size="sm" :disabled="busy === key(s)" @click="act(s, 'stop')"><Square />Stop</Button>
+                      <Button v-else variant="outline" size="sm" :disabled="busy === key(s) || !s.file" @click="act(s, 'up')"><Play />Start</Button>
+                      <Button variant="outline" size="sm" :disabled="busy === key(s) || s.state === 'down'" @click="act(s, 'restart')"><RotateCw />Restart</Button>
+                      <Button :variant="hasUpdate(s) ? 'default' : 'outline'" size="sm" :disabled="busy === key(s) || !s.file" @click="act(s, 'update')"><Download />Update</Button>
+                    </div>
+                    <dl class="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+                      <template v-if="links(s.containers).length">
+                        <dt class="text-muted-foreground">Endpoint</dt>
+                        <dd class="flex flex-wrap gap-x-2.5">
+                          <a v-for="l in links(s.containers)" :key="l.href" :href="l.href" target="_blank" rel="noopener" :class="link">{{ l.text }}</a>
+                        </dd>
+                      </template>
+                      <dt class="text-muted-foreground lg:hidden">Version</dt>
+                      <dd class="font-mono text-xs lg:hidden">{{ main(s)?.version || '–' }}</dd>
+                      <template v-if="memory(s.containers)">
+                        <dt class="text-muted-foreground sm:hidden">Memory</dt>
+                        <dd class="tabular-nums sm:hidden">
+                          {{ bytes(memory(s.containers)) }}<template v-if="cpu(s.containers) !== undefined">, CPU {{ percent(cpu(s.containers)!) }}</template>
+                        </dd>
+                      </template>
+                      <template v-if="stackUpdate(s)">
+                        <dt class="text-muted-foreground">Updates</dt>
+                        <dd :class="{ 'text-bad': stackUpdate(s) === 'error' }">{{ updateTitle(stackUpdate(s)!, s.containers) }}</dd>
+                      </template>
+                    </dl>
+                  </div>
+
+                  <Notice v-if="s.problems.length" kind="warn">
+                    <ul class="list-disc space-y-1 pl-4">
                       <li v-for="p in s.problems" :key="p">{{ p }}</li>
                     </ul>
-                    <div v-if="s.access?.length" :class="['callout', 'callout--stack', s.access.some((a) => a.full) ? 'callout--bad' : 'callout--warn']">
-                      <p v-if="s.access.some((a) => a.full)"><strong>This app can take over the NAS:</strong> its compose file gives it what root has.</p>
-                      <p v-else><strong>This app reaches beyond its own containers.</strong></p>
-                      <ul class="access">
-                        <li v-for="a in s.access" :key="a.service + a.what">{{ a.service }} {{ a.what }}</li>
-                      </ul>
+                  </Notice>
+                  <Notice
+                    v-if="s.access?.length"
+                    :kind="s.access.some((a) => a.full) ? 'bad' : 'warn'"
+                    :title="s.access.some((a) => a.full) ? 'This app can take over the NAS: its compose file gives it what root has.' : 'This app reaches beyond its own containers.'"
+                  >
+                    <ul class="list-disc space-y-1 pl-4">
+                      <li v-for="a in s.access" :key="a.service + a.what">{{ a.service }} {{ a.what }}</li>
+                    </ul>
+                  </Notice>
+
+                  <template v-if="s.job">
+                    <details v-if="s.job.ended" class="group grid gap-2" :open="!s.job.ok">
+                      <summary :class="['cursor-pointer text-sm font-medium', { 'text-bad': !s.job.ok }]">
+                        <template v-if="s.job.ok">{{ JOB_WORDS[s.job.action]?.[1] ?? s.job.action }} {{ ago(s.job.ended) }}.</template>
+                        <template v-else>{{ JOB_WORDS[s.job.action]?.[0] ?? s.job.action }} failed {{ ago(s.job.ended) }}.</template>
+                      </summary>
+                      <LogView class="mt-2">{{ s.job.output }}</LogView>
+                    </details>
+                    <div v-else class="grid gap-2">
+                      <p class="text-sm font-medium">{{ JOB_WORDS[s.job.action]?.[0] ?? s.job.action }}…</p>
+                      <LogView>{{ s.job.output }}</LogView>
+                    </div>
+                  </template>
+
+                  <p v-if="!s.managed" class="text-muted-foreground">
+                    Runs from <span class="font-mono">{{ s.dir }}</span>, outside /opt/stacks: byonas shows it but leaves it alone.
+                  </p>
+
+                  <template v-else>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <template v-if="s.containers.length">
+                        <strong class="text-sm">Logs</strong>
+                        <NativeSelect v-model.number="logs.lines" size="sm" aria-label="Lines" @change="loadLogs">
+                          <option :value="100">last 100 lines</option>
+                          <option :value="300">last 300 lines</option>
+                          <option :value="1000">last 1000 lines</option>
+                        </NativeSelect>
+                        <Button variant="outline" size="sm" :disabled="logs.loading" @click="loadLogs"><RotateCw />Refresh</Button>
+                      </template>
+                      <Button variant="outline" size="sm" @click="edit(s)">Edit the compose file</Button>
+                      <Button
+                        v-if="s.state === 'stopped'"
+                        variant="destructive"
+                        size="sm"
+                        class="ml-auto"
+                        :disabled="busy === key(s) || jobRunning(s)"
+                        @click="act(s, 'down')"
+                      >
+                        Remove containers
+                      </Button>
                     </div>
 
-                    <template v-if="s.job">
-                      <details v-if="s.job.ended" :class="['job', { 'job--failed': !s.job.ok }]" :open="!s.job.ok">
-                        <summary>
-                          <span v-if="s.job.ok">{{ JOB_WORDS[s.job.action]?.[1] ?? s.job.action }} {{ ago(s.job.ended) }}.</span>
-                          <span v-else>{{ JOB_WORDS[s.job.action]?.[0] ?? s.job.action }} failed {{ ago(s.job.ended) }}.</span>
-                        </summary>
-                        <pre class="console">{{ s.job.output }}</pre>
-                      </details>
-                      <div v-else class="job">
-                        <p>{{ JOB_WORDS[s.job.action]?.[0] ?? s.job.action }}…</p>
-                        <pre class="console">{{ s.job.output }}</pre>
-                      </div>
-                    </template>
+                    <Notice v-if="detailError" kind="bad"><pre class="font-mono text-xs whitespace-pre-wrap">{{ detailError }}</pre></Notice>
 
-                    <p v-if="!s.managed" class="muted">
-                      Runs from <span class="mono">{{ s.dir }}</span>, outside /opt/stacks: byonas shows it but leaves it alone.
-                    </p>
-
-                    <template v-else>
-                      <div class="form-row">
-                        <template v-if="s.containers.length">
-                          <strong>Logs</strong>
-                          <select v-model.number="logs.lines" aria-label="Lines" @change="loadLogs">
-                            <option :value="100">last 100 lines</option>
-                            <option :value="300">last 300 lines</option>
-                            <option :value="1000">last 1000 lines</option>
-                          </select>
-                          <button type="button" class="compact" :disabled="logs.loading" @click="loadLogs"><Icon name="refresh" />Refresh</button>
-                        </template>
-                        <button type="button" class="compact" @click="edit(s)">Edit the compose file</button>
-                        <span class="actions">
-                          <button v-if="s.state === 'stopped'" type="button" class="compact danger" :disabled="busy === key(s) || jobRunning(s)" @click="act(s, 'down')">
-                            Remove containers
-                          </button>
-                        </span>
-                      </div>
-
-                      <pre v-if="detailError" class="error console">{{ detailError }}</pre>
-
-                      <pre v-if="s.containers.length" class="console">{{ logs.output || (logs.loading ? 'Reading…' : '') }}</pre>
-                      <p v-else class="muted">No containers yet: start the app, or edit its compose file first.</p>
-                    </template>
-                  </div>
-                </td>
-              </tr>
-            </template>
+                    <LogView v-if="s.containers.length">{{ logs.output || (logs.loading ? 'Reading…' : '') }}</LogView>
+                    <p v-else class="text-muted-foreground">No containers yet: start the app, or edit its compose file first.</p>
+                  </template>
+                </div>
+              </TableCell>
+            </TableRow>
           </template>
+        </template>
 
-          <tr v-if="!rows.length">
-            <td colspan="8" class="empty">
-              No apps match.
-              <button type="button" class="ghost compact" @click="(filter = 'all'), (query = '')">Show all</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p v-else-if="stacks" class="empty">No apps yet. A folder in /opt/stacks with a compose.yaml is an app.</p>
-    <p v-else-if="!error" class="empty">Reading the apps…</p>
-  </section>
-
+        <TableRow v-if="!rows.length" class="hover:bg-transparent">
+          <TableCell colspan="8" class="py-8 text-center text-muted-foreground">
+            No apps match.
+            <Button variant="ghost" size="sm" @click="(filter = 'all'), (query = '')">Show all</Button>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+    <p v-else-if="stacks" class="p-8 text-center text-muted-foreground">No apps yet. A folder in /opt/stacks with a compose.yaml is an app.</p>
+    <p v-else-if="!error" class="p-8 text-center text-muted-foreground">Reading the apps…</p>
+  </Card>
 
   <ComposeDialog
     v-if="editing"

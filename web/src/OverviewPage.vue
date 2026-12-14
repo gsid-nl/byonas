@@ -4,10 +4,10 @@ import { getHardwareHistory, getOverview, Unauthorized, type Gpu, type HardwareH
 import { CircleCheck, CircleX, RefreshCw, TriangleAlert, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import MeterBar from './components/MeterBar.vue'
 import PageHead from './components/PageHead.vue'
+import Segmented from './components/Segmented.vue'
 import StateBadge from './components/StateBadge.vue'
 import { bytes, clock, uptime } from './format'
 import TimeChart, { type Series } from './TimeChart.vue'
@@ -159,10 +159,10 @@ onBeforeUnmount(() => {
   histFlight?.abort()
 })
 
-const RANGES = [
-  { id: 'hour', label: 'Last hour' },
-  { id: 'day', label: 'Last 24 hours' },
-] as const
+const RANGES: { value: typeof range.value; label: string }[] = [
+  { value: 'hour', label: 'Last hour' },
+  { value: 'day', label: 'Last 24 hours' },
+]
 
 // Classes used more than once below.
 const sub = 'block text-xs font-normal text-muted-foreground'
@@ -242,16 +242,7 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
 
     <div v-if="overview.hardware" class="flex flex-wrap items-center gap-2">
       <span id="chart-range" class="text-sm text-muted-foreground">Charts show</span>
-      <ToggleGroup type="single" size="sm" aria-labelledby="chart-range" :model-value="range" class="rounded-lg border bg-muted p-0.5" @update:model-value="(v) => v && (range = v as typeof range)">
-        <ToggleGroupItem
-          v-for="r in RANGES"
-          :key="r.id"
-          :value="r.id"
-          class="rounded-md! px-2.5 text-xs font-semibold text-muted-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm"
-        >
-          {{ r.label }}
-        </ToggleGroupItem>
-      </ToggleGroup>
+      <Segmented v-model="range" aria-labelledby="chart-range" :options="RANGES" />
     </div>
 
     <div :class="grid">
