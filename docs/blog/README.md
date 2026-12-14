@@ -27,6 +27,9 @@ on the site; the language can still be changed in the CeeMS editor.
    byonas-backups-and-cloud-sync),
    restic's REST server append-only on the NAS, byonas-agent with progress, folder tree and Stop,
    and cloud sync through rclone
+5. Build Your Own NAS: installing byonas, on a new machine or the one you have (draft:
+   05-installing-byonas.md, live as byonas-installing), Debian 13 with ZFS on a new machine, or
+   an existing Debian 13 or TrueNAS SCALE machine with its pools and apps
 
 Topic posts, still to write:
 
