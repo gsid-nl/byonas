@@ -5,15 +5,14 @@ First person singular, English, about 2300 words. Sources: README, packaging/, s
 to Debian 13 on 2026-12-10: altroot import, ix-apps canmount=noauto, rendered compose files,
 the permissions container, iptables for Docker).
 
-BLOCKER: the post tells readers to download the .deb from the GitHub releases page, which does not
-exist yet (gsid-nl/byonas only has its initial commit). It can only go live after Guido decides to
-publish the code there and makes the first release. If the download ends up elsewhere, change the
-"Get byonas" section and the commands that use the file name.
+Download: the .deb is on the GitHub releases page of gsid-nl/byonas (0.1.0 since 2026-12-14; a
+version tag builds and publishes it). If the download moves, change the "Get byonas" section and the
+commands that use the file name.
 
 Screenshots (2026-12-14, headless Chromium on the dev VM): 05-new-pool.png (Storage, New pool with
 the free NVMe disk ticked), 05-read-only.png (the overview with byonasd -read-only; the broken app
-is the VM's test stack). Guido said publish on 2026-12-14 with the download still missing; the
-"Get byonas" section says the first release is on its way.
+is the VM's test stack). Published 2026-12-14 as byonas-installing; release 0.1.0 with the .deb
+on GitHub the same day.
 
 ---
 
@@ -32,7 +31,7 @@ A word of warning first. byonas is young. It runs my NAS every day and I trust i
 
 ## Get byonas
 
-byonas comes as one .deb file. Download the latest one from the [releases page](https://github.com/gsid-nl/byonas/releases): `byonas_<version>_amd64.deb`. The first release is on its way; until it is there, the page is empty. There is no apt repository yet, so an update means installing the next .deb the same way. I'll add a repository once the version numbers mean something.
+byonas comes as one .deb file. Download the latest one from the [releases page](https://github.com/gsid-nl/byonas/releases): `byonas_<version>_amd64.deb`. There is no apt repository yet, so an update means installing the next .deb the same way. I'll add a repository once the version numbers mean something.
 
 ## Route 1: a new machine
 
