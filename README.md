@@ -11,9 +11,25 @@ ZFS is recommended, not required. byonas manages ZFS pools, datasets and snapsho
 machine without ZFS it still watches mdadm arrays and filesystems and tells you when something
 needs attention.
 
-Status: early development. The first screen (is my data safe?) works; nothing to install on a
-real NAS yet. The plan is in [docs/plan.md](docs/plan.md); the build is written up step by step
-on the [GSID blog](https://gsid.nl/en/blog).
+Status: 0.1.0, the first release. It runs my own NAS; expect rough edges, and changes before
+1.0. The plan is in [docs/plan.md](docs/plan.md); the build is written up step by step on the
+[GSID blog](https://gsid.nl/en/blog).
+
+## Installing
+
+byonas needs Debian 13 (trixie) on amd64. Download the .deb from the
+[releases page](https://github.com/gsid-nl/byonas/releases) and install it with apt, which pulls
+in what it depends on:
+
+    sudo apt install ./byonas_*_amd64.deb
+
+Then open `https://<your NAS>:8443` and log in with an account in the `sudo` group. ZFS
+(`zfsutils-linux`, from Debian's contrib) is recommended; the packages a feature needs, such as
+Samba or restic, the panel offers to install when you get there.
+[Installing byonas](https://gsid.nl/en/blog/byonas-installing) walks through a new machine and
+through moving over from TrueNAS SCALE. To look at a NAS that already holds data without
+changing anything, set `BYONASD_ARGS="-read-only"` in `/etc/default/byonasd` and restart
+byonasd: every page shows, every change is refused.
 
 ## How it fits together
 
@@ -24,8 +40,10 @@ on the [GSID blog](https://gsid.nl/en/blog).
   for everyone.
 - **byonas-web** runs as the unprivileged user `byonas`, serves the Vue app and a small JSON
   API, and asks byonasd for everything that needs root. It serves HTTPS on port 8443: with your
-  own certificate (set in `/etc/default/byonas-web`, renewals are picked up by themselves), or
-  else with a self-signed one it makes. Passkeys need a certificate the browser trusts.
+  own certificate (set in `/etc/default/byonas-web`, renewals are picked up by themselves), with
+  one from Let's Encrypt that byonasd gets and renews (a DNS-01 challenge through the ClouDNS
+  API, so the NAS need not be reachable from the internet), or else with a self-signed one it
+  makes. Passkeys need a certificate the browser trusts.
 - **Login** uses the Linux account of a member of the `sudo` group (`byonasd -admin-group` to
   change it). byonasd checks the password through PAM (`/etc/pam.d/byonas`), so account locks
   and expiry apply as for any login. Sessions survive a restart of byonas-web:
@@ -77,8 +95,9 @@ on the [GSID blog](https://gsid.nl/en/blog).
   inside); `[global]`, `[homes]`, printers and sections with other settings are shown and left
   alone. Before a change goes in, `testparm`
   checks the new file; then smbd reads it again. Samba keeps its own passwords: byonas sets or
-  removes them (`smbpasswd`) for regular accounts (uid 1000 and up), and does not create Linux
-  accounts. A share can give new files to a group whose members may all change them (force
+  removes them (`smbpasswd`) for regular accounts (uid 1000 and up). People who only use the
+  shares, such as housemates, get an account on Shares > Accounts: a Linux account that cannot
+  log in (`adduser --disabled-login`, no home folder) with a Samba password and groups. A share can give new files to a group whose members may all change them (force
   group with create mask 0664 and directory mask 0775), or take Time Machine backups from Macs
   (`vfs objects = catia fruit streams_xattr`, `fruit:time machine`, an optional maximum size;
   needs `samba-vfs-modules`). Samba itself is `samba`; both are suggested packages.
@@ -102,8 +121,14 @@ on the [GSID blog](https://gsid.nl/en/blog).
   kernel yet: the pools would not import. Automatic security updates are unattended-upgrades,
   switched in `/etc/apt/apt.conf.d/20auto-upgrades`. The services a NAS depends on, and every
   failed unit, are listed with their log; the safe ones can be started, restarted or stopped
-  (byonas itself and stopping ssh are not offered). The network (interfaces, addresses,
-  gateway, DNS) is shown, not changed.
+  (byonas itself and stopping ssh are not offered). What the power button does is set in a
+  logind drop-in of byonas's own.
+- **Network** changes go into the files of the stack the machine already uses
+  (systemd-networkd, netplan or ifupdown): addresses, gateway, DNS and bonds. Every change goes
+  in with a rollback armed: unless the browser confirms it within two minutes, the old files
+  come back, so a mistake cannot lock you out. WireGuard and OpenVPN clients are set up the
+  Debian way (`wg-quick@` and `openvpn-client@`, a file per tunnel), with the same rollback for
+  turning one on or off; OpenVPN options that would run programs on the NAS are refused.
 - **Automatic snapshots** follow the ZFS user property `byonas:snapshots`, for example
   `hourly=24,daily=14,weekly=8,monthly=12` (how many of each to keep). ZFS inherits it, so
   setting it on a pool covers every dataset in it; `off` stops it for a subtree. The timer
