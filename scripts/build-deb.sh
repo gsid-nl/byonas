@@ -2,8 +2,9 @@
 # Builds build/byonas_<version>_<arch>.deb with dpkg-deb: no debhelper, no
 # build dependencies beyond Go and dpkg. Run "make web" first (make deb does).
 #
-# VERSION defaults to the tag on HEAD, or 0.0.0~git<date>.<commit> between
-# tags. ARCH is a Debian architecture that Go knows by the same name (amd64,
+# VERSION defaults to the tag on HEAD; between tags it is the last tag with
+# +git<date>.<commit> (0.1.0+git...), which dpkg sorts after that release and
+# before the next one, or 0.0.0~git... before the first tag. ARCH is a Debian architecture that Go knows by the same name (amd64,
 # arm64); byonasd uses cgo for PAM, so ARCH must be this machine's.
 set -eu
 umask 022
@@ -14,7 +15,12 @@ if [ -z "${VERSION:-}" ]; then
 	if tag=$(git describe --tags --exact-match 2>/dev/null); then
 		VERSION=${tag#v}
 	else
-		VERSION="0.0.0~git$(git log -1 --format=%cd --date=format:%Y%m%d%H%M%S).$(git rev-parse --short HEAD)"
+		dev="git$(git log -1 --format=%cd --date=format:%Y%m%d%H%M%S).$(git rev-parse --short HEAD)"
+		if last=$(git describe --tags --abbrev=0 2>/dev/null); then
+			VERSION="${last#v}+$dev"
+		else
+			VERSION="0.0.0~$dev"
+		fi
 	fi
 fi
 
