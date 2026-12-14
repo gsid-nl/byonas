@@ -2,7 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { confirmNetwork, getNetconf, releaseNetwork, undoNetwork, Unauthorized, type NetConfig, type NetconfStatus, type NetInterface, type NetTry, type NetworkStatus } from './api'
 import { bytes } from './format'
-import Icon from './Icon.vue'
+import { Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { cn } from '@/lib/utils'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
+import StateBadge from './components/StateBadge.vue'
 import NetworkDialog from './NetworkDialog.vue'
 import { useLive } from './live'
 
@@ -206,139 +214,150 @@ async function undo() {
     busy.value = ''
   }
 }
+
+const sub = 'block text-xs font-normal text-muted-foreground'
+// On a phone a number gets its name in front, as its column head is gone.
+const num = 'text-right whitespace-nowrap tabular-nums max-md:text-left max-md:text-sm'
+const numName = 'text-muted-foreground md:hidden'
 </script>
 
 <template>
-  <section class="card">
-    <header class="card__head">
-      <h2>Network</h2>
-      <div class="actions">
-        <button
-          type="button"
-          class="compact"
+  <Card class="gap-0 pb-0">
+    <CardHeader class="border-b">
+      <CardTitle class="font-semibold">Network</CardTitle>
+      <CardAction class="flex flex-wrap items-center justify-end gap-3">
+        <label v-if="dockerCount" class="flex items-center gap-2 text-xs"><Checkbox v-model="showDocker" /> Docker networks ({{ dockerCount }})</label>
+        <Button
+          variant="outline"
+          size="sm"
           :disabled="free.length < 2 || !!status?.pending"
           :title="free.length < 2 ? 'A bond needs two ports that byonas can set up and that are in no bond' : undefined"
           @click="newBond"
         >
-          <Icon name="plus" />New bond
-        </button>
-        <label v-if="dockerCount" class="check small"><input v-model="showDocker" type="checkbox" /> Docker networks ({{ dockerCount }})</label>
-      </div>
-    </header>
+          <Plus />New bond
+        </Button>
+      </CardAction>
+    </CardHeader>
 
-    <div v-if="error || status?.pending || twice.length" class="card__body">
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <div v-if="status?.pending" class="callout callout--warn callout--stack" role="status">
-        <strong>The change of {{ status.pending.interface }} goes back in {{ left }} unless you keep it.</strong>
-        <span v-if="lost">
+    <CardContent v-if="error || status?.pending || twice.length" class="grid gap-3 border-b py-4">
+      <Notice v-if="error" kind="bad">{{ error }}</Notice>
+      <Notice v-if="status?.pending" kind="warn" role="status" :title="`The change of ${status.pending.interface} goes back in ${left} unless you keep it.`">
+        <p v-if="lost">
           This address no longer answers.
-          <template v-if="newAddress">Open <a :href="newAddress">{{ newAddress.split('/#')[0] }}</a> to keep the change there.</template>
+          <template v-if="newAddress">Open <a :href="newAddress" class="text-primary underline">{{ newAddress.split('/#')[0] }}</a> to keep the change there.</template>
           <template v-else>Open byonas on the port's new address to keep the change, or wait: the old settings come back by themselves.</template>
-        </span>
+        </p>
         <template v-else-if="status.pending.failed">
-          <span>Loading the change failed, so it is not kept: undo it, or wait.</span>
-          <pre class="console">{{ status.pending.failed }}</pre>
+          <p>Loading the change failed, so it is not kept: undo it, or wait.</p>
+          <LogView>{{ status.pending.failed }}</LogView>
         </template>
-        <span v-else-if="!token">It was made from another browser window; keep it there, or undo it here.</span>
-        <span class="actions">
-          <button v-if="token && !lost && !status.pending.failed" type="button" class="primary" :disabled="!!busy" @click="keep">Keep it</button>
-          <button v-if="!lost" type="button" :disabled="!!busy" @click="undo">Undo now</button>
-        </span>
-      </div>
-      <div v-for="c in twice" :key="c.interface" class="callout callout--warn callout--stack" role="status">
-        <strong>{{ c.interface }} is set up twice: by {{ BY[c.stack] ?? c.stack }} and by NetworkManager.</strong>
-        <span>
-          {{ BY[c.stack] ?? c.stack }}: {{ how(c) }}<template v-if="c.file">, from <span class="mono">{{ c.file }}</span></template>.
-          NetworkManager: {{ how(c.also![0]) }}<template v-if="c.also![0].connection">, connection “{{ c.also![0].connection }}”</template>.
-        </span>
-        <span>
-          Each asks for its own address and sets its own default route<template v-if="routeWords(c)"> ({{ routeWords(c) }})</template>, and they can take
-          the port's settings from each other.
-        </span>
-        <span class="actions">
-          <button type="button" class="primary" :disabled="!!busy || !!status?.pending" @click="release(c)">
+        <p v-else-if="!token">It was made from another browser window; keep it there, or undo it here.</p>
+        <div class="flex flex-wrap gap-2">
+          <Button v-if="token && !lost && !status.pending.failed" size="sm" :disabled="!!busy" @click="keep">Keep it</Button>
+          <Button v-if="!lost" variant="outline" size="sm" :disabled="!!busy" @click="undo">Undo now</Button>
+        </div>
+      </Notice>
+      <Notice v-for="c in twice" :key="c.interface" kind="warn" role="status" :title="`${c.interface} is set up twice: by ${BY[c.stack] ?? c.stack} and by NetworkManager.`">
+        <p>
+          {{ BY[c.stack] ?? c.stack }}: {{ how(c) }}<template v-if="c.file">, from <span class="font-mono">{{ c.file }}</span></template>. NetworkManager:
+          {{ how(c.also![0]) }}<template v-if="c.also![0].connection">, connection “{{ c.also![0].connection }}”</template>.
+        </p>
+        <p>
+          Each asks for its own address and sets its own default route<template v-if="routeWords(c)"> ({{ routeWords(c) }})</template>, and they can take the
+          port's settings from each other.
+        </p>
+        <div>
+          <Button size="sm" :disabled="!!busy || !!status?.pending" @click="release(c)">
             {{ busy === 'release' ? 'Working…' : `Leave ${c.interface} to ${BY[c.stack] ?? c.stack}` }}
-          </button>
-        </span>
-        <span class="muted small">
-          NetworkManager then leaves this port alone (a file of byonas in /etc/NetworkManager/conf.d), and its default route goes. Unless you keep it, the change goes back
-          after two minutes.
-        </span>
-      </div>
-    </div>
+          </Button>
+        </div>
+        <p class="text-xs text-muted-foreground">
+          NetworkManager then leaves this port alone (a file of byonas in /etc/NetworkManager/conf.d), and its default route goes. Unless you keep it, the
+          change goes back after two minutes.
+        </p>
+      </Notice>
+    </CardContent>
 
-    <div class="table-wrap">
-      <table class="apps">
-        <thead>
-          <tr>
-            <th scope="col">Interface</th>
-            <th scope="col">State</th>
-            <th scope="col">IP settings</th>
-            <th scope="col">Addresses</th>
-            <th scope="col" class="num">Speed</th>
-            <th scope="col" class="num">MTU</th>
-            <th scope="col" class="num">Received</th>
-            <th scope="col" class="num">Sent</th>
-            <th scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="i in shown" :key="i.name">
-            <th scope="row">
-              <button v-if="configOf(i.name)" type="button" class="linklike mono" :disabled="!!status?.pending" @click="open(i.name)">
-                {{ i.name }}
-              </button>
-              <span v-else class="mono">{{ i.name }}</span>
-              <span class="sub">
-                <template v-if="configOf(i.name)?.bond">Bond, {{ BOND_WORDS[configOf(i.name)!.bond!.mode] ?? configOf(i.name)!.bond!.mode }}: {{ configOf(i.name)!.bond!.ports.join(', ') }}</template>
-                <template v-else>{{ i.docker ? 'Docker network' : i.kind }}{{ i.master ? `, in ${i.master}` : '' }}</template>{{ i.name === viaPort ? ', you are connected through it' : '' }}<span v-if="configOf(i.name)?.also?.length" class="bad-text">, set up twice</span>
-              </span>
-            </th>
-            <td><span :class="['badge', i.state === 'up' ? 'ok' : i.state === 'down' ? '' : 'info']">{{ i.state === 'up' ? 'Up' : i.state === 'down' ? 'Down' : i.state }}</span></td>
-            <td>
-              <template v-if="configOf(i.name)">{{ mode(configOf(i.name)!) || '–' }}</template>
-            </td>
-            <td>
-              <span v-for="a in addresses(i)" :key="a.address" :class="['net-addr', 'mono', 'small', { muted: a.scope === 'link' }]">
-                {{ a.address }}/{{ a.prefix }}
-              </span>
-              <span v-if="!i.addresses.length" class="muted">–</span>
-            </td>
-            <td class="num">{{ speed(i.speed) || '–' }}</td>
-            <td class="num" :title="i.mtu > 1500 ? 'Jumbo frames: every switch and machine on the path needs the same' : undefined">
-              {{ i.mtu || '–' }}<span v-if="i.mtu > 1500" class="muted small"> jumbo</span>
-            </td>
-            <td class="num">{{ bytes(i.rx) }}</td>
-            <td class="num">{{ bytes(i.tx) }}</td>
-            <td class="row-actions">
-              <button v-if="configOf(i.name) && !configOf(i.name)!.master" type="button" class="ghost compact" :disabled="!!status?.pending" @click="open(i.name)">
-                Edit
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <!-- On a phone every interface is a block of its own instead of a row. -->
+    <Table class="max-md:block">
+      <TableHeader class="max-md:hidden">
+        <TableRow>
+          <TableHead>Interface</TableHead>
+          <TableHead>State</TableHead>
+          <TableHead>IP settings</TableHead>
+          <TableHead>Addresses</TableHead>
+          <TableHead class="text-right">Speed</TableHead>
+          <TableHead class="text-right">MTU</TableHead>
+          <TableHead class="text-right">Received</TableHead>
+          <TableHead class="text-right">Sent</TableHead>
+          <TableHead><span class="sr-only">Actions</span></TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody class="max-md:block">
+        <TableRow
+          v-for="i in shown"
+          :key="i.name"
+          class="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4 max-md:[&>td]:p-0!"
+        >
+          <TableCell>
+            <Button v-if="configOf(i.name)" variant="link" class="h-auto p-0 font-mono font-semibold" :disabled="!!status?.pending" @click="open(i.name)">
+              {{ i.name }}
+            </Button>
+            <span v-else class="font-mono font-semibold">{{ i.name }}</span>
+            <span :class="sub">
+              <template v-if="configOf(i.name)?.bond"
+                >Bond, {{ BOND_WORDS[configOf(i.name)!.bond!.mode] ?? configOf(i.name)!.bond!.mode }}: {{ configOf(i.name)!.bond!.ports.join(', ') }}</template
+              >
+              <template v-else>{{ i.docker ? 'Docker network' : i.kind }}{{ i.master ? `, in ${i.master}` : '' }}</template
+              >{{ i.name === viaPort ? ', you are connected through it' : '' }}<span v-if="configOf(i.name)?.also?.length" class="text-bad">, set up twice</span>
+            </span>
+          </TableCell>
+          <TableCell class="max-md:col-start-2 max-md:row-start-1">
+            <StateBadge :kind="i.state === 'up' ? 'ok' : i.state === 'down' ? '' : 'info'">{{ i.state === 'up' ? 'Up' : i.state === 'down' ? 'Down' : i.state }}</StateBadge>
+          </TableCell>
+          <TableCell class="max-md:col-span-2 max-md:text-sm">
+            <template v-if="configOf(i.name)">{{ mode(configOf(i.name)!) || '–' }}</template>
+          </TableCell>
+          <TableCell class="max-md:col-span-2">
+            <span v-for="a in addresses(i)" :key="a.address" :class="cn('block font-mono text-xs break-all', { 'text-muted-foreground': a.scope === 'link' })">
+              {{ a.address }}/{{ a.prefix }}
+            </span>
+            <span v-if="!i.addresses.length" class="text-muted-foreground">–</span>
+          </TableCell>
+          <TableCell :class="num"><span :class="numName">Speed </span>{{ speed(i.speed) || '–' }}</TableCell>
+          <TableCell :class="num" :title="i.mtu > 1500 ? 'Jumbo frames: every switch and machine on the path needs the same' : undefined">
+            <span :class="numName">MTU </span>{{ i.mtu || '–' }}<span v-if="i.mtu > 1500" class="text-xs text-muted-foreground"> jumbo</span>
+          </TableCell>
+          <TableCell :class="num"><span :class="numName">Received </span>{{ bytes(i.rx) }}</TableCell>
+          <TableCell :class="num"><span :class="numName">Sent </span>{{ bytes(i.tx) }}</TableCell>
+          <TableCell class="text-right max-md:col-span-2 max-md:text-left">
+            <Button v-if="configOf(i.name) && !configOf(i.name)!.master" variant="ghost" size="sm" class="max-md:-ml-2.5" :disabled="!!status?.pending" @click="open(i.name)">
+              Edit
+            </Button>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
 
-    <div class="card__body net-facts">
-      <p>
-        <span class="muted">Gateway</span>
+    <dl class="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t p-4 text-sm">
+      <dt class="text-muted-foreground">Gateway</dt>
+      <dd class="grid gap-1">
         <template v-if="network.gateways.length">
-          <span v-for="g in network.gateways" :key="`${g.family} ${g.address} ${g.interface} ${g.metric}`" class="mono">
-            {{ g.address }}
-            <span class="muted">
+          <span v-for="g in network.gateways" :key="`${g.family} ${g.address} ${g.interface} ${g.metric}`">
+            <span class="font-mono break-all">{{ g.address }}</span>
+            <span class="text-muted-foreground">
               via {{ g.interface }}<template v-if="routeBy(g)">, set by {{ routeBy(g) }}</template><template v-if="network.gateways.length > 1">, metric {{ g.metric }}</template>
             </span>
           </span>
         </template>
-        <span v-else class="bad-text">none: this machine cannot reach the internet</span>
-      </p>
-      <p>
-        <span class="muted">DNS</span>
-        <span v-for="d in network.dns" :key="d" class="mono">{{ d }}</span>
-        <span v-if="!network.dns.length" class="bad-text">none</span>
-      </p>
-    </div>
+        <span v-else class="text-bad">none: this machine cannot reach the internet</span>
+      </dd>
+      <dt class="text-muted-foreground">DNS</dt>
+      <dd class="grid gap-1">
+        <span v-for="d in network.dns" :key="d" class="font-mono break-all">{{ d }}</span>
+        <span v-if="!network.dns.length" class="text-bad">none</span>
+      </dd>
+    </dl>
 
     <NetworkDialog
       v-if="editing"
@@ -349,5 +368,5 @@ async function undo() {
       @close="editing = null"
       @unauthorized="emit('unauthorized')"
     />
-  </section>
+  </Card>
 </template>

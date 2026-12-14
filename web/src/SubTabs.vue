@@ -26,20 +26,22 @@ function key(e: KeyboardEvent, i: number) {
 </script>
 
 <template>
-  <div class="subtabs" role="tablist">
+  <!-- Too many tabs for a phone: the row scrolls sideways. -->
+  <div class="flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--border)]" role="tablist">
     <button
       v-for="(t, i) in tabs"
       :key="t.id"
       type="button"
       role="tab"
-      class="subtab"
+      data-slot="subtab"
+      class="inline-flex shrink-0 items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold whitespace-nowrap text-muted-foreground hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
       :aria-selected="current === t.id"
       :tabindex="current === t.id ? 0 : -1"
       @click="go(page, t.id)"
       @keydown="key($event, i)"
     >
       {{ t.label }}
-      <span v-if="t.count" :class="['subtab__count', { 'subtab__count--warn': t.warn }]">{{ t.count }}</span>
+      <span v-if="t.count" :class="['rounded-full px-1.5 text-xs tabular-nums', t.warn ? 'bg-warn-bg text-warn' : 'bg-muted text-muted-foreground']">{{ t.count }}</span>
     </button>
   </div>
 </template>

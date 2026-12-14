@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { bootOpenvpn, deleteOpenvpn, getOpenvpn, getOpenvpnLogs, keepOpenvpn, turnOpenvpn, Unauthorized, type OvpnClient, type OvpnStatus } from './api'
-import Icon from './Icon.vue'
+import { Download, Play, Square } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Switch } from '@/components/ui/switch'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { cn } from '@/lib/utils'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import InstallButton from './InstallButton.vue'
 import { useLive } from './live'
 import OpenVpnDialog from './OpenVpnDialog.vue'
@@ -35,7 +43,7 @@ const live = useLive(load, () => (busy.value || status.value?.clients.some((c) =
 
 const names = computed(() => status.value?.clients.map((c) => c.name) ?? [])
 
-function state(c: OvpnClient): { label: string; kind: string } {
+function state(c: OvpnClient): { label: string; kind: StateKind } {
   if (c.failed) return { label: 'Failed', kind: 'bad' }
   if (c.active) return { label: 'Connected', kind: 'ok' }
   if (c.connecting) return { label: 'Connecting', kind: 'warn' }
@@ -79,84 +87,96 @@ async function toggleLog(c: OvpnClient) {
     fail(e)
   }
 }
+
+const sub = 'block text-xs font-normal text-muted-foreground'
+// On a phone every row is a block of its own: name and state on top.
+const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4 max-md:[&>td]:p-0!'
 </script>
 
 <template>
-  <section class="card">
-    <header class="card__head">
-      <h2>OpenVPN</h2>
-      <div v-if="status?.installed" class="actions">
-        <button type="button" class="compact" @click="open = { client: null }"><Icon name="download" />Import file</button>
-      </div>
-    </header>
+  <Card class="gap-0 pb-0">
+    <CardHeader class="border-b">
+      <CardTitle class="font-semibold">OpenVPN</CardTitle>
+      <CardAction v-if="status?.installed">
+        <Button variant="outline" size="sm" @click="open = { client: null }"><Download />Import file</Button>
+      </CardAction>
+    </CardHeader>
 
-    <div v-if="error || (status && !status.installed)" class="card__body">
-      <pre v-if="error" class="error console" role="alert">{{ error }}</pre>
-      <div v-if="status && !status.installed" class="callout">
+    <CardContent v-if="error || (status && !status.installed)" class="grid gap-3 py-4">
+      <Notice v-if="error" kind="bad"><pre class="font-mono text-xs whitespace-pre-wrap">{{ error }}</pre></Notice>
+      <Notice v-if="status && !status.installed">
         <p>OpenVPN is not installed. byonas needs it to connect to an OpenVPN server, such as a VPN provider's or your office's.</p>
         <InstallButton name="openvpn" @done="load">openvpn</InstallButton>
-      </div>
-    </div>
+      </Notice>
+    </CardContent>
 
-    <div v-if="status?.installed && !status.clients.length" class="card__body">
-      <p class="muted">No connections yet. Import the .ovpn file a VPN provider or your office gave you: this NAS then connects to that server as a client.</p>
-    </div>
+    <p v-if="status?.installed && !status.clients.length" class="p-4 text-muted-foreground">
+      No connections yet. Import the .ovpn file a VPN provider or your office gave you: this NAS then connects to that server as a client.
+    </p>
 
-    <div v-if="status?.clients.length" class="table-wrap">
-      <table class="apps">
-        <thead>
-          <tr>
-            <th scope="col">Connection</th>
-            <th scope="col">State</th>
-            <th scope="col">Tunnel</th>
-            <th scope="col">At boot</th>
-            <th scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <template v-for="c in status.clients" :key="c.name">
-            <tr>
-              <th scope="row">
-                <span class="mono">{{ c.name }}</span>
-                <span class="sub">
-                  <template v-if="c.why">{{ c.why }}</template>
-                  <template v-else>{{ c.remotes[0] }}<template v-if="c.remotes.length > 1"> and {{ c.remotes.length - 1 }} more</template>{{ c.full ? ', all traffic' : '' }}{{ c.user ? `, as ${c.user}` : '' }}</template>
-                </span>
-              </th>
-              <td>
-                <span :class="['badge', state(c).kind]">{{ state(c).label }}</span>
-                <span v-if="c.pending" class="muted small"> waiting for this page</span>
-                <span v-if="c.connecting && c.problem" class="sub" :title="c.problem">Retrying: {{ c.problem }}</span>
-              </td>
-              <td>
-                <template v-if="c.active && c.interface">
-                  <span class="mono">{{ c.interface }}</span>
-                  <span v-for="a in c.addresses" :key="a" class="sub mono">{{ a }}</span>
-                </template>
-                <span v-else class="muted">–</span>
-              </td>
-              <td>
-                <label class="check small">
-                  <input type="checkbox" :checked="c.boot" :disabled="!!busy || (!!c.why && !c.boot)" @change="boot(c, ($event.target as HTMLInputElement).checked)" />
-                  <span class="sr-only">Start {{ c.name }} at boot</span>
-                </label>
-              </td>
-              <td class="row-actions">
-                <button v-if="!c.active && !c.connecting" type="button" class="compact" :disabled="!!busy || !!c.why" @click="turn(c, true)"><Icon name="play" />Turn on</button>
-                <button v-else type="button" class="compact" :disabled="!!busy" @click="turn(c, false)"><Icon name="stop" />Turn off</button>
-                <button v-if="c.auth" type="button" class="ghost compact" @click="open = { client: c }">Login</button>
-                <button type="button" class="ghost compact" @click="toggleLog(c)">{{ c.name in logs ? 'Hide log' : 'Log' }}</button>
-                <button v-if="!c.active && !c.connecting" type="button" class="ghost compact danger" :disabled="!!busy" @click="remove(c)">Delete</button>
-              </td>
-            </tr>
-            <tr v-if="c.name in logs">
-              <td colspan="5"><pre class="console">{{ logs[c.name] || 'Nothing logged yet.' }}</pre></td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
+    <Table v-if="status?.clients.length" class="max-md:block">
+      <TableHeader class="max-md:hidden">
+        <TableRow>
+          <TableHead class="w-full">Connection</TableHead>
+          <TableHead>State</TableHead>
+          <TableHead>Tunnel</TableHead>
+          <TableHead>At boot</TableHead>
+          <TableHead><span class="sr-only">Actions</span></TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody class="max-md:block">
+        <template v-for="c in status.clients" :key="c.name">
+          <TableRow :class="row">
+            <TableCell>
+              <span class="font-mono font-semibold">{{ c.name }}</span>
+              <span :class="cn(sub, 'break-all')">
+                <template v-if="c.why">{{ c.why }}</template>
+                <template v-else
+                  >{{ c.remotes[0] }}<template v-if="c.remotes.length > 1"> and {{ c.remotes.length - 1 }} more</template>{{ c.full ? ', all traffic' : ''
+                  }}{{ c.user ? `, as ${c.user}` : '' }}</template
+                >
+              </span>
+            </TableCell>
+            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+              <StateBadge :kind="state(c).kind">{{ state(c).label }}</StateBadge>
+              <span v-if="c.pending" :class="cn(sub, 'mt-0.5')">waiting for this page</span>
+              <span v-if="c.connecting && c.problem" :class="cn(sub, 'mt-0.5')" :title="c.problem">Retrying: {{ c.problem }}</span>
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <template v-if="c.active && c.interface">
+                <span class="font-mono">{{ c.interface }}</span>
+                <span v-for="a in c.addresses" :key="a" :class="cn(sub, 'font-mono')">{{ a }}</span>
+              </template>
+              <span v-else class="text-muted-foreground max-md:hidden">–</span>
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <label class="flex items-center gap-2 text-sm">
+                <Switch
+                  :model-value="c.boot"
+                  :disabled="!!busy || (!!c.why && !c.boot)"
+                  :aria-label="`Start ${c.name} at boot`"
+                  @update:model-value="(v: boolean) => boot(c, v)"
+                />
+                <span class="md:hidden">Start at boot</span>
+              </label>
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <div class="flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-start">
+                <Button v-if="!c.active && !c.connecting" variant="outline" size="sm" :disabled="!!busy || !!c.why" @click="turn(c, true)"><Play />Turn on</Button>
+                <Button v-else variant="outline" size="sm" :disabled="!!busy" @click="turn(c, false)"><Square />Turn off</Button>
+                <Button v-if="c.auth" variant="ghost" size="sm" @click="open = { client: c }">Login</Button>
+                <Button variant="ghost" size="sm" @click="toggleLog(c)">{{ c.name in logs ? 'Hide log' : 'Log' }}</Button>
+                <Button v-if="!c.active && !c.connecting" variant="ghost" size="sm" class="text-bad" :disabled="!!busy" @click="remove(c)">Delete</Button>
+              </div>
+            </TableCell>
+          </TableRow>
+          <TableRow v-if="c.name in logs" class="hover:bg-transparent max-md:block">
+            <TableCell colspan="5" class="bg-muted/30 p-4! max-md:block"><LogView>{{ logs[c.name] || 'Nothing logged yet.' }}</LogView></TableCell>
+          </TableRow>
+        </template>
+      </TableBody>
+    </Table>
 
     <OpenVpnDialog v-if="open" :client="open.client" :names="names" @close="open = null" @saved="live.now()" @unauthorized="emit('unauthorized')" />
-  </section>
+  </Card>
 </template>
