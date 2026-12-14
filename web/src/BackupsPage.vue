@@ -386,7 +386,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
         <TableHeader class="max-xl:hidden">
           <TableRow>
             <TableHead>Machine</TableHead>
-            <TableHead class="w-72">Last backup</TableHead>
+            <TableHead class="w-72 2xl:w-120">Last backup</TableHead>
             <TableHead class="w-36">Status</TableHead>
             <TableHead class="w-24 text-right">Size</TableHead>
             <TableHead class="w-80"><span class="sr-only">Actions</span></TableHead>
@@ -422,7 +422,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                   <MeterBar :value="agent(m.name)!.progress!.percent" :full="101" :label="`Backup of ${m.name}`">{{ progressText(agent(m.name)!.progress!) }}</MeterBar>
                   <span
                     v-if="agent(m.name)!.progress!.current_files?.length"
-                    :class="cn(sub, 'truncate font-mono xl:max-w-72')"
+                    :class="cn(sub, 'truncate font-mono xl:max-w-72 2xl:max-w-120')"
                     :title="agent(m.name)!.progress!.current_files!.join('\n')"
                   >
                     {{ agent(m.name)!.progress!.current_files![0] }}
