@@ -133,7 +133,7 @@ var refused = map[string]bool{
 	"auth-user-pass-verify": true, "client-connect": true, "client-disconnect": true, "learn-address": true,
 	"plugin": true, "management": true, "daemon": true, "log": true, "log-append": true, "cd": true, "chroot": true,
 	"writepid": true, "status": true, "config": true, "askpass": true, "tmp-dir": true, "iproute": true,
-	"auth-gen-token-secret": true, "ifconfig-pool-persist": true, "replay-persist": true,
+	"auth-gen-token-secret": true, "ifconfig-pool-persist": true, "replay-persist": true, "tls-export-cert": true,
 }
 
 // Options that name a file: fine inline (<ca>...</ca>), refused as a path.
@@ -201,6 +201,12 @@ func parse(text string) (conf, error) {
 		case o.name == "up" || o.name == "down":
 			if !slices.Contains(dnsScripts, o.arg) {
 				return c, fmt.Errorf("%s runs %q, a program on the NAS, as root: byonas only allows Debian's DNS scripts there", o.name, o.arg)
+			}
+		case o.name == "http-proxy" || o.name == "socks-proxy":
+			// The third word can be a file with a login, which OpenVPN
+			// reads as root and sends to the proxy.
+			if f := strings.Fields(o.arg); len(f) > 2 && !slices.Contains([]string{"auto", "auto-nct", "stdin"}, f[2]) {
+				return c, fmt.Errorf("%s reads the login file %s on the NAS: use <http-proxy-user-pass> inline instead", o.name, f[2])
 			}
 		case o.name == "script-security":
 			if n, _ := strconv.Atoi(o.arg); n > 2 {

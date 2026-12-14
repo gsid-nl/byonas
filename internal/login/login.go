@@ -70,6 +70,8 @@ func NewChecker(log *slog.Logger, service, adminGroup string) *Checker {
 type AccountArgs struct {
 	User   string `json:"user"`
 	Remote string `json:"remote"`
+	// Session: a session that is in use asks again, not a new login.
+	Session bool `json:"session,omitempty"`
 }
 
 // HandleAccount is the rpc handler for auth.account: may user log in now,
@@ -92,7 +94,12 @@ func (c *Checker) HandleAccount(ctx context.Context, raw json.RawMessage) (any, 
 		c.Log.Error("account check failed", "user", a.User, "remote", a.Remote, "err", err)
 		return nil, err
 	}
-	c.Log.Info("passkey login", "user", a.User, "remote", a.Remote, "ok", res.OK, "reason", res.Reason)
+	switch {
+	case !a.Session:
+		c.Log.Info("passkey login", "user", a.User, "remote", a.Remote, "ok", res.OK, "reason", res.Reason)
+	case !res.OK:
+		c.Log.Info("session ended: the account may no longer log in", "user", a.User, "remote", a.Remote, "reason", res.Reason)
+	}
 	return res, nil
 }
 

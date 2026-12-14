@@ -442,6 +442,7 @@ export interface Stack {
   state: 'running' | 'partial' | 'stopped' | 'down'
   containers: Container[]
   problems: string[]
+  access?: { service: string; what: string; full: boolean }[]
   job?: Job
 }
 

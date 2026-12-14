@@ -47,6 +47,9 @@ func TestParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := parse(provider + "http-proxy proxy.example 8080 auto basic\n"); err != nil {
+		t.Errorf("http-proxy with auto: %v", err)
+	}
 	if !slices.Equal(c.remotes, []string{"vpn1.example.net 1194", "vpn2.example.net 443/tcp"}) || !c.full || !c.auth {
 		t.Errorf("parse = %+v", c)
 	}
@@ -59,6 +62,9 @@ func TestParse(t *testing.T) {
 		"not a client":    "remote a 1194\n",
 		"no server":       "client\ndev tun\n",
 		"open block":      "client\nremote a 1194\n<ca>\nabc\n",
+		"export certs":    provider + "tls-export-cert /tmp/certs\n",
+		"proxy login":     provider + "http-proxy proxy.example 8080 /etc/shadow basic\n",
+		"socks login":     provider + "socks-proxy proxy.example 1080 /root/creds\n",
 	} {
 		if _, err := parse(text); err == nil {
 			t.Errorf("%s: accepted", name)

@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -29,6 +30,11 @@ const (
 	// this long after the login.
 	sessionIdle = 12 * time.Hour
 	sessionMax  = 7 * 24 * time.Hour
+
+	// A session in use asks byonasd this often whether its account may
+	// still log in: a locked or expired account, or one taken out of the
+	// admin group, loses its sessions within this time.
+	recheckEvery = 5 * time.Minute
 
 	// After failLimit wrong passwords from one address within failWindow,
 	// that address waits out the rest of the window.
@@ -121,6 +127,9 @@ type session struct {
 	user    string
 	created time.Time
 	seen    time.Time
+	// checked is when byonasd last said the account may log in; zero for
+	// a session read back from the file.
+	checked time.Time
 }
 
 func newSessions() *sessions {
@@ -145,7 +154,7 @@ func (s *sessions) create(user string) string {
 			delete(s.m, k)
 		}
 	}
-	s.m[tokenKey(token)] = &session{user: user, created: now, seen: now}
+	s.m[tokenKey(token)] = &session{user: user, created: now, seen: now, checked: now}
 	s.save()
 	return token
 }
@@ -156,26 +165,42 @@ func (s *sessions) expired(v *session, now time.Time) bool {
 
 // get returns the user of a live session and marks it as used.
 func (s *sessions) get(token string) (string, bool) {
+	user, _, ok := s.lookup(token)
+	return user, ok
+}
+
+// lookup is get, and also says whether the account is due to be checked
+// again.
+func (s *sessions) lookup(token string) (string, bool, bool) {
 	if token == "" {
-		return "", false
+		return "", false, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k := tokenKey(token)
 	v, ok := s.m[k]
 	if !ok {
-		return "", false
+		return "", false, false
 	}
 	now := s.now()
 	if s.expired(v, now) {
 		delete(s.m, k)
-		return "", false
+		return "", false, false
 	}
 	v.seen = now
 	if now.Sub(s.saved) > saveEvery {
 		s.save()
 	}
-	return v.user, true
+	return v.user, now.Sub(v.checked) >= recheckEvery, true
+}
+
+// checked notes that byonasd said the session's account may log in.
+func (s *sessions) checked(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.m[tokenKey(token)]; ok {
+		v.checked = s.now()
+	}
 }
 
 func (s *sessions) delete(token string) {
@@ -201,8 +226,20 @@ func newThrottle() *throttle {
 	return &throttle{m: map[string]*failures{}, now: time.Now}
 }
 
+// throttleKey is what the failures count against: the address, and for
+// IPv6 its /64, which one machine can fill with addresses of its own.
+func throttleKey(addr string) string {
+	ip, err := netip.ParseAddr(addr)
+	if err != nil || ip.Unmap().Is4() {
+		return addr
+	}
+	p, _ := ip.Prefix(64)
+	return p.String()
+}
+
 // wait returns how long addr must wait before the next try, or 0.
 func (t *throttle) wait(addr string) time.Duration {
+	addr = throttleKey(addr)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	f, ok := t.m[addr]
@@ -221,6 +258,7 @@ func (t *throttle) wait(addr string) time.Duration {
 }
 
 func (t *throttle) fail(addr string) {
+	addr = throttleKey(addr)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.now()
@@ -237,6 +275,7 @@ func (t *throttle) fail(addr string) {
 }
 
 func (t *throttle) reset(addr string) {
+	addr = throttleKey(addr)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.m, addr)
@@ -382,12 +421,30 @@ func (a *app) session(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a.sessionOf(r, user))
 }
 
+// currentUser is the user of the request's session. Every recheckEvery it
+// asks byonasd whether the account may still log in, and ends the session
+// when it may not. When byonasd does not answer, the session goes on: the
+// request itself will need byonasd anyway.
 func (a *app) currentUser(r *http.Request) (string, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return "", false
 	}
-	return a.sessions.get(c.Value)
+	user, due, ok := a.sessions.lookup(c.Value)
+	if !ok || !due {
+		return user, ok
+	}
+	var res login.Result
+	if err := a.daemon.Call(r.Context(), "auth.account", login.AccountArgs{User: user, Remote: clientAddr(r), Session: true}, &res); err != nil {
+		return user, true
+	}
+	if !res.OK {
+		a.sessions.delete(c.Value)
+		a.log.Info("session ended: the account may no longer log in", "user", user, "reason", res.Reason)
+		return "", false
+	}
+	a.sessions.checked(c.Value)
+	return user, true
 }
 
 // requireSession lets a request through only with a live session.

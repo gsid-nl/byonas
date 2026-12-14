@@ -53,7 +53,10 @@ type Stack struct {
 	// Problems are containers that restart over and over, are unhealthy,
 	// or stopped with an error while the rest runs.
 	Problems []string `json:"problems"`
-	Job      *Job     `json:"job,omitempty"`
+	// Access is what the services may do on the NAS beyond their own
+	// containers, read from the compose file.
+	Access []Access `json:"access,omitempty"`
+	Job    *Job     `json:"job,omitempty"`
 }
 
 // Container is one container of a stack.

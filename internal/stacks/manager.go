@@ -110,6 +110,13 @@ func (m *Manager) List(ctx context.Context) ([]Stack, error) {
 		return nil, err
 	}
 	list := build(m.Root, dirs, cs)
+	for i := range list {
+		if list[i].Managed && list[i].File != "" {
+			if data, err := os.ReadFile(filepath.Join(list[i].Dir, list[i].File)); err == nil {
+				list[i].Access = composeAccess(data)
+			}
+		}
+	}
 	if m.images != nil {
 		m.enrich(ctx, list)
 	}

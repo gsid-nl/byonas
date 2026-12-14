@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { createStack, getCompose, saveCompose, Unauthorized } from './api'
+import { access } from './compose'
 import ComposeEditor from './ComposeEditor.vue'
 import Icon from './Icon.vue'
 
@@ -18,6 +19,9 @@ const loaded = ref(!props.name)
 const error = ref('')
 const busy = ref(false)
 const saved = ref(false)
+// What the file lets the app do on the NAS, checked as it is typed.
+const reach = computed(() => (loaded.value ? access(content.value) : []))
+const full = computed(() => reach.value.some((a) => a.full))
 
 function fail(e: unknown) {
   if (e instanceof Unauthorized) emit('unauthorized')
@@ -80,6 +84,16 @@ function apply() {
       </label>
       <ComposeEditor v-if="loaded" v-model="content" :used-ports="usedPorts" :folders="folders" @update:model-value="saved = false" />
       <p v-else-if="!error" class="muted">Reading the compose file…</p>
+      <div v-if="reach.length" :class="['callout', 'callout--stack', full ? 'callout--bad' : 'callout--warn']">
+        <p v-if="full">
+          <strong>This app can take over the NAS.</strong> With the settings below it can do anything root can: read every file, change the system, start other
+          containers. Only keep them for an app you trust that needs them.
+        </p>
+        <p v-else><strong>This app reaches beyond its own containers.</strong></p>
+        <ul class="access">
+          <li v-for="a in reach" :key="a.service + a.what">{{ a.service }} {{ a.what }}</li>
+        </ul>
+      </div>
       <pre v-if="error" class="error console">{{ error }}</pre>
       <p v-if="saved" class="callout callout--ok">
         Saved.<template v-if="running"> Running containers keep the old settings until the app is started again.</template>

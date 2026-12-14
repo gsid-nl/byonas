@@ -312,3 +312,78 @@ export function write(text: string, c: Compose): string {
   const indentSeq = !/^( *)[^\s#-][^\n]*:[ \t]*\n\1- /m.test(text)
   return doc.toString({ lineWidth: 0, flowCollectionPadding: false, indentSeq })
 }
+
+// Access is something a service may do on the NAS beyond its own
+// container. full: with it the app can take over the whole NAS, as root
+// can. The same rules as internal/stacks/access.go, which the Apps page
+// shows.
+export interface Access {
+  service: string
+  what: string
+  full: boolean
+}
+
+const SYSTEM_DIRS = ['/etc', '/root', '/boot', '/usr', '/bin', '/sbin', '/lib', '/lib64', '/var/lib/docker', '/proc', '/sys', '/dev', '/run', '/var/run']
+const FULL_CAPS = ['ALL', 'SYS_ADMIN', 'SYS_MODULE', 'SYS_PTRACE', 'SYS_RAWIO', 'DAC_READ_SEARCH', 'BPF']
+const UNCONFINED = ['seccomp:unconfined', 'seccomp=unconfined', 'apparmor:unconfined', 'apparmor=unconfined', 'label:disable', 'label=disable']
+
+// cleanPath is path.Clean for an absolute path.
+function cleanPath(p: string): string {
+  const out: string[] = []
+  for (const part of p.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part === '..') out.pop()
+    else out.push(part)
+  }
+  return '/' + out.join('/')
+}
+
+// hostPath is the folder or file on the NAS a volume binds, '' for a
+// named volume or one it cannot tell.
+function hostPath(v: unknown): string {
+  let src = ''
+  if (typeof v === 'string') {
+    if (!v.includes(':')) return ''
+    src = v.split(':')[0]
+  } else if (isObj(v)) {
+    if (v.type !== 'bind' || typeof v.source !== 'string') return ''
+    src = v.source
+  }
+  return src.startsWith('/') ? cleanPath(src) : ''
+}
+
+// access says what each service of a compose file may do on the NAS; a
+// file it cannot read gives nothing.
+export function access(text: string): Access[] {
+  const doc = parseDocument(text)
+  if (doc.errors.length) return []
+  const js = doc.toJS() as { services?: unknown } | null
+  const services = js && typeof js === 'object' ? js.services : undefined
+  if (!isObj(services)) return []
+  const out: Access[] = []
+  for (const name of Object.keys(services).sort()) {
+    const s = services[name]
+    if (!isObj(s)) continue
+    const add = (full: boolean, what: string) => out.push({ service: name, what, full })
+    if (s.privileged === true) add(true, 'runs privileged: it can do anything root can on the NAS')
+    for (const v of Array.isArray(s.volumes) ? s.volumes : []) {
+      const src = hostPath(v)
+      if (src === '') continue
+      if (src === '/var/run/docker.sock' || src === '/run/docker.sock') add(true, `controls Docker (${src}), and with it the whole NAS`)
+      else if (src === '/') add(true, 'sees every file of the NAS (/)')
+      else if (SYSTEM_DIRS.some((d) => src === d || src.startsWith(d + '/'))) add(true, `sees the system folder ${src}`)
+    }
+    if (s.pid === 'host') add(true, 'sees and can signal every process on the NAS (pid: host)')
+    const caps = (Array.isArray(s.cap_add) ? s.cap_add : []).map((c) => String(c).toUpperCase().replace(/^CAP_/, ''))
+    if (caps.length) add(caps.some((c) => FULL_CAPS.includes(c)), `has extra powers: ${caps.join(', ')}`)
+    for (const o of Array.isArray(s.security_opt) ? s.security_opt : []) {
+      if (UNCONFINED.includes(String(o))) add(true, `runs without the kernel's limits on containers (${o})`)
+    }
+    if (s.network_mode === 'host') add(false, "uses the NAS's network directly, not just the ports it publishes")
+    if (Array.isArray(s.devices) && s.devices.length) {
+      const devs = s.devices.map((d) => (typeof d === 'string' ? d.split(':')[0] : isObj(d) && typeof d.source === 'string' ? d.source : '')).filter((d) => d)
+      add(false, `uses the devices ${devs.join(', ')}`)
+    }
+  }
+  return out
+}

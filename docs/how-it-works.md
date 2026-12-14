@@ -27,7 +27,10 @@ for any login. Sessions survive a restart of byonas-web: `/var/lib/byonas/sessio
 as hashes of the tokens only. After a password login you can add passkeys (Passkeys tab), on an
 address the certificate covers or on localhost. Every passkey login asks byonasd again whether the
 account may log in, so locking or expiring the Linux account, or taking it out of the group, stops
-its passkeys too.
+its passkeys too, and so does every open session: byonas-web asks again every 5 minutes. A login is
+root on the NAS: an app's compose file alone can give that. byonasd checks what it is asked, so a bug in byonas-web is not root by itself, but a
+stolen login is. Treat it as the root password and keep the panel off the internet. Failed logins
+are throttled per address, per /64 for IPv6.
 
 ## Pools
 
@@ -55,7 +58,10 @@ edited compose file is saved only after `docker compose config` accepts it. A co
 as text or in a form, as the user prefers: per service the image, restart policy, ports, folders and
 environment. The form writes into the same YAML document (with the `yaml` library), so comments and
 settings it does not show stay as they were. Editing a compose file is root on the NAS, as it is for
-anyone in the docker group: that is why only the admin group can log in. Per container byonas shows
+anyone in the docker group: that is why only the admin group can log in. The editor and the Apps
+page say which settings reach beyond the app's own containers: privileged, the Docker socket, system
+folders or `/`, `pid: host`, capabilities such as `SYS_ADMIN` and an unconfined seccomp or AppArmor
+profile can take over the NAS; `network_mode: host`, devices and other capabilities are noted. Per container byonas shows
 the image's version (its OCI label, else `<NAME>_VERSION` in its environment, else the tag), the
 addresses Traefik or caddy-docker-proxy serve it on (from its labels), memory and CPU (from its
 cgroup, as `docker stats` counts them) and whether the registry has a newer image: byonasd asks
@@ -121,7 +127,8 @@ or ifupdown): addresses, gateway, DNS and bonds. Every change goes in with a rol
 the browser confirms it within two minutes, the old files come back, so a mistake cannot lock you
 out. WireGuard and OpenVPN clients are set up the Debian way (`wg-quick@` and `openvpn-client@`, a
 file per tunnel), with the same rollback for turning one on or off; OpenVPN options that would run
-programs on the NAS are refused.
+programs on the NAS, or read and write files on it (`tls-export-cert`, a proxy password from a file),
+are refused.
 
 ## Automatic snapshots
 

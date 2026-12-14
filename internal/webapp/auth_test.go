@@ -136,3 +136,50 @@ func TestSessionsSurviveARestart(t *testing.T) {
 		t.Fatal("sessions from a broken file")
 	}
 }
+
+// TestSessionRecheck: after recheckEvery a session asks byonasd again, and
+// ends when the account may no longer log in.
+func TestSessionRecheck(t *testing.T) {
+	a := &app{log: quiet, daemon: &rpc.Client{Socket: fakeDaemon(t, nil)}, sessions: newSessions()}
+	now := time.Now()
+	a.sessions.now = func() time.Time { return now }
+	keep, end := a.sessions.create("anna"), a.sessions.create("guido")
+	req := func(token string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+		return r
+	}
+	accountRefused["guido"] = true
+	defer delete(accountRefused, "guido")
+
+	if _, ok := a.currentUser(req(end)); !ok {
+		t.Fatal("a fresh session is not checked again")
+	}
+	now = now.Add(recheckEvery + time.Second)
+	if user, ok := a.currentUser(req(keep)); !ok || user != "anna" {
+		t.Fatalf("anna after the recheck: %q %v", user, ok)
+	}
+	if _, ok := a.currentUser(req(end)); ok {
+		t.Fatal("guido's session survived the recheck")
+	}
+	if _, ok := a.sessions.get(end); ok {
+		t.Fatal("guido's session was not removed")
+	}
+	if _, due, _ := a.sessions.lookup(keep); due {
+		t.Fatal("anna's check was not noted")
+	}
+}
+
+func TestThrottleKey(t *testing.T) {
+	for addr, want := range map[string]string{
+		"192.168.1.20":         "192.168.1.20",
+		"2001:db8:1:2:aaaa::1": "2001:db8:1:2::/64",
+		"2001:db8:1:2:bbbb::9": "2001:db8:1:2::/64",
+		"::ffff:192.168.1.20":  "::ffff:192.168.1.20",
+		"not an address":       "not an address",
+	} {
+		if got := throttleKey(addr); got != want {
+			t.Errorf("%s: %s, want %s", addr, got, want)
+		}
+	}
+}

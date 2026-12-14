@@ -1233,6 +1233,12 @@ input[type='checkbox'] {
   padding-left: 2rem;
 }
 
+/* What an app may do on the NAS, one line per service and setting. */
+.access {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
 .net-note {
   max-width: 40rem;
   margin: 1rem auto 0;

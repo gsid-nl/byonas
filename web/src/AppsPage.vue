@@ -392,6 +392,7 @@ function applyNow(name: string) {
                 <span v-if="s.job?.ended && !s.job.ok" class="sub bad-text">{{ JOB_WORDS[s.job.action]?.[0] ?? s.job.action }} failed {{ ago(s.job.ended) }}</span>
                 <span v-else-if="!s.managed" class="sub">outside /opt/stacks</span>
                 <span v-else-if="!s.file" class="sub">no compose file yet</span>
+                <span v-else-if="s.access?.some((a) => a.full)" class="sub bad-text">can take over the NAS</span>
               </th>
               <td>
                 <span :class="['badge', status(s).cls]" :title="s.problems.join('\n') || main(s)?.status">{{ status(s).text }}</span>
@@ -469,6 +470,13 @@ function applyNow(name: string) {
                     <ul v-if="s.problems.length" class="callout callout--warn problems">
                       <li v-for="p in s.problems" :key="p">{{ p }}</li>
                     </ul>
+                    <div v-if="s.access?.length" :class="['callout', 'callout--stack', s.access.some((a) => a.full) ? 'callout--bad' : 'callout--warn']">
+                      <p v-if="s.access.some((a) => a.full)"><strong>This app can take over the NAS:</strong> its compose file gives it what root has.</p>
+                      <p v-else><strong>This app reaches beyond its own containers.</strong></p>
+                      <ul class="access">
+                        <li v-for="a in s.access" :key="a.service + a.what">{{ a.service }} {{ a.what }}</li>
+                      </ul>
+                    </div>
 
                     <template v-if="s.job">
                       <details v-if="s.job.ended" :class="['job', { 'job--failed': !s.job.ok }]" :open="!s.job.ok">
