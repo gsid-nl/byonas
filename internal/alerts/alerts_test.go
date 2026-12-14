@@ -392,3 +392,62 @@ func TestSmartdAddMail(t *testing.T) {
 		t.Errorf("continued line: err %v", err)
 	}
 }
+
+// TestSmartdNVMeWarn: DEVICESCAN's mailing temperature limit reaches the
+// NVMe drives not listed before it; its own -W or a DEFAULT line's.
+func TestSmartdNVMeWarn(t *testing.T) {
+	nvme := []string{"nvme0", "nvme1"}
+	scan := "DEVICESCAN -a -n standby,q -W 4,45,55 -m root -M exec /runner"
+	if got, w := smartdNVMeWarn([]string{"# x", scan}, nvme); !slices.Equal(got, nvme) || w != "4,45,55" {
+		t.Errorf("plain = %v %q", got, w)
+	}
+	if got, _ := smartdNVMeWarn([]string{"/dev/nvme0n1 -a -m root", scan}, nvme); !slices.Equal(got, []string{"nvme1"}) {
+		t.Errorf("nvme0 listed = %v", got)
+	}
+	if got, _ := smartdNVMeWarn([]string{"DEFAULT -W 0,0,60", "DEVICESCAN -a -m root"}, nvme); len(got) != 2 {
+		t.Errorf("DEFAULT -W = %v", got)
+	}
+	for _, conf := range [][]string{
+		{"DEVICESCAN -a -W 4,45 -m root"},                          // no critical limit: logged, not mailed
+		{"DEVICESCAN -a -W 4,45,0 -m root"},                        // the same
+		{"DEVICESCAN -a -d sat -W 4,45,55"},                        // no NVMe in the scan
+		{"DEVICESCAN -a -m root"},                                  // no limit
+		{scan + " \\", "  -s L/../../7/03"},                        // continued: not read
+		{"DEFAULT -W 4,45,55", "DEFAULT -a", "DEVICESCAN -m root"}, // a later DEFAULT replaces it
+	} {
+		if got, _ := smartdNVMeWarn(conf, nvme); len(got) != 0 {
+			t.Errorf("%v = %v", conf, got)
+		}
+	}
+	if got, _ := smartdNVMeWarn([]string{scan}, nil); len(got) != 0 {
+		t.Errorf("no NVMe = %v", got)
+	}
+}
+
+// TestSmartdNVMeLines: a line per drive ahead of DEFAULT and DEVICESCAN,
+// with DEVICESCAN's mail (or DEFAULT's) and without -W; once only.
+func TestSmartdNVMeLines(t *testing.T) {
+	nvme := []string{"nvme0", "nvme1"}
+	conf := []string{"# Debian", "DEVICESCAN -d removable -n standby -W 4,45,55 -m root -M exec /runner -M daily"}
+	out, changed, err := smartdNVMeLines(conf, nvme)
+	if err != nil || !changed {
+		t.Fatal(err, changed)
+	}
+	var lines []string
+	for _, l := range out {
+		if !strings.HasPrefix(l, "#") {
+			lines = append(lines, l)
+		}
+	}
+	want := []string{"/dev/nvme0 -a -m root -M exec /runner -M daily", "/dev/nvme1 -a -m root -M exec /runner -M daily", conf[1]}
+	if !slices.Equal(lines, want) || out[0] != "# Debian" {
+		t.Errorf("out = %q", out)
+	}
+	if _, changed, _ := smartdNVMeLines(out, nvme); changed {
+		t.Error("changed twice")
+	}
+	out, _, _ = smartdNVMeLines([]string{"DEFAULT -W 4,45,55 -m admin@x", "DEVICESCAN -a"}, []string{"nvme0"})
+	if out[3] != "/dev/nvme0 -a -m admin@x" || out[4] != "DEFAULT -W 4,45,55 -m admin@x" {
+		t.Errorf("DEFAULT = %q", out)
+	}
+}

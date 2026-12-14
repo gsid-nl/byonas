@@ -241,6 +241,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("alerts.scrubs", mail.HandleScrubs)
 	srv.Handle("alerts.test", mail.HandleTest)
 	srv.Handle("alerts.smartd", mail.HandleSmartd)
+	srv.Handle("alerts.smartd.nvme", mail.HandleSmartdNVMe)
 	backups := backup.NewManager(log)
 	srv.Handle("backup.status", backups.HandleStatus)
 	srv.Handle("backup.setup", backups.HandleSetup)

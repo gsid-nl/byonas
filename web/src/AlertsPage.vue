@@ -9,7 +9,7 @@ import Notice from './components/Notice.vue'
 import PageHead from './components/PageHead.vue'
 import StateBadge from './components/StateBadge.vue'
 import { computed, ref } from 'vue'
-import { getAlerts, getOverview, setMail, setScrubMail, smartdMail, testMail, Unauthorized, type AlertsStatus, type MailSettings, type Overview, type WatchedAlert } from './api'
+import { getAlerts, getOverview, setMail, setScrubMail, smartdMail, smartdNVMe, testMail, Unauthorized, type AlertsStatus, type MailSettings, type Overview, type WatchedAlert } from './api'
 import { ago, hours } from './format'
 import { MAIL_SECURITY, SCRUB_MAIL } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
@@ -125,10 +125,10 @@ async function scrubMail(v: string) {
   }
 }
 
-async function smartd() {
+async function smartd(fix: 'mail' | 'nvme' = 'mail') {
   busy.value = 'smartd'
   try {
-    await smartdMail()
+    await (fix === 'nvme' ? smartdNVMe() : smartdMail())
     status.value = await getAlerts()
   } catch (e) {
     fail(e)
@@ -298,9 +298,20 @@ useLive(load, 15_000)
           <p class="text-sm">{{ s.text }}</p>
           <p v-if="s.fix" class="text-sm text-muted-foreground">To fix, as root: <code class="font-mono text-xs break-all">{{ s.fix }}</code></p>
           <p v-if="s.action === 'smartd-mail'" class="flex flex-wrap items-end gap-3">
-            <Button variant="outline" size="sm" type="button" :disabled="busy === 'smartd'" @click="smartd">{{ busy === 'smartd' ? 'Turning on…' : 'Mail from smartd' }}</Button>
+            <Button variant="outline" size="sm" type="button" :disabled="busy === 'smartd'" @click="smartd()">{{ busy === 'smartd' ? 'Turning on…' : 'Mail from smartd' }}</Button>
             <span class="text-sm text-muted-foreground">Adds -m root to /etc/smartd.conf, as Debian's own file has it; smartd then mails root like zed does.</span>
           </p>
+          <Notice v-if="s.note" kind="warn">
+            <p>{{ s.note }}</p>
+            <p v-if="s.action === 'smartd-nvme'" class="flex flex-wrap items-end gap-3">
+              <Button variant="outline" size="sm" type="button" :disabled="busy === 'smartd'" @click="smartd('nvme')">
+                {{ busy === 'smartd' ? 'Changing…' : 'Give the NVMe drives their own lines' }}
+              </Button>
+              <span class="text-muted-foreground">
+                Adds a line per NVMe drive to /etc/smartd.conf, ahead of DEVICESCAN: the same checks and mail, without -W. DEVICESCAN then skips them.
+              </span>
+            </p>
+          </Notice>
           <ul v-if="s.id === 'byonas' && status.open.length" class="grid list-disc gap-1 pl-5 text-sm">
             <li v-for="a in status.open" :key="a.key">
               <strong>{{ a.subject }}</strong> <span class="text-muted-foreground">{{ watched(a) }}</span>

@@ -52,8 +52,12 @@ type Sender struct {
 	OK   bool   `json:"ok"`
 	Text string `json:"text"`          // what it mails, or why it does not
 	Fix  string `json:"fix,omitempty"` // a command that fixes it, as root
-	// Action is what byonas can fix itself, with a button: "smartd-mail".
+	// Action is what byonas can fix itself, with a button: "smartd-mail",
+	// "smartd-nvme".
 	Action string `json:"action,omitempty"`
+	// Note is something wrong with what it mails, while it does mail:
+	// false alarms.
+	Note string `json:"note,omitempty"`
 }
 
 // Status is what alerts.status returns.
@@ -78,6 +82,9 @@ func (s Status) Notes() []string {
 		if !se.OK {
 			out = append(out, se.Text)
 		}
+		if se.Note != "" {
+			out = append(out, se.Note)
+		}
 	}
 	return out
 }
@@ -88,6 +95,7 @@ type Manager struct {
 	Conf, Aliases                string // /etc/msmtprc, /etc/aliases (when the file names none)
 	Zed, Smartd, Mdadm, Cron     string
 	SmartdRunner                 string // Debian's smartd-runner, which mails through run.d
+	NVMe                         string // /sys/class/nvme: the NVMe controllers
 	Timers                       string // where enabled systemd timers are linked
 	SendmailPath, Msmtp, MailCmd string
 	// WatchFile keeps the alerts byonas itself mails (Watch).
@@ -107,6 +115,7 @@ func NewManager(log *slog.Logger) *Manager {
 		Zed:          "/etc/zfs/zed.d/zed.rc",
 		Smartd:       "/etc/smartd.conf",
 		SmartdRunner: "/usr/share/smartmontools/smartd-runner",
+		NVMe:         "/sys/class/nvme",
 		Mdadm:        "/etc/mdadm/mdadm.conf",
 		Cron:         "/etc/cron.d/zfsutils-linux",
 		Timers:       "/etc/systemd/system/timers.target.wants",
@@ -329,6 +338,11 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 			s.Text, s.Fix = "smartd mails with the mail command, which is not installed.", mailFix
 		default:
 			s.OK, s.Text = true, "smartd mails when a disk's SMART health fails, a self-test fails or sectors go bad, to "+to+"."
+			if nvme, limits := smartdNVMeWarn(conf, nvmeControllers(m.NVMe)); len(nvme) > 0 {
+				s.Note = fmt.Sprintf("The temperature limits on smartd's DEVICESCAN line (-W %s) are meant for hard disks but also apply to %s: NVMe drives run hotter and warn at their own limit, so smartd mails false alarms.",
+					limits, joinAnd(nvme))
+				s.Action = "smartd-nvme"
+			}
 		}
 		st.Senders = append(st.Senders, s)
 	}
@@ -652,6 +666,189 @@ func smartdAddMail(conf []string, runner bool, runnerPath string) ([]string, boo
 	return out, changed, nil
 }
 
+// nvmeControllers are the NVMe controllers of this machine: nvme0, nvme1.
+func nvmeControllers(dir string) []string {
+	entries, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range entries {
+		if nvmeCtrl.MatchString(e.Name()) {
+			out = append(out, e.Name())
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		x, _ := strconv.Atoi(a[4:])
+		y, _ := strconv.Atoi(b[4:])
+		return x - y
+	})
+	return out
+}
+
+var (
+	nvmeCtrl = regexp.MustCompile(`^nvme\d+$`)
+	nvmeDev  = regexp.MustCompile(`^/dev/(nvme\d+)(?:n\d+)?$`)
+)
+
+// smartdNVMeWarn returns the NVMe controllers a mailing temperature limit
+// on smartd's DEVICESCAN line reaches (its own -W, or a DEFAULT line's
+// before it), and the limits. A drive on a line of its own before
+// DEVICESCAN is not scanned again.
+func smartdNVMeWarn(conf []string, nvme []string) ([]string, string) {
+	listed := map[string]bool{}
+	defaultW := ""
+	for _, l := range conf {
+		t := strings.TrimSpace(l)
+		if t == "" || t[0] == '#' {
+			continue
+		}
+		if strings.HasSuffix(t, "\\") {
+			return nil, "" // continued lines: byonas does not read those
+		}
+		f := strings.Fields(t)
+		switch {
+		case f[0] == "DEFAULT":
+			defaultW = arg(f, "-W")
+		case f[0] == "DEVICESCAN":
+			w := arg(f, "-W")
+			if !slices.Contains(f, "-W") {
+				w = defaultW
+			}
+			if d := arg(f, "-d"); d != "" && d != "removable" && d != "nvme" && d != "auto" {
+				return nil, "" // the scan is for other devices only
+			}
+			// Only the third limit, the critical one, is mailed.
+			parts := strings.Split(w, ",")
+			if len(parts) < 3 || strings.TrimLeft(parts[2], "0") == "" {
+				return nil, ""
+			}
+			var out []string
+			for _, n := range nvme {
+				if !listed[n] {
+					out = append(out, n)
+				}
+			}
+			return out, w
+		default:
+			if m := nvmeDev.FindStringSubmatch(f[0]); m != nil {
+				listed[m[1]] = true
+			}
+		}
+	}
+	return nil, ""
+}
+
+// arg is the value after a directive, "" when it is not there.
+func arg(f []string, name string) string {
+	if i := slices.Index(f, name); i >= 0 && i+1 < len(f) {
+		return f[i+1]
+	}
+	return ""
+}
+
+// mailDirectives are the -m and -M directives of a line, in order.
+func mailDirectives(f []string) []string {
+	var out []string
+	for i := 0; i < len(f); i++ {
+		switch f[i] {
+		case "-m":
+			if i+1 < len(f) {
+				out = append(out, f[i], f[i+1])
+				i++
+			}
+		case "-M":
+			if i+1 < len(f) {
+				out = append(out, f[i], f[i+1])
+				i++
+				if f[i] == "exec" && i+1 < len(f) {
+					out = append(out, f[i+1])
+					i++
+				}
+			}
+		}
+	}
+	return out
+}
+
+// smartdNVMeLines gives each NVMe drive that DEVICESCAN's temperature limit
+// reaches a line of its own, ahead of DEFAULT and DEVICESCAN: all checks
+// (-a) and the same mail, without -W. The drive's own warning temperature
+// then counts, which -H reports.
+func smartdNVMeLines(conf []string, nvme []string) ([]string, bool, error) {
+	affected, _ := smartdNVMeWarn(conf, nvme)
+	if len(affected) == 0 {
+		return conf, false, nil
+	}
+	at, mail, defaultMail := -1, []string(nil), []string(nil)
+	for i, l := range conf {
+		t := strings.TrimSpace(l)
+		if t == "" || t[0] == '#' {
+			continue
+		}
+		f := strings.Fields(t)
+		if f[0] != "DEFAULT" && f[0] != "DEVICESCAN" {
+			continue
+		}
+		if at < 0 {
+			at = i
+		}
+		if f[0] == "DEFAULT" {
+			defaultMail = mailDirectives(f)
+			continue
+		}
+		mail = mailDirectives(f)
+		if !slices.Contains(mail, "-m") {
+			mail = defaultMail
+		}
+		break
+	}
+	if at < 0 {
+		return conf, false, nil
+	}
+	add := []string{
+		"# NVMe drives: their own temperature limits, which -H reports, not the -W",
+		"# limits of DEVICESCAN below, meant for hard disks. DEVICESCAN skips the",
+		"# devices listed here. Added by byonas.",
+	}
+	for _, n := range affected {
+		add = append(add, strings.Join(append([]string{"/dev/" + n, "-a"}, mail...), " "))
+	}
+	out := slices.Concat(conf[:at], add, conf[at:])
+	return out, true, nil
+}
+
+// SmartdNVMe gives the NVMe drives smartd lines of their own, without the
+// hard disks' temperature limits, and has smartd read its config again.
+func (m *Manager) SmartdNVMe(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	conf, err := readLines(m.Smartd)
+	if err != nil {
+		return err
+	}
+	if conf == nil {
+		return rpc.Unavailable("there is no %s: is smartmontools installed?", m.Smartd)
+	}
+	out, changed, err := smartdNVMeLines(conf, nvmeControllers(m.NVMe))
+	if err != nil || !changed {
+		return err
+	}
+	if err := writeLines(m.Smartd, out, 0o644, false); err != nil {
+		return err
+	}
+	if b, err := m.run(ctx, nil, "systemctl", "reload-or-restart", "smartmontools"); err != nil {
+		return &rpc.Error{Code: rpc.CodeFailed, Message: "smartd did not read the change: " + strings.TrimSpace(string(b))}
+	}
+	m.Log.Info("smartd: NVMe drives on lines of their own")
+	return nil
+}
+
+// joinAnd names a list: nvme0, nvme1 and nvme2.
+func joinAnd(list []string) string {
+	if len(list) < 2 {
+		return strings.Join(list, "")
+	}
+	return strings.Join(list[:len(list)-1], ", ") + " and " + list[len(list)-1]
+}
+
 // Test mails root through msmtp, the way the alerts go, and returns what
 // msmtp said when that failed.
 func (m *Manager) Test(ctx context.Context) error {
@@ -735,6 +932,17 @@ func (m *Manager) HandleSmartd(ctx context.Context, raw json.RawMessage) (any, e
 		return nil, err
 	}
 	if err := m.SmartdMail(ctx); err != nil {
+		return nil, err
+	}
+	return struct{}{}, nil
+}
+
+// HandleSmartdNVMe is alerts.smartd.nvme.
+func (m *Manager) HandleSmartdNVMe(ctx context.Context, raw json.RawMessage) (any, error) {
+	if _, err := decode[struct{}](raw); err != nil {
+		return nil, err
+	}
+	if err := m.SmartdNVMe(ctx); err != nil {
 		return nil, err
 	}
 	return struct{}{}, nil

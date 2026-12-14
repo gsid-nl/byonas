@@ -605,7 +605,8 @@ export interface AlertSender {
   ok: boolean
   text: string
   fix?: string
-  action?: 'smartd-mail' // what byonas fixes itself, with a button
+  action?: 'smartd-mail' | 'smartd-nvme' // what byonas fixes itself, with a button
+  note?: string // something wrong with what it mails, while it does mail
 }
 
 export interface AlertsStatus {
@@ -640,6 +641,7 @@ export const setMail = (m: MailSettings) => request<void>('PUT', '/api/alerts/ma
 export const setScrubMail = (always: boolean) => request<void>('PUT', '/api/alerts/scrubs', { always })
 export const testMail = () => request<void>('POST', '/api/alerts/test', {})
 export const smartdMail = () => request<void>('POST', '/api/alerts/smartd', {})
+export const smartdNVMe = () => request<void>('POST', '/api/alerts/smartd/nvme', {})
 
 // What a short press on the power button does, as systemd-logind says;
 // set is what byonas's drop-in sets.
