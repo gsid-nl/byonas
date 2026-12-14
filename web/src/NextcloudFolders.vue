@@ -106,11 +106,11 @@ const ROW = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-cent
       <Table v-else-if="folders && folders.length" class="max-md:block">
         <TableHeader class="max-md:hidden">
           <TableRow>
-            <TableHead>In Nextcloud</TableHead>
+            <TableHead class="w-44">In Nextcloud</TableHead>
             <TableHead>Folder on the NAS</TableHead>
-            <TableHead>Who</TableHead>
-            <TableHead>Nextcloud may</TableHead>
-            <TableHead><span class="sr-only">Actions</span></TableHead>
+            <TableHead class="w-36">Who</TableHead>
+            <TableHead class="w-36">Nextcloud may</TableHead>
+            <TableHead class="w-32"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody class="max-md:block">
@@ -124,7 +124,7 @@ const ROW = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-cent
             <TableCell :class="['max-md:col-span-2', { 'text-bad': f.access === 'none' }]" :title="`group ${f.group}`">
               <span class="text-muted-foreground md:hidden">May </span>{{ ACCESS[f.access] }}
             </TableCell>
-            <TableCell class="text-right max-md:col-start-2 max-md:row-start-1">
+            <TableCell class="text-right max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
               <Button variant="ghost" size="sm" type="button" :disabled="!!busy" @click="remove(f)">{{ busy === f.path ? 'Taking away…' : 'Take away' }}</Button>
             </TableCell>
           </TableRow>

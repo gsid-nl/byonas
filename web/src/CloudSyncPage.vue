@@ -273,8 +273,8 @@ useLive(load, () => (status.value?.usage_pending ? 2_000 : anyRunning.value ? 5_
 const sub = 'block text-xs font-normal text-muted-foreground'
 const check = 'flex items-center gap-2 text-sm'
 // On a phone every row is a block of its own: name and state on top.
-const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4 max-md:[&>td]:p-0!'
-const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-start'
+const row = 'max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto] max-xl:gap-x-3 max-xl:gap-y-1.5 max-xl:p-4 max-xl:[&>td]:p-0!'
+const actions = 'flex flex-wrap justify-end gap-1 xl:flex-nowrap max-xl:justify-start'
 </script>
 
 <template>
@@ -299,31 +299,31 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
           <Button variant="outline" :disabled="!status.installed || !!busy" @click="startAdd"><Plus />Add account</Button>
         </CardAction>
       </CardHeader>
-      <Table v-if="status.accounts.length" class="max-md:block">
-        <TableHeader class="max-md:hidden">
+      <Table v-if="status.accounts.length" class="max-xl:block">
+        <TableHeader class="max-xl:hidden">
           <TableRow>
             <TableHead>Account</TableHead>
             <TableHead class="w-72">Space</TableHead>
             <TableHead class="w-48">Used by</TableHead>
-            <TableHead><span class="sr-only">Actions</span></TableHead>
+            <TableHead class="w-48"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody class="max-md:block">
+        <TableBody class="max-xl:block">
           <TableRow v-for="a in status.accounts" :key="a.name" :class="row">
-            <TableCell class="max-md:col-span-2">
+            <TableCell class="max-xl:col-span-2">
               <span class="font-semibold">{{ a.name }}</span>
               <span :class="sub">{{ a.provider }}<template v-if="a.own_app">, with an OAuth app of your own</template></span>
             </TableCell>
-            <TableCell class="max-md:col-span-2">
+            <TableCell class="max-xl:col-span-2">
               <MeterBar v-if="a.usage?.total" :value="((a.usage.used ?? 0) / a.usage.total) * 100" :label="`Space of ${a.name}`">{{ usageText(a) }}</MeterBar>
               <span v-else-if="usageText(a)" class="text-sm">{{ usageText(a) }}</span>
               <span v-if="a.error" :class="cn(sub, 'text-bad')">Cannot reach it: {{ a.error }}</span>
               <span v-else-if="!a.usage" class="text-sm text-muted-foreground">Checking…</span>
             </TableCell>
-            <TableCell class="text-sm max-md:col-span-2">
-              <span class="text-muted-foreground md:hidden">Used by: </span>{{ a.used_by.length ? a.used_by.join(', ') : 'nothing yet' }}
+            <TableCell class="text-sm max-xl:col-span-2">
+              <span class="text-muted-foreground xl:hidden">Used by: </span>{{ a.used_by.length ? a.used_by.join(', ') : 'nothing yet' }}
             </TableCell>
-            <TableCell class="max-md:col-span-2">
+            <TableCell class="max-xl:col-span-2">
               <div :class="actions">
                 <Button variant="ghost" size="sm" :disabled="!status.installed || !!busy" @click="relogin = { account: a, token: '', error: '' }">Log in again</Button>
                 <Button
@@ -351,17 +351,17 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
           <Button variant="outline" :disabled="!status.installed || !status.accounts.length || !!busy" @click="startTask()"><Plus />Add task</Button>
         </CardAction>
       </CardHeader>
-      <Table v-if="status.tasks.length" class="max-md:block">
-        <TableHeader class="max-md:hidden">
+      <Table v-if="status.tasks.length" class="max-xl:block">
+        <TableHeader class="max-xl:hidden">
           <TableRow>
             <TableHead>Task</TableHead>
             <TableHead class="w-72">Last run</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Next run</TableHead>
-            <TableHead><span class="sr-only">Actions</span></TableHead>
+            <TableHead class="w-32">Status</TableHead>
+            <TableHead class="w-32">Next run</TableHead>
+            <TableHead class="w-52"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody class="max-md:block">
+        <TableBody class="max-xl:block">
           <TableRow v-for="t in status.tasks" :key="t.unit" :class="row">
             <TableCell>
               <span class="font-semibold">{{ taskName(t) }}</span>
@@ -377,11 +377,11 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
                 <span v-for="(c, i) in t.commands" :key="i" :class="cn(sub, 'font-mono break-all')">{{ c.join(' ') }}</span>
               </template>
             </TableCell>
-            <TableCell class="max-md:col-span-2">
+            <TableCell class="max-xl:col-span-2">
               <div class="grid gap-1">
                 <template v-if="t.running && t.progress">
                   <MeterBar :value="percent(t.progress)" :full="101" :label="`Sync of ${taskName(t)}`">{{ progressText(t, t.progress) }}</MeterBar>
-                  <span v-if="t.progress.current?.length" :class="cn(sub, 'truncate font-mono md:max-w-72')" :title="t.progress.current.join('\n')">{{ t.progress.current[0] }}</span>
+                  <span v-if="t.progress.current?.length" :class="cn(sub, 'truncate font-mono xl:max-w-72')" :title="t.progress.current.join('\n')">{{ t.progress.current[0] }}</span>
                 </template>
                 <span v-else-if="t.running" class="text-sm text-muted-foreground"
                   >Started {{ ago(t.started!) }}<template v-if="t.manual">; rclone in this unit does not report its progress</template></span
@@ -394,16 +394,16 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
                 <span v-if="t.error" :class="cn(sub, t.result === 'failed' ? 'text-bad' : 'text-warn')">{{ t.error }}</span>
               </div>
             </TableCell>
-            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+            <TableCell class="max-xl:col-start-2 max-xl:row-start-1 max-xl:justify-self-end">
               <StateBadge :kind="badge(t).cls">{{ badge(t).text }}</StateBadge>
             </TableCell>
-            <TableCell class="text-sm whitespace-nowrap max-md:col-span-2">
-              <span class="text-muted-foreground md:hidden">Next run: </span>
+            <TableCell class="text-sm whitespace-nowrap max-xl:col-span-2">
+              <span class="text-muted-foreground xl:hidden">Next run: </span>
               <span v-if="t.running" class="text-muted-foreground">After this run</span>
               <span v-else-if="t.next" :title="moment(t.next)">{{ until(t.next) }}</span>
               <span v-else class="text-muted-foreground">{{ t.scheduled ? '' : 'Not scheduled' }}</span>
             </TableCell>
-            <TableCell class="max-md:col-span-2">
+            <TableCell class="max-xl:col-span-2">
               <div :class="actions">
                 <Button variant="ghost" size="sm" :disabled="!!busy || t.running" @click="syncNow(t)">{{ busy === 'run:' + t.unit ? 'Starting…' : 'Sync now' }}</Button>
                 <template v-if="!t.manual">

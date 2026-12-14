@@ -117,11 +117,11 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
     <Table v-if="status?.clients.length" class="max-md:block">
       <TableHeader class="max-md:hidden">
         <TableRow>
-          <TableHead class="w-full">Connection</TableHead>
-          <TableHead>State</TableHead>
-          <TableHead>Tunnel</TableHead>
-          <TableHead>At boot</TableHead>
-          <TableHead><span class="sr-only">Actions</span></TableHead>
+          <TableHead>Connection</TableHead>
+          <TableHead class="w-28">State</TableHead>
+          <TableHead class="w-32">Tunnel</TableHead>
+          <TableHead class="w-24">At boot</TableHead>
+          <TableHead class="w-80"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody class="max-md:block">
@@ -137,7 +137,7 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
                 >
               </span>
             </TableCell>
-            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+            <TableCell class="max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
               <StateBadge :kind="state(c).kind">{{ state(c).label }}</StateBadge>
               <span v-if="c.pending" :class="cn(sub, 'mt-0.5')">waiting for this page</span>
               <span v-if="c.connecting && c.problem" :class="cn(sub, 'mt-0.5')" :title="c.problem">Retrying: {{ c.problem }}</span>

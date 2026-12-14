@@ -252,9 +252,9 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
           <TableHeader>
             <TableRow>
               <TableHead>Pool</TableHead>
-              <TableHead>Health</TableHead>
+              <TableHead class="w-28">Health</TableHead>
               <TableHead class="w-1/2">Used</TableHead>
-              <TableHead class="text-right max-sm:hidden">Free</TableHead>
+              <TableHead class="w-24 text-right max-sm:hidden">Free</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -276,10 +276,10 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Array</TableHead>
-              <TableHead>Level</TableHead>
-              <TableHead>State</TableHead>
-              <TableHead class="w-full">Disks</TableHead>
+              <TableHead class="w-32">Array</TableHead>
+              <TableHead class="w-24">Level</TableHead>
+              <TableHead class="w-28">State</TableHead>
+              <TableHead>Disks</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -300,7 +300,7 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
             <TableRow>
               <TableHead>Mounted on</TableHead>
               <TableHead class="w-1/2">Used</TableHead>
-              <TableHead class="text-right max-sm:hidden">Free</TableHead>
+              <TableHead class="w-24 text-right max-sm:hidden">Free</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -370,9 +370,9 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
           <TableHeader>
             <TableRow>
               <TableHead>Chip</TableHead>
-              <TableHead class="w-1/2">Busy</TableHead>
-              <TableHead class="text-right max-sm:hidden">Memory</TableHead>
-              <TableHead class="text-right max-sm:hidden">Temperature</TableHead>
+              <TableHead class="w-2/5">Busy</TableHead>
+              <TableHead class="w-24 text-right max-sm:hidden">Memory</TableHead>
+              <TableHead class="w-28 text-right max-sm:hidden">Temperature</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -436,11 +436,11 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
                 <TableHeader>
                   <TableRow>
                     <TableHead>Slot</TableHead>
-                    <TableHead class="text-right">Size</TableHead>
-                    <TableHead class="max-sm:hidden">Type</TableHead>
-                    <TableHead class="text-right">Speed</TableHead>
-                    <TableHead>Module</TableHead>
-                    <TableHead class="text-right max-sm:hidden">Rank</TableHead>
+                    <TableHead class="w-20 text-right">Size</TableHead>
+                    <TableHead class="w-28 max-sm:hidden">Type</TableHead>
+                    <TableHead class="w-28 text-right">Speed</TableHead>
+                    <TableHead class="w-32">Module</TableHead>
+                    <TableHead class="w-16 text-right max-sm:hidden">Rank</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

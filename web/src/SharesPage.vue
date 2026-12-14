@@ -288,10 +288,10 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
       <Table v-if="status.exports.length" class="max-md:block">
         <TableHeader class="max-md:hidden">
           <TableRow>
-            <TableHead class="w-2/5">Folder</TableHead>
-            <TableHead>Who</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead><span class="sr-only">Actions</span></TableHead>
+            <TableHead>Folder</TableHead>
+            <TableHead class="w-1/3">Who</TableHead>
+            <TableHead class="w-32">Status</TableHead>
+            <TableHead class="w-40"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody class="max-md:block">
@@ -311,7 +311,7 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
                 </li>
               </ul>
             </TableCell>
-            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+            <TableCell class="max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
               <StateBadge :kind="state(e).cls" :title="state(e).title">{{ state(e).text }}</StateBadge>
             </TableCell>
             <TableCell class="max-md:col-span-2">

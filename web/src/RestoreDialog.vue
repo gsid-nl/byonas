@@ -215,10 +215,10 @@ const ROW = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-cent
           <Table class="max-md:block">
             <TableHeader class="max-md:hidden">
               <TableRow>
-                <TableHead class="w-full">Name</TableHead>
-                <TableHead>Size</TableHead>
-                <TableHead>Changed</TableHead>
-                <TableHead><span class="sr-only">Actions</span></TableHead>
+                <TableHead>Name</TableHead>
+                <TableHead class="w-24">Size</TableHead>
+                <TableHead class="w-48">Changed</TableHead>
+                <TableHead class="w-44"><span class="sr-only">Actions</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody class="max-md:block">
@@ -240,7 +240,7 @@ const ROW = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-cent
                   {{ e.type === 'file' ? bytes(e.size) : '' }}<span class="md:hidden"> {{ new Date(e.mtime).toLocaleString() }}</span>
                 </TableCell>
                 <TableCell class="whitespace-nowrap text-muted-foreground max-md:hidden">{{ new Date(e.mtime).toLocaleString() }}</TableCell>
-                <TableCell class="max-md:col-start-2 max-md:row-start-1">
+                <TableCell class="max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
                   <div v-if="restorable(e)" class="flex justify-end gap-1">
                     <Button
                       variant="ghost"

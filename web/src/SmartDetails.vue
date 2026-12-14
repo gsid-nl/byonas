@@ -112,12 +112,12 @@ const facts = computed<Fact[]>(() => {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>ID</TableHead>
-              <TableHead class="w-full">Attribute</TableHead>
-              <TableHead class="text-right">Value</TableHead>
-              <TableHead class="text-right max-sm:hidden">Worst</TableHead>
-              <TableHead class="text-right max-sm:hidden">Threshold</TableHead>
-              <TableHead>Raw</TableHead>
+              <TableHead class="w-16">ID</TableHead>
+              <TableHead>Attribute</TableHead>
+              <TableHead class="w-20 text-right">Value</TableHead>
+              <TableHead class="w-20 text-right max-sm:hidden">Worst</TableHead>
+              <TableHead class="w-24 text-right max-sm:hidden">Threshold</TableHead>
+              <TableHead class="w-40">Raw</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

@@ -226,10 +226,10 @@ const sub = 'block text-xs font-normal text-muted-foreground'
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead class="w-full">Package</TableHead>
-                <TableHead class="max-md:hidden">Installed</TableHead>
-                <TableHead>New</TableHead>
-                <TableHead>From</TableHead>
+                <TableHead>Package</TableHead>
+                <TableHead class="w-64 max-md:hidden">Installed</TableHead>
+                <TableHead class="w-64">New</TableHead>
+                <TableHead class="w-32">From</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -295,10 +295,10 @@ const sub = 'block text-xs font-normal text-muted-foreground'
     <Table class="max-md:block">
       <TableHeader class="max-md:hidden">
         <TableRow>
-          <TableHead class="w-full">Service</TableHead>
-          <TableHead>Status</TableHead>
-          <TableHead>At boot</TableHead>
-          <TableHead><span class="sr-only">Actions</span></TableHead>
+          <TableHead>Service</TableHead>
+          <TableHead class="w-40">Status</TableHead>
+          <TableHead class="w-28">At boot</TableHead>
+          <TableHead class="w-52"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody class="max-md:block">
@@ -308,7 +308,7 @@ const sub = 'block text-xs font-normal text-muted-foreground'
               <span class="font-semibold">{{ s.role ?? s.description }}</span>
               <span :class="cn(sub, 'font-mono break-all')">{{ s.unit }}</span>
             </TableCell>
-            <TableCell class="whitespace-nowrap max-md:col-start-2 max-md:row-start-1">
+            <TableCell class="whitespace-nowrap max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
               <StateBadge :kind="state(s).cls" :title="s.result ? `Result: ${s.result}` : s.sub">{{ state(s).text }}</StateBadge>
               <span v-if="s.since" :class="cn(sub, 'mt-0.5')">since {{ ago(s.since) }}</span>
               <span v-else-if="s.result" :class="cn(sub, 'mt-0.5 text-bad')">{{ s.result }}</span>

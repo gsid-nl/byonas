@@ -227,7 +227,7 @@ defineExpose({ load })
 const sub = 'block text-xs font-normal text-muted-foreground'
 const eyebrow = 'mb-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase'
 // On a phone only the dataset and its use show; the rest is in the opened row.
-const hide = { mount: 'max-md:hidden', avail: 'max-sm:hidden', settings: 'max-lg:hidden', snaps: 'max-sm:hidden' }
+const hide = { mount: 'max-lg:hidden', avail: 'max-sm:hidden', settings: 'max-xl:hidden', snaps: 'max-sm:hidden' }
 const num = 'text-right whitespace-nowrap tabular-nums'
 </script>
 
@@ -295,13 +295,13 @@ const num = 'text-right whitespace-nowrap tabular-nums'
     <Table v-if="datasets.length">
       <TableHeader>
         <TableRow>
-          <TableHead class="w-full">Dataset</TableHead>
-          <TableHead :class="hide.mount">Mounted on</TableHead>
-          <TableHead class="text-right">Used</TableHead>
-          <TableHead :class="[hide.avail, 'text-right']">Available</TableHead>
-          <TableHead :class="hide.settings">Compression</TableHead>
-          <TableHead :class="hide.settings">Automatic snapshots</TableHead>
-          <TableHead :class="[hide.snaps, 'text-right']">Snapshots</TableHead>
+          <TableHead>Dataset</TableHead>
+          <TableHead :class="[hide.mount, 'w-56']">Mounted on</TableHead>
+          <TableHead class="w-24 text-right">Used</TableHead>
+          <TableHead :class="[hide.avail, 'w-28 text-right']">Available</TableHead>
+          <TableHead :class="[hide.settings, 'w-32']">Compression</TableHead>
+          <TableHead :class="[hide.settings, 'w-48']">Automatic snapshots</TableHead>
+          <TableHead :class="[hide.snaps, 'w-28 text-right']">Snapshots</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -315,7 +315,7 @@ const num = 'text-right whitespace-nowrap tabular-nums'
                 </button>
                 <span class="block pl-5.5">
                   <span v-if="d.quota" :class="sub">quota {{ bytes(d.quota) }}</span>
-                  <span v-if="d.mountpoint" :class="cn(sub, 'font-mono break-all md:hidden')">{{ d.mountpoint }}<template v-if="!d.mounted">, not mounted</template></span>
+                  <span v-if="d.mountpoint" :class="cn(sub, 'font-mono break-all lg:hidden')">{{ d.mountpoint }}<template v-if="!d.mounted">, not mounted</template></span>
                 </span>
               </div>
             </TableCell>

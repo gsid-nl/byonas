@@ -89,8 +89,8 @@ async function saved() {
 
 const sub = 'block text-xs font-normal text-muted-foreground'
 // On a phone every row is a block of its own: name and state on top.
-const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4 max-md:[&>td]:p-0!'
-const numName = 'text-muted-foreground md:hidden'
+const row = 'max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto] max-xl:gap-x-3 max-xl:gap-y-1.5 max-xl:p-4 max-xl:[&>td]:p-0!'
+const numName = 'text-muted-foreground xl:hidden'
 </script>
 
 <template>
@@ -115,19 +115,19 @@ const numName = 'text-muted-foreground md:hidden'
       No tunnels yet. Import the file a VPN provider or the other end gave you, or fill one in: this NAS then connects to that server as a client.
     </p>
 
-    <Table v-if="status?.tunnels.length" class="max-md:block">
-      <TableHeader class="max-md:hidden">
+    <Table v-if="status?.tunnels.length" class="max-xl:block">
+      <TableHeader class="max-xl:hidden">
         <TableRow>
-          <TableHead class="w-full">Tunnel</TableHead>
-          <TableHead>State</TableHead>
-          <TableHead>Last handshake</TableHead>
-          <TableHead class="text-right">Received</TableHead>
-          <TableHead class="text-right">Sent</TableHead>
-          <TableHead>At boot</TableHead>
-          <TableHead><span class="sr-only">Actions</span></TableHead>
+          <TableHead>Tunnel</TableHead>
+          <TableHead class="w-28">State</TableHead>
+          <TableHead class="w-36">Last handshake</TableHead>
+          <TableHead class="w-24 text-right">Received</TableHead>
+          <TableHead class="w-24 text-right">Sent</TableHead>
+          <TableHead class="w-24">At boot</TableHead>
+          <TableHead class="w-56"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody class="max-md:block">
+      <TableBody class="max-xl:block">
         <TableRow v-for="t in status.tunnels" :key="t.name" :class="row">
           <TableCell>
             <Button v-if="t.file" variant="link" class="h-auto p-0 font-mono font-semibold" @click="open = { mode: 'edit', tunnel: t }">{{ t.name }}</Button>
@@ -137,23 +137,23 @@ const numName = 'text-muted-foreground md:hidden'
               <template v-else-if="t.why">{{ t.why }}</template>
             </span>
           </TableCell>
-          <TableCell class="whitespace-nowrap max-md:col-start-2 max-md:row-start-1">
+          <TableCell class="whitespace-nowrap max-xl:col-start-2 max-xl:row-start-1 max-xl:justify-self-end">
             <StateBadge :kind="state(t).kind" :title="state(t).note || undefined">{{ state(t).label }}</StateBadge>
             <span v-if="t.pending" :class="cn(sub, 'mt-0.5')">waiting for this page</span>
           </TableCell>
-          <TableCell class="whitespace-nowrap max-md:col-span-2 max-md:text-sm">
+          <TableCell class="whitespace-nowrap max-xl:col-span-2 max-xl:text-sm">
             <span :class="numName">Last handshake </span>{{ t.handshake ? ago(t.handshake) : t.active ? 'never' : '–' }}
           </TableCell>
-          <TableCell class="text-right whitespace-nowrap tabular-nums max-md:text-left max-md:text-sm"><span :class="numName">Received </span>{{ t.active ? bytes(t.rx) : '–' }}</TableCell>
-          <TableCell class="text-right whitespace-nowrap tabular-nums max-md:text-left max-md:text-sm"><span :class="numName">Sent </span>{{ t.active ? bytes(t.tx) : '–' }}</TableCell>
-          <TableCell class="max-md:col-span-2">
+          <TableCell class="text-right whitespace-nowrap tabular-nums max-xl:text-left max-xl:text-sm"><span :class="numName">Received </span>{{ t.active ? bytes(t.rx) : '–' }}</TableCell>
+          <TableCell class="text-right whitespace-nowrap tabular-nums max-xl:text-left max-xl:text-sm"><span :class="numName">Sent </span>{{ t.active ? bytes(t.tx) : '–' }}</TableCell>
+          <TableCell class="max-xl:col-span-2">
             <label v-if="t.file" class="flex items-center gap-2 text-sm">
               <Switch :model-value="t.boot" :disabled="!!busy" :aria-label="`Start ${t.name} at boot`" @update:model-value="(v: boolean) => boot(t, v)" />
-              <span class="md:hidden">Start at boot</span>
+              <span class="xl:hidden">Start at boot</span>
             </label>
           </TableCell>
-          <TableCell class="max-md:col-span-2">
-            <div v-if="t.file" class="flex justify-end gap-1 max-md:justify-start">
+          <TableCell class="max-xl:col-span-2">
+            <div v-if="t.file" class="flex justify-end gap-1 max-xl:justify-start">
               <Button v-if="!t.active" variant="outline" size="sm" :disabled="!!busy" @click="turn(t, true)"><Play />Turn on</Button>
               <Button v-else variant="outline" size="sm" :disabled="!!busy" @click="turn(t, false)"><Square />Turn off</Button>
               <Button variant="ghost" size="sm" @click="open = { mode: 'edit', tunnel: t }">Edit</Button>

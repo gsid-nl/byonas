@@ -259,7 +259,7 @@ const ariaSort = (k: SortKey) => (sortKey.value !== k ? 'none' : sortDesc.value 
 // Classes used more than once below. On a phone only the app and its state
 // show; the rest moves into the opened row.
 const sub = 'block text-xs font-normal text-muted-foreground'
-const hide = { version: 'max-lg:hidden', endpoint: 'max-md:hidden', usage: 'max-sm:hidden', update: 'max-md:hidden', actions: 'max-md:hidden' }
+const hide = { version: 'max-xl:hidden', endpoint: 'max-xl:hidden', usage: 'max-sm:hidden', update: 'max-xl:hidden', actions: 'max-lg:hidden' }
 const num = 'text-right whitespace-nowrap tabular-nums'
 const link = 'text-primary hover:underline'
 
@@ -401,19 +401,19 @@ function applyNow(name: string) {
       <TableHeader>
         <TableRow>
           <TableHead :aria-sort="ariaSort('name')"><SortButton :active="sortKey === 'name'" :desc="sortDesc" @click="sortBy('name')">App</SortButton></TableHead>
-          <TableHead :aria-sort="ariaSort('status')"><SortButton :active="sortKey === 'status'" :desc="sortDesc" @click="sortBy('status')">Status</SortButton></TableHead>
-          <TableHead :class="hide.version">Version</TableHead>
-          <TableHead :class="hide.endpoint">Endpoint</TableHead>
-          <TableHead :class="[hide.usage, 'text-right']" :aria-sort="ariaSort('memory')">
+          <TableHead class="w-36" :aria-sort="ariaSort('status')"><SortButton :active="sortKey === 'status'" :desc="sortDesc" @click="sortBy('status')">Status</SortButton></TableHead>
+          <TableHead :class="[hide.version, 'w-40']">Version</TableHead>
+          <TableHead :class="[hide.endpoint, 'w-40']">Endpoint</TableHead>
+          <TableHead :class="[hide.usage, 'w-28 text-right']" :aria-sort="ariaSort('memory')">
             <SortButton :active="sortKey === 'memory'" :desc="sortDesc" @click="sortBy('memory')">Memory</SortButton>
           </TableHead>
-          <TableHead :class="[hide.usage, 'text-right']" :aria-sort="ariaSort('cpu')">
+          <TableHead :class="[hide.usage, 'w-20 text-right']" :aria-sort="ariaSort('cpu')">
             <SortButton :active="sortKey === 'cpu'" :desc="sortDesc" @click="sortBy('cpu')">CPU</SortButton>
           </TableHead>
-          <TableHead :class="hide.update" :aria-sort="ariaSort('update')">
+          <TableHead :class="[hide.update, 'w-28']" :aria-sort="ariaSort('update')">
             <SortButton :active="sortKey === 'update'" :desc="sortDesc" @click="sortBy('update')">Updates</SortButton>
           </TableHead>
-          <TableHead :class="hide.actions"><span class="sr-only">Actions</span></TableHead>
+          <TableHead :class="[hide.actions, 'w-40']"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -429,14 +429,14 @@ function applyNow(name: string) {
                 <span v-else-if="!s.managed" :class="sub">outside /opt/stacks</span>
                 <span v-else-if="!s.file" :class="sub">no compose file yet</span>
                 <span v-else-if="s.access?.some((a) => a.full)" :class="cn(sub, 'text-bad')">can take over the NAS</span>
-                <StateBadge v-if="hasUpdate(s)" kind="info" class="mt-1 md:hidden">{{ UPDATE_WORDS[stackUpdate(s)!] }}</StateBadge>
+                <StateBadge v-if="hasUpdate(s)" kind="info" class="mt-1 xl:hidden">{{ UPDATE_WORDS[stackUpdate(s)!] }}</StateBadge>
               </span>
             </TableCell>
             <TableCell>
               <StateBadge :kind="status(s).cls" :title="s.problems.join('\n') || main(s)?.status">{{ status(s).text }}</StateBadge>
               <span v-if="since(s)" :class="cn(sub, 'mt-0.5')" :title="since(s)!.title">{{ since(s)!.text }}</span>
             </TableCell>
-            <TableCell :class="[hide.version, 'font-mono text-xs']">{{ main(s)?.version || '–' }}</TableCell>
+            <TableCell :class="[hide.version, 'font-mono text-xs break-all']">{{ main(s)?.version || '–' }}</TableCell>
             <TableCell :class="hide.endpoint">
               <span class="flex flex-wrap gap-x-2.5">
                 <template v-for="(l, i) in links(s.containers)" :key="l.href">
@@ -503,7 +503,7 @@ function applyNow(name: string) {
               >
                 {{ c.status }}
               </TableCell>
-              <TableCell :class="[hide.version, 'font-mono text-xs']">{{ c.version || '–' }}</TableCell>
+              <TableCell :class="[hide.version, 'font-mono text-xs break-all']">{{ c.version || '–' }}</TableCell>
               <TableCell :class="hide.endpoint">
                 <span class="flex flex-wrap gap-x-2.5">
                   <a v-for="l in links([c])" :key="l.href" :href="l.href" target="_blank" rel="noopener" :class="link">{{ l.text }}</a>
@@ -526,9 +526,9 @@ function applyNow(name: string) {
             <TableRow class="hover:bg-transparent">
               <TableCell colspan="8" class="bg-muted/30 p-4!">
                 <div class="grid gap-3">
-                  <!-- A phone: what the hidden columns show, and the buttons. -->
-                  <div class="grid gap-3 md:hidden">
-                    <div v-if="s.managed && !jobRunning(s)" class="flex flex-wrap gap-2">
+                  <!-- A narrower screen: what the hidden columns show, and the buttons. -->
+                  <div class="grid gap-3 xl:hidden">
+                    <div v-if="s.managed && !jobRunning(s)" class="flex flex-wrap gap-2 lg:hidden">
                       <Button v-if="s.state === 'running' || s.state === 'partial'" variant="outline" size="sm" :disabled="busy === key(s)" @click="act(s, 'stop')"><Square />Stop</Button>
                       <Button v-else variant="outline" size="sm" :disabled="busy === key(s) || !s.file" @click="act(s, 'up')"><Play />Start</Button>
                       <Button variant="outline" size="sm" :disabled="busy === key(s) || s.state === 'down'" @click="act(s, 'restart')"><RotateCw />Restart</Button>
@@ -536,13 +536,13 @@ function applyNow(name: string) {
                     </div>
                     <dl class="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1.5 text-sm">
                       <template v-if="links(s.containers).length">
-                        <dt class="text-muted-foreground">Endpoint</dt>
-                        <dd class="flex flex-wrap gap-x-2.5">
+                        <dt class="text-muted-foreground xl:hidden">Endpoint</dt>
+                        <dd class="flex flex-wrap gap-x-2.5 xl:hidden">
                           <a v-for="l in links(s.containers)" :key="l.href" :href="l.href" target="_blank" rel="noopener" :class="link">{{ l.text }}</a>
                         </dd>
                       </template>
-                      <dt class="text-muted-foreground lg:hidden">Version</dt>
-                      <dd class="font-mono text-xs lg:hidden">{{ main(s)?.version || '–' }}</dd>
+                      <dt class="text-muted-foreground xl:hidden">Version</dt>
+                      <dd class="font-mono text-xs break-all xl:hidden">{{ main(s)?.version || '–' }}</dd>
                       <template v-if="memory(s.containers)">
                         <dt class="text-muted-foreground sm:hidden">Memory</dt>
                         <dd class="tabular-nums sm:hidden">
@@ -550,8 +550,8 @@ function applyNow(name: string) {
                         </dd>
                       </template>
                       <template v-if="stackUpdate(s)">
-                        <dt class="text-muted-foreground">Updates</dt>
-                        <dd :class="{ 'text-bad': stackUpdate(s) === 'error' }">{{ updateTitle(stackUpdate(s)!, s.containers) }}</dd>
+                        <dt class="text-muted-foreground xl:hidden">Updates</dt>
+                        <dd :class="['xl:hidden', { 'text-bad': stackUpdate(s) === 'error' }]">{{ updateTitle(stackUpdate(s)!, s.containers) }}</dd>
                       </template>
                     </dl>
                   </div>

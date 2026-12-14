@@ -94,10 +94,10 @@ const ROW = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-cent
     <Table v-if="list.length" class="max-md:block">
       <TableHeader class="max-md:hidden">
         <TableRow>
-          <TableHead class="w-2/5">Name</TableHead>
-          <TableHead>Added</TableHead>
-          <TableHead>Last used</TableHead>
-          <TableHead><span class="sr-only">Actions</span></TableHead>
+          <TableHead>Name</TableHead>
+          <TableHead class="w-56">Added</TableHead>
+          <TableHead class="w-56">Last used</TableHead>
+          <TableHead class="w-28"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody class="max-md:block">
@@ -105,7 +105,7 @@ const ROW = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-cent
           <TableCell class="font-semibold">{{ p.name }}</TableCell>
           <TableCell class="max-md:col-span-2"><span class="text-muted-foreground md:hidden">Added </span>{{ date(p.created) }}</TableCell>
           <TableCell class="max-md:col-span-2"><span class="text-muted-foreground md:hidden">Last used </span>{{ date(p.last_used) }}</TableCell>
-          <TableCell class="text-right max-md:col-start-2 max-md:row-start-1">
+          <TableCell class="text-right max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
             <Button variant="ghost" size="sm" class="text-bad" type="button" @click="remove(p)">Remove</Button>
           </TableCell>
         </TableRow>

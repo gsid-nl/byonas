@@ -217,8 +217,8 @@ async function undo() {
 
 const sub = 'block text-xs font-normal text-muted-foreground'
 // On a phone a number gets its name in front, as its column head is gone.
-const num = 'text-right whitespace-nowrap tabular-nums max-md:text-left max-md:text-sm'
-const numName = 'text-muted-foreground md:hidden'
+const num = 'text-right whitespace-nowrap tabular-nums max-xl:text-left max-xl:text-sm'
+const numName = 'text-muted-foreground xl:hidden'
 </script>
 
 <template>
@@ -279,25 +279,25 @@ const numName = 'text-muted-foreground md:hidden'
     </CardContent>
 
     <!-- On a phone every interface is a block of its own instead of a row. -->
-    <Table class="max-md:block">
-      <TableHeader class="max-md:hidden">
+    <Table class="max-xl:block">
+      <TableHeader class="max-xl:hidden">
         <TableRow>
-          <TableHead>Interface</TableHead>
-          <TableHead>State</TableHead>
-          <TableHead>IP settings</TableHead>
+          <TableHead class="w-36">Interface</TableHead>
+          <TableHead class="w-24">State</TableHead>
+          <TableHead class="w-28">IP settings</TableHead>
           <TableHead>Addresses</TableHead>
-          <TableHead class="text-right">Speed</TableHead>
-          <TableHead class="text-right">MTU</TableHead>
-          <TableHead class="text-right">Received</TableHead>
-          <TableHead class="text-right">Sent</TableHead>
-          <TableHead><span class="sr-only">Actions</span></TableHead>
+          <TableHead class="w-24 text-right">Speed</TableHead>
+          <TableHead class="w-28 text-right">MTU</TableHead>
+          <TableHead class="w-24 text-right">Received</TableHead>
+          <TableHead class="w-24 text-right">Sent</TableHead>
+          <TableHead class="w-20"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody class="max-md:block">
+      <TableBody class="max-xl:block">
         <TableRow
           v-for="i in shown"
           :key="i.name"
-          class="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4 max-md:[&>td]:p-0!"
+          class="max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto] max-xl:gap-x-3 max-xl:gap-y-1.5 max-xl:p-4 max-xl:[&>td]:p-0!"
         >
           <TableCell>
             <Button v-if="configOf(i.name)" variant="link" class="h-auto p-0 font-mono font-semibold" :disabled="!!status?.pending" @click="open(i.name)">
@@ -312,13 +312,13 @@ const numName = 'text-muted-foreground md:hidden'
               >{{ i.name === viaPort ? ', you are connected through it' : '' }}<span v-if="configOf(i.name)?.also?.length" class="text-bad">, set up twice</span>
             </span>
           </TableCell>
-          <TableCell class="max-md:col-start-2 max-md:row-start-1">
+          <TableCell class="max-xl:col-start-2 max-xl:row-start-1 max-xl:justify-self-end">
             <StateBadge :kind="i.state === 'up' ? 'ok' : i.state === 'down' ? '' : 'info'">{{ i.state === 'up' ? 'Up' : i.state === 'down' ? 'Down' : i.state }}</StateBadge>
           </TableCell>
-          <TableCell class="max-md:col-span-2 max-md:text-sm">
+          <TableCell class="max-xl:col-span-2 max-xl:text-sm">
             <template v-if="configOf(i.name)">{{ mode(configOf(i.name)!) || '–' }}</template>
           </TableCell>
-          <TableCell class="max-md:col-span-2">
+          <TableCell class="max-xl:col-span-2">
             <span v-for="a in addresses(i)" :key="a.address" :class="cn('block font-mono text-xs break-all', { 'text-muted-foreground': a.scope === 'link' })">
               {{ a.address }}/{{ a.prefix }}
             </span>
@@ -330,8 +330,8 @@ const numName = 'text-muted-foreground md:hidden'
           </TableCell>
           <TableCell :class="num"><span :class="numName">Received </span>{{ bytes(i.rx) }}</TableCell>
           <TableCell :class="num"><span :class="numName">Sent </span>{{ bytes(i.tx) }}</TableCell>
-          <TableCell class="text-right max-md:col-span-2 max-md:text-left">
-            <Button v-if="configOf(i.name) && !configOf(i.name)!.master" variant="ghost" size="sm" class="max-md:-ml-2.5" :disabled="!!status?.pending" @click="open(i.name)">
+          <TableCell class="text-right max-xl:col-span-2 max-xl:text-left">
+            <Button v-if="configOf(i.name) && !configOf(i.name)!.master" variant="ghost" size="sm" class="max-xl:-ml-2.5" :disabled="!!status?.pending" @click="open(i.name)">
               Edit
             </Button>
           </TableCell>

@@ -409,10 +409,10 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
     <Table v-if="status?.shares.length" class="max-md:block">
       <TableHeader class="max-md:hidden">
         <TableRow>
-          <TableHead class="w-2/5">Share</TableHead>
-          <TableHead>Who</TableHead>
-          <TableHead>Status</TableHead>
-          <TableHead><span class="sr-only">Actions</span></TableHead>
+          <TableHead>Share</TableHead>
+          <TableHead class="w-1/3">Who</TableHead>
+          <TableHead class="w-32">Status</TableHead>
+          <TableHead class="w-40"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody class="max-md:block">
@@ -427,7 +427,7 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
             <span :class="sub">{{ extras(s) }}</span>
             <span v-if="noPassword(s.users).length" :class="cn(sub, 'text-warn')">No Samba password yet: {{ noPassword(s.users).join(', ') }}</span>
           </TableCell>
-          <TableCell class="max-md:col-start-2 max-md:row-start-1">
+          <TableCell class="max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
             <StateBadge v-if="!s.special" :kind="state(s).cls" :title="state(s).title">{{ state(s).text }}</StateBadge>
           </TableCell>
           <TableCell class="max-md:col-span-2">
@@ -593,10 +593,10 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
     <Table v-if="accounts.length" class="max-md:block">
       <TableHeader class="max-md:hidden">
         <TableRow>
-          <TableHead class="w-full">Account</TableHead>
-          <TableHead>Samba password</TableHead>
-          <TableHead>Groups</TableHead>
-          <TableHead><span class="sr-only">Actions</span></TableHead>
+          <TableHead>Account</TableHead>
+          <TableHead class="w-44">Samba password</TableHead>
+          <TableHead class="w-64">Groups</TableHead>
+          <TableHead class="w-72"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody class="max-md:block">
@@ -607,7 +607,7 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
               <span v-if="u.full_name" :class="sub">{{ u.full_name }}</span>
               <span :class="sub">{{ u.share_only ? 'shares only' : 'can log in on the NAS' }}</span>
             </TableCell>
-            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+            <TableCell class="max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
               <span v-if="!u.samba" class="text-sm text-muted-foreground">no password</span>
               <StateBadge v-else-if="u.disabled" kind="warn" title="pdbedit shows the account as disabled">Switched off</StateBadge>
               <StateBadge v-else kind="ok">Set</StateBadge>
@@ -685,9 +685,9 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
     <Table v-if="groups.length">
       <TableHeader>
         <TableRow>
-          <TableHead>Group</TableHead>
-          <TableHead class="w-full">Members</TableHead>
-          <TableHead><span class="sr-only">Actions</span></TableHead>
+          <TableHead class="w-48">Group</TableHead>
+          <TableHead>Members</TableHead>
+          <TableHead class="w-48"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>

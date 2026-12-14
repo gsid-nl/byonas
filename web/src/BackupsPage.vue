@@ -382,21 +382,21 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
       </CardHeader>
 
       <!-- On a phone every machine is a block of its own instead of a row. -->
-      <Table v-if="status.machines.length" class="max-md:block">
-        <TableHeader class="max-md:hidden">
+      <Table v-if="status.machines.length" class="max-xl:block">
+        <TableHeader class="max-xl:hidden">
           <TableRow>
             <TableHead>Machine</TableHead>
             <TableHead class="w-72">Last backup</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead class="text-right">Size</TableHead>
-            <TableHead><span class="sr-only">Actions</span></TableHead>
+            <TableHead class="w-36">Status</TableHead>
+            <TableHead class="w-24 text-right">Size</TableHead>
+            <TableHead class="w-80"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody class="max-md:block">
+        <TableBody class="max-xl:block">
           <TableRow
             v-for="m in status.machines"
             :key="m.name"
-            class="align-top max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-2 max-md:p-4 [&>td]:align-top max-md:[&>td]:p-0!"
+            class="align-top max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto] max-xl:gap-x-3 max-xl:gap-y-2 max-xl:p-4 [&>td]:align-top max-xl:[&>td]:p-0!"
           >
             <TableCell>
               <span class="font-semibold">{{ m.name }}</span>
@@ -406,7 +406,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                 {{ plural(agent(m.name)!.settings.paths.length, 'folder') }}, every {{ agent(m.name)!.settings.every_hours }} h
               </span>
             </TableCell>
-            <TableCell class="max-md:col-span-2">
+            <TableCell class="max-xl:col-span-2">
               <div class="grid gap-1">
                 <template v-if="m.last">
                   <span :title="new Date(m.last.time).toLocaleString()">{{ ago(unix(m.last.time)) }}</span>
@@ -422,7 +422,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                   <MeterBar :value="agent(m.name)!.progress!.percent" :full="101" :label="`Backup of ${m.name}`">{{ progressText(agent(m.name)!.progress!) }}</MeterBar>
                   <span
                     v-if="agent(m.name)!.progress!.current_files?.length"
-                    :class="cn(sub, 'truncate font-mono md:max-w-72')"
+                    :class="cn(sub, 'truncate font-mono xl:max-w-72')"
                     :title="agent(m.name)!.progress!.current_files!.join('\n')"
                   >
                     {{ agent(m.name)!.progress!.current_files![0] }}
@@ -461,14 +461,14 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                 </template>
               </div>
             </TableCell>
-            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+            <TableCell class="max-xl:col-start-2 max-xl:row-start-1 max-xl:justify-self-end">
               <StateBadge :kind="badge(m).cls">{{ badge(m).text }}</StateBadge>
             </TableCell>
-            <TableCell class="text-right whitespace-nowrap tabular-nums max-md:col-span-2 max-md:text-left max-md:text-xs max-md:text-muted-foreground">
-              <template v-if="m.size"><span class="md:hidden">Size </span>{{ bytes(m.size) }}</template>
+            <TableCell class="text-right whitespace-nowrap tabular-nums max-xl:col-span-2 max-xl:text-left max-xl:text-xs max-xl:text-muted-foreground">
+              <template v-if="m.size"><span class="xl:hidden">Size </span>{{ bytes(m.size) }}</template>
             </TableCell>
-            <TableCell class="max-md:col-span-2">
-              <div class="flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-start">
+            <TableCell class="max-xl:col-span-2">
+              <div class="flex flex-wrap justify-end gap-1 xl:flex-nowrap max-xl:justify-start">
                 <template v-if="agent(m.name)">
                   <Button
                     v-if="agent(m.name)!.running && agent(m.name)!.features.includes('stop')"
