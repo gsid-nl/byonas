@@ -43,10 +43,13 @@ release, checks it against the release's `SHA256SUMS` and installs it with apt:
     curl -fsSL https://raw.githubusercontent.com/gsid-nl/byonas/main/scripts/install.sh | sudo sh
 
 (`wget -qO-` instead of `curl -fsSL` works too; without sudo, become root with `su -` and end in
-`| sh`.) Nothing changes before every check has passed. Besides the package, the script turns on
-Debian's `contrib` section, where ZFS lives, and keeps the file it changed as `.byonas-bak`. When
-nobody is in the `sudo` group yet, it asks which account may log in. To do it by hand instead:
-download the .deb from the [releases page](https://github.com/gsid-nl/byonas/releases) and run
+`| sh`.) It asks its questions first and changes nothing before every check has passed: whether
+to install ZFS when it is not there (it turns on Debian's `contrib` section for that, keeping the
+changed file as `.byonas-bak`, and with Secure Boot on it has the module's key confirmed at the
+next boot), and which account may log in when nobody is in the `sudo` group yet. The comments at
+the top of [scripts/install.sh](scripts/install.sh) say how to answer without a terminal. To do it
+by hand instead: download the .deb from the
+[releases page](https://github.com/gsid-nl/byonas/releases) and run
 `sudo apt install ./byonas_*_amd64.deb`.
 
 Then open `https://<your NAS>:8443` and log in with an account in the `sudo` group.

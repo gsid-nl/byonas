@@ -7,11 +7,21 @@
 #   wget -qO- https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
 #
 # Without sudo, become root with "su -" first and end the line in "| sh".
-# BYONAS_VERSION=0.1.0 installs that release instead of the newest.
 #
-# Nothing changes before every check has passed. The only change besides the
-# package is the contrib section in Debian's apt sources, where ZFS lives; the
-# file it was in is kept next to it as <file>.byonas-bak.
+# It asks two things on the terminal, before it changes anything: whether to
+# install ZFS (when it is not there), and which account may log in (when
+# nobody is in the sudo group). Without a terminal the answers come from
+# these, else they are no:
+#
+#   BYONAS_ZFS=yes      install ZFS
+#   BYONAS_ADMIN=name   put this account in the sudo group
+#   BYONAS_VERSION=0.1.0  that release instead of the newest
+#
+# Nothing changes before every check has passed. Installing ZFS turns on the
+# contrib section in Debian's apt sources, where ZFS lives; the file it was in
+# is kept next to it as <file>.byonas-bak. With Secure Boot on, DKMS signs the
+# module with its own key, and mokutil puts that key forward to be confirmed
+# at the next boot.
 set -eu
 
 REPO=gsid-nl/byonas
@@ -99,17 +109,54 @@ else
 	note "nobody is in the sudo group yet, and only its members can log in to byonas"
 fi
 
+have_zfs=
 if command -v zpool >/dev/null 2>&1; then
+	have_zfs=1
 	ok "ZFS $(cat /sys/module/zfs/version 2>/dev/null || echo 'is installed')"
 else
 	note "ZFS is not installed; byonas works without it, but recommends it"
 fi
+secureboot=
 sb=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
 if [ -r "$sb" ] && [ "$(od -An -tu1 -j4 -N1 "$sb" | tr -d ' ')" = 1 ]; then
-	note "Secure Boot is on: a ZFS module built here must be signed, and its key enrolled at the console"
+	secureboot=1
+	note "Secure Boot is on: a ZFS module built here has to be signed"
 fi
 
 [ "$failed" = 0 ] || die "fix what FAILED above and run this again."
+
+# The questions come first, so that the rest runs by itself. Without a
+# terminal (a script, cloud-init) the answers come from BYONAS_ZFS and
+# BYONAS_ADMIN, or are no.
+tty=
+(exec </dev/tty) 2>/dev/null && tty=1
+
+zfs=${BYONAS_ZFS:-}
+if [ -z "$have_zfs" ] && [ -z "$zfs" ] && [ -n "$tty" ]; then
+	echo
+	echo "ZFS checks every file for silent corruption and makes snapshots; byonas is built"
+	echo "around it. Installing it builds a kernel module on this machine (5 to 10 minutes)."
+	if [ -n "$secureboot" ]; then
+		echo "With Secure Boot on, the module is signed with a key made here, and you confirm"
+		echo "that key once, at the next boot, with a screen and keyboard on this machine."
+	fi
+	printf 'Install ZFS? [Y/n] '
+	read -r a </dev/tty || a=n
+	case $a in [nN]*) zfs=no ;; *) zfs=yes ;; esac
+fi
+[ -z "$have_zfs" ] && [ "$zfs" = yes ] || zfs=no
+
+users=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { printf "%s ", $1 }')
+who=${BYONAS_ADMIN:-}
+if [ -z "$admins" ] && [ -z "$who" ] && [ -n "$users" ] && [ -n "$tty" ]; then
+	echo
+	printf 'Which account may log in to byonas? It joins the sudo group. (%s; empty: none) ' "${users% }"
+	read -r who </dev/tty || who=
+fi
+if [ -n "$who" ] && ! echo " $users" | grep -q " $who "; then
+	note "$who is not an account here, so nobody joins the sudo group"
+	who=
+fi
 
 echo
 echo "Finding the release"
@@ -127,70 +174,108 @@ deb=$(awk '$2 ~ /^byonas_.*_amd64\.deb$/ { print $2; exit }' "$tmp/SHA256SUMS")
 [ -n "$deb" ] || die "the release lists no byonas package in SHA256SUMS"
 version=${deb#byonas_}
 version=${version%_amd64.deb}
-ok "byonas $version"
-
 if [ -n "$current" ] && dpkg --compare-versions "$current" ge "$version"; then
-	echo
-	echo "byonas $current is installed, and that is not older than $version: nothing to do."
-	exit 0
-fi
-
-fetch "$base/$deb" "$tmp/$deb" || die "could not download $base/$deb"
-(cd "$tmp" && grep " $deb\$" SHA256SUMS | sha256sum -c --quiet -) || die "$deb does not match its checksum in SHA256SUMS"
-chmod 644 "$tmp/$deb"
-ok "$deb matches SHA256SUMS"
-
-echo
-echo "Enabling contrib in Debian's apt sources (ZFS is there)"
-contrib=
-f=/etc/apt/sources.list.d/debian.sources
-if [ -f "$f" ] && grep '^Components:' "$f" | grep -qv contrib; then
-	cp -p "$f" "$f.byonas-bak"
-	sed -i '/^Components:/{/contrib/!s/$/ contrib/}' "$f"
-	contrib=" $f"
-fi
-# One-line sources of trixie with Debian's main, except a CD or DVD.
-f=/etc/apt/sources.list
-line='^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?[^[:space:]c][^[:space:]]*[[:space:]]+trixie(-[a-z]+)?[[:space:]](.*[[:space:]])?main([[:space:]]|$)'
-if [ -f "$f" ] && grep -E "$line" "$f" | grep -Evq '[[:space:]]contrib([[:space:]]|$)'; then
-	cp -p "$f" "$f.byonas-bak"
-	sed -i -E "/$line/{/[[:space:]]contrib([[:space:]]|\$)/!s/\$/ contrib/}" "$f"
-	contrib="$contrib $f"
-fi
-if [ -n "$contrib" ]; then
-	ok "added to$contrib"
+	ok "byonas $version; $current is installed, and that is not older"
+	deb=
 else
-	ok "it was on already"
+	ok "byonas $version"
+	fetch "$base/$deb" "$tmp/$deb" || die "could not download $base/$deb"
+	(cd "$tmp" && grep " $deb\$" SHA256SUMS | sha256sum -c --quiet -) || die "$deb does not match its checksum in SHA256SUMS"
+	chmod 644 "$tmp/$deb"
+	ok "$deb matches SHA256SUMS"
 fi
 
-echo
-echo "Installing (apt, a minute or two)"
+if [ "$zfs" = yes ]; then
+	echo
+	echo "Enabling contrib in Debian's apt sources (ZFS is there)"
+	contrib=
+	f=/etc/apt/sources.list.d/debian.sources
+	if [ -f "$f" ] && grep '^Components:' "$f" | grep -qv contrib; then
+		cp -p "$f" "$f.byonas-bak"
+		sed -i '/^Components:/{/contrib/!s/$/ contrib/}' "$f"
+		contrib=" $f"
+	fi
+	# One-line sources of trixie with Debian's main, except a CD or DVD.
+	f=/etc/apt/sources.list
+	line='^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?[^[:space:]c][^[:space:]]*[[:space:]]+trixie(-[a-z]+)?[[:space:]](.*[[:space:]])?main([[:space:]]|$)'
+	if [ -f "$f" ] && grep -E "$line" "$f" | grep -Evq '[[:space:]]contrib([[:space:]]|$)'; then
+		cp -p "$f" "$f.byonas-bak"
+		sed -i -E "/$line/{/[[:space:]]contrib([[:space:]]|\$)/!s/\$/ contrib/}" "$f"
+		contrib="$contrib $f"
+	fi
+	if [ -n "$contrib" ]; then
+		ok "added to$contrib"
+	else
+		ok "it was on already"
+	fi
+fi
+
 # apt's own output goes to a log, shown when it fails. needrestart has
-# nothing to restart for a new package.
+# nothing to restart for new packages.
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 log=$tmp/apt.log
-if ! { apt-get -q update && apt-get -q -y install "$tmp/$deb"; } >"$log" 2>&1; then
-	tail -n 20 "$log"
-	die "apt could not install $deb (its last lines are above)"
+run_apt() { # what to say when it fails, then apt-get's arguments
+	what=$1
+	shift
+	if ! apt-get -q -y "$@" >"$log" 2>&1; then
+		tail -n 20 "$log"
+		die "$what (apt's last lines are above)"
+	fi
+}
+if [ -n "$deb" ] || [ "$zfs" = yes ]; then
+	run_apt "apt-get update failed" update
 fi
-ok "byonas $version is installed"
+if [ -n "$deb" ]; then
+	echo
+	echo "Installing byonas (a minute or two)"
+	run_apt "apt could not install $deb" install "$tmp/$deb"
+	ok "byonas $version is installed"
+fi
 
-if [ -z "$admins" ]; then
-	users=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { printf "%s ", $1 }')
-	who=
-	if [ -n "$users" ] && (exec </dev/tty) 2>/dev/null; then
-		echo
-		printf 'Which account may log in to byonas? It joins the sudo group. (%s; empty: none) ' "${users% }"
-		read -r who </dev/tty || who=
-	fi
-	if [ -n "$who" ] && echo " $users" | grep -q " $who "; then
-		usermod -a -G sudo "$who"
-		admins=$who
-		ok "$who is in the sudo group"
+mok=
+if [ "$zfs" = yes ]; then
+	echo
+	echo "Installing ZFS (5 to 10 minutes: the module is built for this kernel)"
+	kernel=$(uname -r)
+	pkgs="linux-headers-$kernel zfs-dkms zfsutils-linux"
+	# The headers of the kernels to come, so the module is built for them too.
+	case $kernel in *+deb13-*) pkgs="$pkgs linux-headers-${kernel#*+deb13-}" ;; esac
+	[ -z "$secureboot" ] || pkgs="$pkgs mokutil"
+	# shellcheck disable=SC2086
+	run_apt "apt could not install ZFS" install $pkgs
+	ok "zfs-dkms and zfsutils-linux are installed"
+
+	key=/var/lib/dkms/mok.pub
+	if [ -n "$secureboot" ] && ! mokutil --test-key "$key" 2>/dev/null | grep -q 'already enrolled'; then
+		if mokutil --list-new 2>/dev/null | grep -q .; then
+			mok=1
+			note "a key is waiting to be confirmed at the next boot already"
+		elif [ -n "$tty" ]; then
+			echo
+			echo "The module is signed with DKMS's key ($key). Secure Boot loads it once you"
+			echo "confirm that key at the next boot. Choose a password for that, used once:"
+			if mokutil --import "$key" </dev/tty; then
+				mok=1
+				ok "the key waits for you at the next boot"
+			else
+				note "the key was not put forward; again with: mokutil --import $key"
+			fi
+		else
+			note "to load the module under Secure Boot, run mokutil --import $key and confirm it at the next boot"
+		fi
+	elif modprobe zfs 2>/dev/null; then
+		ok "ZFS $(cat /sys/module/zfs/version) is loaded"
 	else
-		[ -z "$who" ] || note "$who is not an account here"
-		note "to log in, put your account in the sudo group: usermod -a -G sudo <name>"
+		note "the ZFS module does not load yet: modprobe zfs says why"
 	fi
+fi
+
+if [ -n "$who" ]; then
+	usermod -a -G sudo "$who"
+	admins=$who
+	ok "$who is in the sudo group"
+elif [ -z "$admins" ]; then
+	note "to log in, put your account in the sudo group: usermod -a -G sudo <name>"
 fi
 
 listen=$(sed -n 's/^BYONAS_WEB_ARGS=.*-listen[= ]\([^ "]*\).*/\1/p' /etc/default/byonas-web 2>/dev/null)
@@ -199,6 +284,12 @@ port=:${port:-$PORT}
 [ "$port" != :443 ] || port=
 ip=$(hostname -I 2>/dev/null | awk '{ print $1 }')
 echo
+if [ -n "$mok" ]; then
+	echo "Reboot with a screen and keyboard on this machine. A blue screen (MokManager)"
+	echo "asks about the key: Enroll MOK, Continue, Yes, the password you chose, Reboot."
+	echo "After that ZFS loads by itself."
+	echo
+fi
 echo "Open https://$(hostname)$port/ or https://${ip:-<this machine>}$port/"
 [ -z "$admins" ] || echo "and log in as $(echo "$admins" | sed 's/,/ or /g'), with that account's password."
 echo "The browser warns about the certificate the first time: byonas made it itself."
