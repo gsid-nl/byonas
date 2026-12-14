@@ -37,10 +37,17 @@ plan is in [docs/plan.md](docs/plan.md); the build is written up step by step on
 
 ## Installing
 
-byonas needs Debian 13 (trixie) on amd64. Download the .deb from the
-[releases page](https://github.com/gsid-nl/byonas/releases) and install it with apt:
+byonas needs Debian 13 (trixie) on amd64. One command checks the machine, downloads the newest
+release, checks it against the release's `SHA256SUMS` and installs it with apt:
 
-    sudo apt install ./byonas_*_amd64.deb
+    curl -fsSL https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
+
+(`wget -qO-` instead of `curl -fsSL` works too; without sudo, become root with `su -` and end in
+`| sh`.) Nothing changes before every check has passed. Besides the package, the script turns on
+Debian's `contrib` section, where ZFS lives, and keeps the file it changed as `.byonas-bak`. When
+nobody is in the `sudo` group yet, it asks which account may log in. To do it by hand instead:
+download the .deb from the [releases page](https://github.com/gsid-nl/byonas/releases) and run
+`sudo apt install ./byonas_*_amd64.deb`.
 
 Then open `https://<your NAS>:8443` and log in with an account in the `sudo` group.
 The [byonas series on the GSID blog](https://gsid.nl/en/blog/tag/byonas) has a post on installing it, on a new machine and

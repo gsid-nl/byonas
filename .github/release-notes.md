@@ -2,7 +2,12 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## Install
 
-On Debian 13 (amd64), download `byonas_@VERSION@_amd64.deb` and install it with apt:
+On Debian 13 (amd64), one command checks the machine, downloads this release, checks it against
+`SHA256SUMS` and installs it with apt:
+
+    curl -fsSL https://github.com/gsid-nl/byonas/releases/download/@VERSION@/install.sh | sudo BYONAS_VERSION=@VERSION@ sh
+
+Or download `byonas_@VERSION@_amd64.deb` and install it with apt:
 
     sudo apt install ./byonas_@VERSION@_amd64.deb
 
