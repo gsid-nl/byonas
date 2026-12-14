@@ -1,26 +1,32 @@
 <script setup lang="ts">
-import Icon, { type IconName } from './Icon.vue'
+import type { Component } from 'vue'
+import { Monitor, Moon, Sun } from '@lucide/vue'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { theme, type Theme } from './theme'
 
-const options: { value: Theme; icon: IconName; label: string }[] = [
-  { value: 'light', icon: 'sun', label: 'Light' },
-  { value: 'auto', icon: 'monitor', label: 'As the system' },
-  { value: 'dark', icon: 'moon', label: 'Dark' },
+const options: { value: Theme; icon: Component; label: string }[] = [
+  { value: 'light', icon: Sun, label: 'Light' },
+  { value: 'auto', icon: Monitor, label: 'As the system' },
+  { value: 'dark', icon: Moon, label: 'Dark' },
 ]
+
+// A click on the chosen one would clear the choice: keep it.
+function pick(v: unknown) {
+  if (v) theme.value = v as Theme
+}
 </script>
 
 <template>
-  <div class="segmented" role="group" aria-label="Theme">
-    <button
+  <ToggleGroup type="single" size="sm" :model-value="theme" class="rounded-lg border bg-muted p-0.5" aria-label="Theme" @update:model-value="pick">
+    <ToggleGroupItem
       v-for="o in options"
       :key="o.value"
-      type="button"
+      :value="o.value"
       :title="o.label"
-      :aria-pressed="theme === o.value"
-      @click="theme = o.value"
+      :aria-label="o.label"
+      class="rounded-md! text-muted-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm"
     >
-      <Icon :name="o.icon" />
-      <span class="sr-only">{{ o.label }}</span>
-    </button>
-  </div>
+      <component :is="o.icon" aria-hidden="true" />
+    </ToggleGroupItem>
+  </ToggleGroup>
 </template>

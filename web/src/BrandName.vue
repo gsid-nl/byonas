@@ -4,5 +4,7 @@ defineProps<{ large?: boolean }>()
 </script>
 
 <template>
-  <span :class="['brand', { 'brand--large': large }]"><span class="brand__byo">byo</span>nas</span>
+  <span :class="['leading-none font-extrabold tracking-tight whitespace-nowrap text-foreground', large ? 'text-5xl' : 'text-2xl']"
+    ><span class="text-primary">byo</span>nas</span
+  >
 </template>

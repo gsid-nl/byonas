@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { getHardwareHistory, getOverview, Unauthorized, type Gpu, type HardwareHistory, type Overview, type RaidArray } from './api'
+import { CircleCheck, CircleX, RefreshCw, TriangleAlert, X } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import MeterBar from './components/MeterBar.vue'
+import PageHead from './components/PageHead.vue'
+import StateBadge from './components/StateBadge.vue'
 import { bytes, clock, uptime } from './format'
-import Icon from './Icon.vue'
 import TimeChart, { type Series } from './TimeChart.vue'
 import UsageBar from './UsageBar.vue'
 import { fromOverview, hide, hideAll, hiddenCount, showAll, shownNotes } from './notes'
@@ -136,8 +143,8 @@ const ghz = (mhz: number) => `${(mhz / 1000).toFixed(1)} GHz`
 
 // Warm is fine; near the limit the processor slows itself down.
 function heat(t: number, high = 90): string {
-  if (t >= high - 5) return 'bad-text'
-  if (t >= high - 15) return 'warn-text'
+  if (t >= high - 5) return 'text-bad'
+  if (t >= high - 15) return 'text-warn'
   return ''
 }
 
@@ -151,346 +158,347 @@ onBeforeUnmount(() => {
   inflight?.abort()
   histFlight?.abort()
 })
+
+const RANGES = [
+  { id: 'hour', label: 'Last hour' },
+  { id: 'day', label: 'Last 24 hours' },
+] as const
+
+// Classes used more than once below.
+const sub = 'block text-xs font-normal text-muted-foreground'
+const grid = 'grid items-start gap-6 grid-cols-[repeat(auto-fit,minmax(min(100%,32rem),1fr))]'
+const hwGrid = 'grid items-start gap-6 grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]'
+const head = 'border-b'
+const title = 'font-semibold'
+const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Overview</h1>
-      <!-- All well takes one line; only what needs attention gets the big block below. -->
-      <p v-if="overview?.safe && !error" class="status-line">
-        <Icon name="check" class="status-line__icon" />
-        {{ overview.notes.length ? 'Your data is safe: nothing needs attention.' : 'Your data is safe: all storage is healthy and has room to spare.' }}
-      </p>
-    </div>
-    <div class="actions">
-      <span v-if="loadedAt" class="muted small">Updated {{ clock(loadedAt) }}</span>
-      <button type="button" @click="load"><Icon name="refresh" />Refresh</button>
-    </div>
-  </header>
+  <PageHead title="Overview">
+    <!-- All well takes one line; only what needs attention gets the big block below. -->
+    <p v-if="overview?.safe && !error" class="flex items-center gap-1.5 font-medium text-ok">
+      <CircleCheck class="size-5 shrink-0" aria-hidden="true" />
+      {{ overview.notes.length ? 'Your data is safe: nothing needs attention.' : 'Your data is safe: all storage is healthy and has room to spare.' }}
+    </p>
+    <template #actions>
+      <span v-if="loadedAt" class="text-sm text-muted-foreground">Updated {{ clock(loadedAt) }}</span>
+      <Button variant="outline" size="lg" @click="load"><RefreshCw />Refresh</Button>
+    </template>
+  </PageHead>
 
-  <section v-if="error" class="status status--bad" role="alert">
-    <Icon name="cross" class="status__icon" />
-    <div>
-      <h2>Cannot read the state of this NAS</h2>
+  <section v-if="error" class="flex gap-4 rounded-xl border border-bad/40 bg-bad-bg p-5" role="alert">
+    <CircleX class="size-7 shrink-0 text-bad" aria-hidden="true" />
+    <div class="grid gap-1">
+      <h2 class="text-lg font-bold text-bad">Cannot read the state of this NAS</h2>
       <p>{{ error }}</p>
     </div>
   </section>
 
   <template v-if="overview">
-    <template v-if="!error">
-      <section v-if="!overview.safe" class="status status--warn" role="alert">
-        <Icon name="alert" class="status__icon" />
-        <div>
-          <h2>Your data needs attention.</h2>
-          <ul>
-            <li v-for="item in overview.attention" :key="item">{{ item }}</li>
-          </ul>
-        </div>
-      </section>
-    </template>
+    <section v-if="!error && !overview.safe" class="flex gap-4 rounded-xl border border-warn/40 bg-warn-bg p-5" role="alert">
+      <TriangleAlert class="size-7 shrink-0 text-warn" aria-hidden="true" />
+      <div class="grid gap-2">
+        <h2 class="text-xl font-bold text-warn">Your data needs attention.</h2>
+        <ul class="list-disc space-y-1 pl-5">
+          <li v-for="item in overview.attention" :key="item">{{ item }}</li>
+        </ul>
+      </div>
+    </section>
 
-    <dl class="facts">
-      <div class="fact">
-        <dt>Host</dt>
-        <dd>{{ overview.system.fqdn || overview.system.hostname }}</dd>
+    <dl class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-3">
+      <div class="rounded-xl border bg-card px-4 py-3">
+        <dt class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Host</dt>
+        <dd class="mt-0.5 font-semibold break-words">{{ overview.system.fqdn || overview.system.hostname }}</dd>
       </div>
-      <div v-if="overview.system.debian || overview.system.kernel" class="fact">
-        <dt>System</dt>
-        <dd>
+      <div v-if="overview.system.debian || overview.system.kernel" class="rounded-xl border bg-card px-4 py-3">
+        <dt class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">System</dt>
+        <dd class="mt-0.5 font-semibold break-words">
           <template v-if="overview.system.debian">Debian {{ overview.system.debian }}</template>
-          <span v-if="overview.system.kernel" class="muted small"><template v-if="overview.system.debian"> · </template>kernel {{ overview.system.kernel }}</span>
+          <span v-if="overview.system.kernel" class="text-sm font-normal text-muted-foreground"
+            ><template v-if="overview.system.debian"> · </template>kernel {{ overview.system.kernel }}</span
+          >
         </dd>
       </div>
-      <div v-if="boardName" class="fact">
-        <dt>Board</dt>
-        <dd>
-          {{ boardName }}<span v-if="board?.product" class="muted small"> (board {{ board.name }})</span>
-          <span v-if="board?.bios" class="muted small"> · BIOS {{ board.bios }}</span>
+      <div v-if="boardName" class="rounded-xl border bg-card px-4 py-3">
+        <dt class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Board</dt>
+        <dd class="mt-0.5 font-semibold break-words">
+          {{ boardName }}<span v-if="board?.product" class="text-sm font-normal text-muted-foreground"> (board {{ board.name }})</span>
+          <span v-if="board?.bios" class="text-sm font-normal text-muted-foreground"> · BIOS {{ board.bios }}</span>
         </dd>
       </div>
-      <div v-if="board?.asset_tag" class="fact">
-        <dt>Asset tag</dt>
-        <dd>{{ board.asset_tag }}</dd>
+      <div v-if="board?.asset_tag" class="rounded-xl border bg-card px-4 py-3">
+        <dt class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Asset tag</dt>
+        <dd class="mt-0.5 font-semibold break-words">{{ board.asset_tag }}</dd>
       </div>
-      <div v-if="overview.apps" class="fact">
-        <dt>Apps</dt>
-        <dd>{{ overview.apps.running }} of {{ overview.apps.total }} running</dd>
+      <div v-if="overview.apps" class="rounded-xl border bg-card px-4 py-3">
+        <dt class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Apps</dt>
+        <dd class="mt-0.5 font-semibold">{{ overview.apps.running }} of {{ overview.apps.total }} running</dd>
       </div>
-      <div class="fact">
-        <dt>Up</dt>
-        <dd>{{ uptime(overview.system.uptime_seconds) }}</dd>
+      <div class="rounded-xl border bg-card px-4 py-3">
+        <dt class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Up</dt>
+        <dd class="mt-0.5 font-semibold">{{ uptime(overview.system.uptime_seconds) }}</dd>
       </div>
     </dl>
 
-    <div v-if="overview.hardware" class="chart-range" role="group" aria-label="Time the charts show">
-      <span class="muted small">Charts show</span>
-      <button type="button" class="compact" :aria-pressed="range === 'hour'" @click="range = 'hour'">Last hour</button>
-      <button type="button" class="compact" :aria-pressed="range === 'day'" @click="range = 'day'">Last 24 hours</button>
+    <div v-if="overview.hardware" class="flex flex-wrap items-center gap-2">
+      <span id="chart-range" class="text-sm text-muted-foreground">Charts show</span>
+      <ToggleGroup type="single" size="sm" aria-labelledby="chart-range" :model-value="range" class="rounded-lg border bg-muted p-0.5" @update:model-value="(v) => v && (range = v as typeof range)">
+        <ToggleGroupItem
+          v-for="r in RANGES"
+          :key="r.id"
+          :value="r.id"
+          class="rounded-md! px-2.5 text-xs font-semibold text-muted-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+        >
+          {{ r.label }}
+        </ToggleGroupItem>
+      </ToggleGroup>
     </div>
 
-    <div class="grid">
-      <section v-if="overview.pools.length" class="card">
-        <header class="card__head"><h2>ZFS pools</h2></header>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Pool</th>
-                <th scope="col">Health</th>
-                <th scope="col" class="wide">Used</th>
-                <th scope="col" class="num">Free</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="pool in overview.pools" :key="pool.name">
-                <th scope="row">{{ pool.name }}</th>
-                <td>
-                  <span :class="['badge', pool.health === 'ONLINE' ? 'ok' : 'bad']">{{ pool.health }}</span>
-                </td>
-                <td class="wide"><UsageBar :label="pool.name" :percent="pool.used_percent" :size="pool.size" /></td>
-                <td class="num">{{ bytes(pool.free) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+    <div :class="grid">
+      <Card v-if="overview.pools.length">
+        <CardHeader :class="head"><CardTitle :class="title">ZFS pools</CardTitle></CardHeader>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Pool</TableHead>
+              <TableHead>Health</TableHead>
+              <TableHead class="w-full">Used</TableHead>
+              <TableHead class="text-right max-sm:hidden">Free</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow v-for="pool in overview.pools" :key="pool.name">
+              <TableCell class="font-semibold">{{ pool.name }}</TableCell>
+              <TableCell><StateBadge :kind="pool.health === 'ONLINE' ? 'ok' : 'bad'">{{ pool.health }}</StateBadge></TableCell>
+              <TableCell>
+                <UsageBar :label="pool.name" :percent="pool.used_percent" :size="pool.size" />
+                <span class="text-xs text-muted-foreground sm:hidden">{{ bytes(pool.free) }} free</span>
+              </TableCell>
+              <TableCell class="text-right whitespace-nowrap tabular-nums max-sm:hidden">{{ bytes(pool.free) }}</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </Card>
 
-      <section v-if="overview.arrays.length" class="card">
-        <header class="card__head"><h2>RAID arrays</h2></header>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Array</th>
-                <th scope="col">Level</th>
-                <th scope="col">State</th>
-                <th scope="col" class="wide">Disks</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="a in overview.arrays" :key="a.name">
-                <th scope="row" class="mono">{{ a.name }}</th>
-                <td>{{ a.level || 'unknown' }}</td>
-                <td>
-                  <span :class="['badge', a.state === 'ok' && !a.failed ? 'ok' : 'bad']">{{ a.state }}</span>
-                </td>
-                <td class="wide">{{ disks(a) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Card v-if="overview.arrays.length">
+        <CardHeader :class="head"><CardTitle :class="title">RAID arrays</CardTitle></CardHeader>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Array</TableHead>
+              <TableHead>Level</TableHead>
+              <TableHead>State</TableHead>
+              <TableHead class="w-full">Disks</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow v-for="a in overview.arrays" :key="a.name">
+              <TableCell class="font-mono font-semibold">{{ a.name }}</TableCell>
+              <TableCell>{{ a.level || 'unknown' }}</TableCell>
+              <TableCell><StateBadge :kind="a.state === 'ok' && !a.failed ? 'ok' : 'bad'">{{ a.state }}</StateBadge></TableCell>
+              <TableCell>{{ disks(a) }}</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </Card>
 
-      <section v-if="overview.filesystems.length" class="card">
-        <header class="card__head"><h2>Filesystems</h2></header>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Mounted on</th>
-                <th scope="col" class="wide">Used</th>
-                <th scope="col" class="num">Free</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="fs in overview.filesystems" :key="fs.mount">
-                <th scope="row">
-                  <span class="mono">{{ fs.mount }}</span>
-                  <span class="sub">{{ fs.type }} on {{ fs.device }}</span>
-                </th>
-                <td class="wide"><UsageBar :label="fs.mount" :percent="fs.used_percent" :size="fs.size" /></td>
-                <td class="num">{{ bytes(fs.free) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Card v-if="overview.filesystems.length">
+        <CardHeader :class="head"><CardTitle :class="title">Filesystems</CardTitle></CardHeader>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Mounted on</TableHead>
+              <TableHead class="w-full">Used</TableHead>
+              <TableHead class="text-right max-sm:hidden">Free</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow v-for="fs in overview.filesystems" :key="fs.mount">
+              <TableCell>
+                <span class="font-mono font-semibold">{{ fs.mount }}</span>
+                <span :class="sub">{{ fs.type }} on {{ fs.device }}</span>
+              </TableCell>
+              <TableCell>
+                <UsageBar :label="fs.mount" :percent="fs.used_percent" :size="fs.size" />
+                <span class="text-xs text-muted-foreground sm:hidden">{{ bytes(fs.free) }} free</span>
+              </TableCell>
+              <TableCell class="text-right whitespace-nowrap tabular-nums max-sm:hidden">{{ bytes(fs.free) }}</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </Card>
     </div>
 
-    <div class="grid grid--hw">
-      <section v-if="overview.hardware" class="card">
-        <header class="card__head"><h2>Processor</h2></header>
-        <div class="card__body hw">
-          <p class="hw__name">
+    <div :class="hwGrid">
+      <Card v-if="overview.hardware">
+        <CardHeader :class="head"><CardTitle :class="title">Processor</CardTitle></CardHeader>
+        <CardContent class="grid gap-4">
+          <p class="font-semibold">
             {{ overview.hardware.cpu.model || 'Unknown processor' }}
-            <span class="sub">{{ overview.hardware.cpu.cores }} cores, {{ overview.hardware.cpu.threads }} threads</span>
+            <span :class="sub">{{ overview.hardware.cpu.cores }} cores, {{ overview.hardware.cpu.threads }} threads</span>
           </p>
-          <div v-if="overview.hardware.cpu.usage !== undefined" class="meter">
-            <div class="bar" role="meter" :aria-valuenow="overview.hardware.cpu.usage" aria-valuemin="0" aria-valuemax="100" aria-label="Processor busy">
-              <div :class="['bar__fill', { 'bar__fill--full': overview.hardware.cpu.usage >= 90 }]" :style="{ width: `${overview.hardware.cpu.usage}%` }" />
-            </div>
-            <span class="bar__text">{{ Math.round(overview.hardware.cpu.usage) }}% busy over the last seconds</span>
-          </div>
-          <dl class="hw__facts">
-            <div>
-              <dt>Load</dt>
-              <dd :class="{ 'warn-text': overview.hardware.cpu.load[0] > overview.hardware.cpu.threads }">
+          <MeterBar v-if="overview.hardware.cpu.usage !== undefined" :value="overview.hardware.cpu.usage" label="Processor busy">
+            {{ Math.round(overview.hardware.cpu.usage) }}% busy over the last seconds
+          </MeterBar>
+          <dl class="grid gap-2">
+            <div :class="factRow">
+              <dt class="text-muted-foreground">Load</dt>
+              <dd :class="['tabular-nums', { 'text-warn': overview.hardware.cpu.load[0] > overview.hardware.cpu.threads }]">
                 {{ overview.hardware.cpu.load.map((l) => l.toFixed(2)).join(' · ') }}
-                <span class="muted small">1, 5, 15 minutes; {{ overview.hardware.cpu.threads }} is fully busy</span>
+                <span class="text-sm text-muted-foreground">1, 5, 15 minutes; {{ overview.hardware.cpu.threads }} is fully busy</span>
               </dd>
             </div>
-            <div v-if="overview.hardware.cpu.temp !== undefined">
-              <dt>Temperature</dt>
-              <dd :class="heat(overview.hardware.cpu.temp, overview.hardware.cpu.high)" :title="overview.hardware.cpu.sensor">
+            <div v-if="overview.hardware.cpu.temp !== undefined" :class="factRow">
+              <dt class="text-muted-foreground">Temperature</dt>
+              <dd :class="['tabular-nums', heat(overview.hardware.cpu.temp, overview.hardware.cpu.high)]" :title="overview.hardware.cpu.sensor">
                 {{ Math.round(overview.hardware.cpu.temp) }} °C
-                <span v-if="overview.hardware.cpu.high" class="muted small">limit {{ overview.hardware.cpu.high }} °C</span>
+                <span v-if="overview.hardware.cpu.high" class="text-sm text-muted-foreground">limit {{ overview.hardware.cpu.high }} °C</span>
               </dd>
             </div>
-            <div v-if="overview.hardware.cpu.mhz">
-              <dt>Clock</dt>
-              <dd>
+            <div v-if="overview.hardware.cpu.mhz" :class="factRow">
+              <dt class="text-muted-foreground">Clock</dt>
+              <dd class="tabular-nums">
                 {{ ghz(overview.hardware.cpu.mhz) }}
-                <span v-if="overview.hardware.cpu.max_mhz" class="muted small">up to {{ ghz(overview.hardware.cpu.max_mhz) }}</span>
+                <span v-if="overview.hardware.cpu.max_mhz" class="text-sm text-muted-foreground">up to {{ ghz(overview.hardware.cpu.max_mhz) }}</span>
               </dd>
             </div>
           </dl>
-          <div v-if="history" :class="['hw-charts', { 'is-loading': histLoading }]">
+          <div v-if="history" :class="['grid gap-4', { 'is-loading': histLoading }]">
             <TimeChart label="Busy" :times="history.times" :series="cpuSeries" :format="pct" :max="100" />
             <TimeChart v-if="history.temp" label="Temperature" :times="history.times" :series="tempSeries" :format="deg" />
           </div>
-          <p v-if="!overview.hardware.gpus.length" class="muted small">
+          <p v-if="!overview.hardware.gpus.length" class="text-sm text-muted-foreground">
             No graphics chip found: apps that convert video, such as Jellyfin, do it on the processor.
           </p>
-        </div>
-      </section>
+        </CardContent>
+      </Card>
 
-      <section v-if="overview.hardware?.gpus.length" class="card">
-        <header class="card__head"><h2>Graphics</h2></header>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Chip</th>
-                <th scope="col" class="wide">Busy</th>
-                <th scope="col" class="num">Memory</th>
-                <th scope="col" class="num">Temperature</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="g in overview.hardware.gpus" :key="g.slot">
-                <th scope="row">
-                  {{ g.name }}
-                  <span class="sub">{{ gpuSub(g) }}</span>
-                  <span v-if="g.render" class="sub">For apps: <span class="mono">{{ g.render }}</span></span>
-                </th>
-                <td class="wide">
-                  <div v-if="g.usage !== undefined" class="meter">
-                    <div class="bar" role="meter" :aria-valuenow="g.usage" aria-valuemin="0" aria-valuemax="100" :aria-label="`${g.name} busy`">
-                      <div class="bar__fill" :style="{ width: `${g.usage}%` }" />
-                    </div>
-                    <span class="bar__text">
-                      {{ Math.round(g.usage) }}%<template v-if="g.power !== undefined">, {{ Math.round(g.power) }} W</template>
-                    </span>
-                  </div>
-                  <span v-else-if="g.mhz" class="small">{{ g.mhz }} MHz<span v-if="g.max_mhz" class="muted"> of {{ g.max_mhz }}</span></span>
-                  <span v-else class="muted">–</span>
-                </td>
-                <td class="num">
-                  <template v-if="g.mem_total">{{ bytes(g.mem_used ?? 0) }} <span class="muted small">of {{ bytes(g.mem_total) }}</span></template>
-                  <span v-else class="muted">–</span>
-                </td>
-                <td class="num">
-                  <span v-if="g.temp !== undefined" :class="heat(g.temp)">{{ Math.round(g.temp) }} °C</span>
-                  <span v-else class="muted">–</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="card__body hw">
+      <Card v-if="overview.hardware?.gpus.length">
+        <CardHeader :class="head"><CardTitle :class="title">Graphics</CardTitle></CardHeader>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Chip</TableHead>
+              <TableHead class="w-full">Busy</TableHead>
+              <TableHead class="text-right max-sm:hidden">Memory</TableHead>
+              <TableHead class="text-right max-sm:hidden">Temperature</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow v-for="g in overview.hardware.gpus" :key="g.slot">
+              <TableCell class="min-w-36 font-semibold">
+                {{ g.name }}
+                <span :class="sub">{{ gpuSub(g) }}</span>
+                <span v-if="g.render" :class="sub">For apps: <span class="font-mono">{{ g.render }}</span></span>
+              </TableCell>
+              <TableCell>
+                <MeterBar v-if="g.usage !== undefined" :value="g.usage" :label="`${g.name} busy`" :full="101">
+                  {{ Math.round(g.usage) }}%<template v-if="g.power !== undefined">, {{ Math.round(g.power) }} W</template>
+                </MeterBar>
+                <span v-else-if="g.mhz" class="text-sm">{{ g.mhz }} MHz<span v-if="g.max_mhz" class="text-muted-foreground"> of {{ g.max_mhz }}</span></span>
+                <span v-else class="text-muted-foreground">–</span>
+              </TableCell>
+              <TableCell class="text-right whitespace-nowrap tabular-nums max-sm:hidden">
+                <template v-if="g.mem_total">{{ bytes(g.mem_used ?? 0) }} <span class="text-sm text-muted-foreground">of {{ bytes(g.mem_total) }}</span></template>
+                <span v-else class="text-muted-foreground">–</span>
+              </TableCell>
+              <TableCell class="text-right whitespace-nowrap tabular-nums max-sm:hidden">
+                <span v-if="g.temp !== undefined" :class="heat(g.temp)">{{ Math.round(g.temp) }} °C</span>
+                <span v-else class="text-muted-foreground">–</span>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+        <CardContent class="grid gap-4">
           <div v-if="history?.gpus.length" :class="{ 'is-loading': histLoading }">
             <TimeChart label="Busy" :times="history.times" :series="gpuSeries" :format="pct" :max="100" legend />
           </div>
-          <p class="muted small">
+          <p class="text-sm text-muted-foreground">
             An app reaches a chip through its device under For apps, such as Jellyfin for converting video in hardware. Drivers, firmware and
-            what each chip converts are under <a href="#system/graphics">System, Graphics</a>.
+            what each chip converts are under <a href="#system/graphics" class="text-primary underline">System, Graphics</a>.
           </p>
-        </div>
-      </section>
+        </CardContent>
+      </Card>
 
-      <section v-if="mem?.total" class="card">
-        <header class="card__head"><h2>Memory</h2></header>
-        <div class="card__body hw">
-          <p class="hw__name">
+      <Card v-if="mem?.total">
+        <CardHeader :class="head"><CardTitle :class="title">Memory</CardTitle></CardHeader>
+        <CardContent class="grid gap-4">
+          <p class="font-semibold">
             {{ bytes(mem.total) }}
-            <span class="sub">{{ bytes(mem.available + mem.zfs) }} free to use: free memory plus the caches the system gives back</span>
+            <span :class="sub">{{ bytes(mem.available + mem.zfs) }} free to use: free memory plus the caches the system gives back</span>
           </p>
-          <div class="segbar" role="img" :aria-label="memParts.map((p) => `${p.name} ${bytes(p.value)}`).join(', ')">
+          <div class="flex h-2.5 gap-0.5 overflow-hidden rounded-full" role="img" :aria-label="memParts.map((p) => `${p.name} ${bytes(p.value)}`).join(', ')">
             <span v-for="p in memParts.filter((q) => q.value > 0)" :key="p.key" :style="{ flex: `${p.value} 0 0`, background: p.color }" />
           </div>
-          <ul class="parts">
-            <li v-for="p in memParts" :key="p.key">
-              <span class="swatch" :style="{ background: p.color }" />
-              <span>{{ p.name }}<span v-if="p.note" class="sub">{{ p.note }}</span></span>
-              <span>{{ bytes(p.value) }}</span>
-              <span class="share">{{ share(p.value) }}</span>
+          <ul class="grid gap-2 text-sm">
+            <li v-for="p in memParts" :key="p.key" class="grid grid-cols-[0.75rem_1fr_auto_2.5rem] items-baseline gap-x-3">
+              <span class="size-2.5 rounded-sm" :style="{ background: p.color }" />
+              <span class="font-medium">{{ p.name }}<span v-if="p.note" :class="sub">{{ p.note }}</span></span>
+              <span class="text-right whitespace-nowrap tabular-nums">{{ bytes(p.value) }}</span>
+              <span class="text-right text-muted-foreground tabular-nums">{{ share(p.value) }}</span>
             </li>
           </ul>
           <template v-if="board?.modules.length">
-            <p class="small">{{ moduleSummary }}</p>
-            <div class="table-wrap">
-              <table class="modules">
-                <thead>
-                  <tr>
-                    <th scope="col">Slot</th>
-                    <th scope="col" class="num">Size</th>
-                    <th scope="col">Type</th>
-                    <th scope="col" class="num">Speed</th>
-                    <th scope="col">Module</th>
-                    <th scope="col" class="num">Rank</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="m in board.modules" :key="m.slot">
-                    <th scope="row" class="mono small">{{ m.slot }}</th>
-                    <td class="num">{{ bytes(m.size) }}</td>
-                    <td>{{ [m.type, m.form].filter(Boolean).join(' ') || '–' }}</td>
-                    <td class="num" :title="m.max_speed && m.max_speed !== m.speed ? `The module reports ${m.max_speed} MT/s` : undefined">
+            <p class="text-sm">{{ moduleSummary }}</p>
+            <div class="-mx-4">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Slot</TableHead>
+                    <TableHead class="text-right">Size</TableHead>
+                    <TableHead class="max-sm:hidden">Type</TableHead>
+                    <TableHead class="text-right">Speed</TableHead>
+                    <TableHead>Module</TableHead>
+                    <TableHead class="text-right max-sm:hidden">Rank</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow v-for="m in board.modules" :key="m.slot">
+                    <TableCell class="font-mono text-xs font-semibold">{{ m.slot }}</TableCell>
+                    <TableCell class="text-right whitespace-nowrap tabular-nums">{{ bytes(m.size) }}</TableCell>
+                    <TableCell class="max-sm:hidden">{{ [m.type, m.form].filter(Boolean).join(' ') || '–' }}</TableCell>
+                    <TableCell
+                      class="text-right whitespace-nowrap tabular-nums"
+                      :title="m.max_speed && m.max_speed !== m.speed ? `The module reports ${m.max_speed} MT/s` : undefined"
+                    >
                       {{ m.speed ? `${m.speed} MT/s` : '–' }}
-                    </td>
-                    <td>{{ [m.manufacturer, m.part].filter(Boolean).join(' ') || '–' }}</td>
-                    <td class="num">{{ m.rank || '–' }}</td>
-                  </tr>
-                </tbody>
-              </table>
+                    </TableCell>
+                    <TableCell>{{ [m.manufacturer, m.part].filter(Boolean).join(' ') || '–' }}</TableCell>
+                    <TableCell class="text-right tabular-nums max-sm:hidden">{{ m.rank || '–' }}</TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
             </div>
           </template>
-          <p v-if="mem.swap_total" class="small">
+          <p v-if="mem.swap_total" class="text-sm">
             Swap {{ bytes(mem.swap_used) }} of {{ bytes(mem.swap_total) }} in use
-            <span class="muted">: memory moved to disk when it runs short; a lot in use slows everything down.</span>
+            <span class="text-muted-foreground">: memory moved to disk when it runs short; a lot in use slows everything down.</span>
           </p>
           <div v-if="history" :class="{ 'is-loading': histLoading }">
             <TimeChart label="Memory in use" :times="history.times" :series="memSeries" :format="bytes" :max="history.total" stacked />
           </div>
-        </div>
-      </section>
+        </CardContent>
+      </Card>
     </div>
 
-    <div class="grid">
-      <section v-if="!error && shownNotes.length" class="card">
-        <header class="card__head">
-          <h2>Good to know</h2>
-          <div class="actions">
-            <button v-if="hiddenCount" type="button" class="ghost compact small" @click="showAll">Show {{ hiddenCount }} hidden</button>
-            <button type="button" class="ghost compact notes-hide-all" title="Hide all" aria-label="Hide all notes" @click="hideAll">
-              <Icon name="cross" />
-            </button>
-          </div>
-        </header>
-        <div class="card__body">
-          <ul class="notes">
-            <li v-for="note in shownNotes" :key="note">
-              <button type="button" class="ghost compact note__close" title="Hide" :aria-label="`Hide: ${note}`" @click="hide(note)">
-                <Icon name="cross" />
-              </button>
-              {{ note }}
-            </li>
-          </ul>
-        </div>
-      </section>
-    </div>
+    <Card v-if="!error && shownNotes.length">
+      <CardHeader :class="head">
+        <CardTitle :class="title">Good to know</CardTitle>
+        <CardAction class="flex items-center gap-1">
+          <Button v-if="hiddenCount" variant="ghost" size="sm" @click="showAll">Show {{ hiddenCount }} hidden</Button>
+          <Button variant="ghost" size="icon-sm" title="Hide all" aria-label="Hide all notes" @click="hideAll"><X /></Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        <ul class="divide-y">
+          <li v-for="note in shownNotes" :key="note" class="flex items-start justify-between gap-3 py-2 text-sm">
+            <span class="pt-1">{{ note }}</span>
+            <Button variant="ghost" size="icon-sm" title="Hide" :aria-label="`Hide: ${note}`" @click="hide(note)"><X /></Button>
+          </li>
+        </ul>
+      </CardContent>
+    </Card>
   </template>
 
-  <p v-else-if="!error" class="muted">Reading the state of this NAS…</p>
+  <p v-else-if="!error" class="text-muted-foreground">Reading the state of this NAS…</p>
 </template>

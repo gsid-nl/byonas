@@ -118,7 +118,7 @@ onMounted(loadDisks)
 
     <p v-if="pools && !pools.length && !creating" class="card empty">There are no ZFS pools on this machine yet: New pool makes one.</p>
 
-    <div v-if="pools?.length" class="grid grid--pools">
+    <div v-if="pools?.length" class="cards cards--pools">
       <article v-for="p in pools" :key="p.name" class="card">
         <header class="card__head">
           <h2>{{ p.name }}</h2>

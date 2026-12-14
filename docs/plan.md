@@ -104,7 +104,9 @@ small agent on each machine.
   `lsblk --json`, the Docker socket and systemd over D-Bus.
 - **byonas-web**: runs as user `byonas`, serves HTTPS and the embedded Vue app, handles login and
   sessions, and asks byonasd for everything privileged.
-- **Frontend**: Vue 3 with Vite, the same stack as Misiv.
+- **Frontend**: Vue 3 with Vite, Tailwind CSS v4 and shadcn-vue, the same stack as ezinvoice. The
+  pages move over one by one; until then the old stylesheet sits in its own cascade layer under
+  the Tailwind utilities.
 - **Packaging**: `.deb` with systemd units for both, built in Gitea Actions.
 
 ## Development

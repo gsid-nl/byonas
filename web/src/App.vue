@@ -19,6 +19,11 @@ import Icon from './Icon.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
 import NotesMenu from './NotesMenu.vue'
 import UserMenu from './UserMenu.vue'
+import AppNav from './AppNav.vue'
+import { SECTIONS } from './sections'
+import { Menu } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { go, route } from './nav'
 
 // undefined while the session is being checked, null when logged out.
@@ -27,18 +32,7 @@ const name = ref('') // the full name, when the account has one
 const readOnly = ref(false)
 const error = ref('')
 type Page = 'overview' | 'storage' | 'disks' | 'shares' | 'backups' | 'cloud' | 'apps' | 'alerts' | 'system' | 'profile' | 'passkeys' | 'about'
-const tabs: { id: Page; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'storage', label: 'Storage' },
-  { id: 'disks', label: 'Disks' },
-  { id: 'shares', label: 'Shares' },
-  { id: 'backups', label: 'Backups' },
-  { id: 'cloud', label: 'Cloud' },
-  { id: 'apps', label: 'Apps' },
-  { id: 'alerts', label: 'Alerts' },
-  { id: 'system', label: 'System' },
-]
-const PAGES: Page[] = [...tabs.map((t) => t.id), 'profile', 'passkeys', 'about']
+const PAGES: Page[] = [...SECTIONS.map((t) => t.id), 'profile', 'passkeys', 'about']
 // The page in the URL hash; the overview when it names none.
 const page = computed<Page>(() => (PAGES.includes(route.value.page as Page) ? (route.value.page as Page) : 'overview'))
 
@@ -89,6 +83,16 @@ onMounted(() => {
   keepNetwork()
   check()
 })
+
+// The slide-out menu on a phone closes once a page is picked.
+const menuOpen = ref(false)
+function pick(p: Page) {
+  menuOpen.value = false
+  go(p)
+}
+
+const READ_ONLY =
+  'byonas shows everything but changes nothing: every change is refused. To allow changes, remove -read-only from /etc/default/byonasd and restart byonasd.'
 </script>
 
 <template>
@@ -103,34 +107,51 @@ onMounted(() => {
     </section>
   </main>
   <LoginForm v-else-if="user === null" @done="loggedIn" />
-  <template v-else-if="user">
-    <header class="topbar">
-      <BrandName />
-      <nav class="tabs" aria-label="Sections">
-        <button
-          v-for="t in tabs"
-          :key="t.id"
-          type="button"
-          class="tab"
-          :aria-current="page === t.id ? 'page' : undefined"
-          @click="go(t.id)"
-        >
-          {{ t.label }}
-        </button>
-      </nav>
-      <div class="topbar__end">
-        <span
-          v-if="readOnly"
-          class="badge info"
-          title="byonas shows everything but changes nothing: every change is refused. To allow changes, remove -read-only from /etc/default/byonasd and restart byonasd."
+  <div v-else-if="user" class="md:flex md:min-h-screen">
+    <!-- A wide screen: the sections in a sidebar. -->
+    <aside class="sticky top-0 hidden h-screen w-60 shrink-0 flex-col gap-6 overflow-y-auto border-r bg-card px-3 py-5 md:flex">
+      <div class="flex items-center justify-between gap-2 pl-2">
+        <Button variant="ghost" class="h-auto px-1.5 py-0.5" aria-label="byonas, overview" @click="go('overview')"><BrandName /></Button>
+        <NotesMenu @overview="go('overview')" @unauthorized="user = null" />
+      </div>
+      <AppNav :current="page" @go="go" />
+      <div class="mt-auto grid gap-3 border-t pt-4">
+        <span v-if="readOnly" class="w-fit rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-accent-foreground" :title="READ_ONLY"
           >Read-only</span
         >
         <ThemeSwitch />
-        <NotesMenu @overview="go('overview')" @unauthorized="user = null" />
         <UserMenu :user="user" :name="name" @go="go" @logout="doLogout" />
       </div>
+    </aside>
+
+    <!-- A phone: a header with the menu behind a button. -->
+    <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-card px-2 md:hidden">
+      <Sheet v-model:open="menuOpen">
+        <SheetTrigger class="inline-flex size-10 items-center justify-center rounded-lg hover:bg-muted" aria-label="Menu">
+          <Menu class="size-5" aria-hidden="true" />
+        </SheetTrigger>
+        <SheetContent side="left" class="w-72 gap-6 px-3 py-5">
+          <SheetHeader class="p-0 pl-2">
+            <SheetTitle><BrandName /></SheetTitle>
+            <SheetDescription class="sr-only">The sections of byonas</SheetDescription>
+          </SheetHeader>
+          <AppNav :current="page" @go="pick" />
+          <div class="mt-auto grid gap-3 border-t pt-4">
+            <span v-if="readOnly" class="w-fit rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-accent-foreground" :title="READ_ONLY"
+              >Read-only</span
+            >
+            <ThemeSwitch />
+          </div>
+        </SheetContent>
+      </Sheet>
+      <Button variant="ghost" class="h-auto px-1.5 py-0.5" aria-label="byonas, overview" @click="go('overview')"><BrandName /></Button>
+      <div class="ml-auto flex items-center gap-1">
+        <NotesMenu @overview="go('overview')" @unauthorized="user = null" />
+        <UserMenu compact :user="user" :name="name" @go="go" @logout="doLogout" />
+      </div>
     </header>
-    <main class="page">
+
+    <main class="page min-w-0 flex-1">
       <OverviewPage v-if="page === 'overview'" @unauthorized="user = null" />
       <StoragePage v-else-if="page === 'storage'" @unauthorized="user = null" />
       <DisksPage v-else-if="page === 'disks'" @unauthorized="user = null" />
@@ -144,5 +165,5 @@ onMounted(() => {
       <AboutPage v-else-if="page === 'about'" @unauthorized="user = null" />
       <PasskeysPage v-else @unauthorized="user = null" />
     </main>
-  </template>
+  </div>
 </template>

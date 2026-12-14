@@ -160,7 +160,7 @@ useLive(load, 15_000)
   <p v-if="disks && !disks.length" class="card empty">No disks found.</p>
   <p v-else-if="!disks && !error" class="muted">Reading the disks…</p>
 
-  <div v-if="disks?.length" class="grid grid--pools">
+  <div v-if="disks?.length" class="cards cards--pools">
     <article v-for="d in disks" :key="d.name" class="card">
       <header class="card__head">
         <h2>{{ d.name }}</h2>
