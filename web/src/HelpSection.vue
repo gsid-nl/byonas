@@ -31,12 +31,36 @@ const label = computed(() => `What is ${props.title.toLowerCase()}?`)
 </script>
 
 <template>
-  <div :class="['helpsec', { 'helpsec--active': active && beside }]" @focusin="activate" @pointerdown="activate">
-    <button v-if="ctx && slots.help" type="button" class="helpsec__q" :aria-expanded="shown" :aria-label="label" :title="label" @click="toggle">?</button>
+  <div
+    :class="[
+      'relative grid min-w-0 gap-2.5',
+      { 'before:absolute before:inset-y-0 before:-left-3.5 before:w-[3px] before:rounded-sm before:bg-primary': active && beside },
+    ]"
+    @focusin="activate"
+    @pointerdown="activate"
+  >
+    <button
+      v-if="ctx && slots.help"
+      type="button"
+      data-slot="help-toggle"
+      class="absolute -top-0.5 right-0 z-10 grid size-5.5 place-items-center rounded-full border bg-card text-xs font-bold text-muted-foreground hover:border-primary hover:text-primary aria-expanded:border-primary aria-expanded:text-primary"
+      :aria-expanded="shown"
+      :aria-label="label"
+      :title="label"
+      @click="toggle"
+    >
+      ?
+    </button>
     <slot />
     <Teleport v-if="shown && slots.help" :to="ctx?.target.value ?? 'body'" :disabled="!beside">
-      <div :class="['help', { 'help--inline': ctx && !beside }]">
-        <h3 v-if="beside" class="help__title">{{ title }}</h3>
+      <!-- help--inline stays as a hook for ChoiceDetail until that moves over. -->
+      <div
+        :class="[
+          'grid min-w-0 gap-2.5 duration-150 animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none',
+          { 'help--inline rounded-lg border bg-muted px-3.5 py-3 text-sm': ctx && !beside },
+        ]"
+      >
+        <h3 v-if="beside" class="text-base font-semibold">{{ title }}</h3>
         <slot name="help" />
       </div>
     </Teleport>

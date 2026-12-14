@@ -19,11 +19,26 @@ import {
   type Pairing,
   type RestoreRun,
 } from './api'
+import { Copy, Download, Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
+import MeterBar from './components/MeterBar.vue'
+import Notice from './components/Notice.vue'
+import PageHead from './components/PageHead.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import EditDialog from './EditDialog.vue'
 import FolderPicker from './FolderPicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
-import Icon from './Icon.vue'
 import InstallButton from './InstallButton.vue'
 import OffsiteCard from './OffsiteCard.vue'
 import RestoreDialog from './RestoreDialog.vue'
@@ -128,6 +143,9 @@ async function remove() {
 
 const host = window.location.hostname
 
+// A line under a cell's main text; cn lets a colour replace the grey.
+const sub = 'block text-xs font-normal text-muted-foreground'
+
 const agent = (name: string): AgentInfo | undefined => status.value?.agents[name]
 
 // canBrowse: the agent lists its folders, and is there to do it.
@@ -203,12 +221,12 @@ async function backupNow(name: string) {
 
 // agentState says whether the agent is there: it checks in every minute.
 function agentState(a: AgentInfo): { text: string; cls: string } {
-  if (a.running && a.stopping) return { text: 'Stopping the backup…', cls: 'warn-text' }
-  if (a.running) return { text: `Backing up for ${duration(Math.max(60, Date.now() / 1000 - unix(a.running)))}`, cls: 'ok' }
-  if (a.run_now) return { text: 'Backs up at its next check-in', cls: 'muted' }
-  if (!a.seen) return { text: 'Agent not seen since byonas restarted', cls: 'muted' }
-  if (Date.now() - Date.parse(a.seen) < 3 * 60_000) return { text: 'Agent online', cls: 'muted' }
-  return { text: `Agent last seen ${ago(unix(a.seen))}`, cls: 'warn-text' }
+  if (a.running && a.stopping) return { text: 'Stopping the backup…', cls: 'text-warn' }
+  if (a.running) return { text: `Backing up for ${duration(Math.max(60, Date.now() / 1000 - unix(a.running)))}`, cls: 'text-ok' }
+  if (a.run_now) return { text: 'Backs up at its next check-in', cls: 'text-muted-foreground' }
+  if (!a.seen) return { text: 'Agent not seen since byonas restarted', cls: 'text-muted-foreground' }
+  if (Date.now() - Date.parse(a.seen) < 3 * 60_000) return { text: 'Agent online', cls: 'text-muted-foreground' }
+  return { text: `Agent last seen ${ago(unix(a.seen))}`, cls: 'text-warn' }
 }
 
 // progressText is restic's progress in words: while it still scans, the
@@ -275,7 +293,7 @@ async function copy(text: string) {
   await navigator.clipboard.writeText(text)
 }
 
-function badge(m: BackupMachine): { text: string; cls: string } {
+function badge(m: BackupMachine): { text: string; cls: StateKind } {
   if (!m.last && agent(m.name)?.running) return { text: 'First backup', cls: 'info' }
   const none = m.sent ? 'Not finished yet' : 'No backup yet'
   switch (m.state) {
@@ -303,340 +321,349 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Backups</h1>
-      <p>
-        The other machines in the house back up to the NAS: laptops, desktops, a work PC. Each machine gets its own account
-        and repository. It can add backups but never remove or change them, so a machine that is hacked or hit by
-        ransomware cannot take its backups with it. byonas keeps a key of its own to every repository: it shows how each
-        machine is doing, mails when one stops backing up, and removes old backups once a day. Further down, the NAS itself
-        gets a copy somewhere else.
-      </p>
-    </div>
-  </header>
+  <PageHead title="Backups">
+    <p class="text-muted-foreground">
+      The other machines in the house back up to the NAS: laptops, desktops, a work PC. Each machine gets its own account and repository. It can add
+      backups but never remove or change them, so a machine that is hacked or hit by ransomware cannot take its backups with it. byonas keeps a key of
+      its own to every repository: it shows how each machine is doing, mails when one stops backing up, and removes old backups once a day. Further
+      down, the NAS itself gets a copy somewhere else.
+    </p>
+  </PageHead>
 
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <Notice v-if="error" kind="bad">{{ error }}</Notice>
 
-  <div v-if="status && !status.installed" class="callout callout--warn">
+  <Notice v-if="status && !status.installed" kind="warn">
     <p>restic's REST server is not installed. Debian has it: restic-rest-server, with restic itself for the retention.</p>
     <InstallButton name="restic-rest-server" @done="load">restic-rest-server restic</InstallButton>
-  </div>
+  </Notice>
 
-  <section v-else-if="status && !status.dir" class="card">
-    <header class="card__head">
-      <div>
-        <h2>Set up backups</h2>
-        <p class="muted small">Pick where the backups go. byonas writes /etc/default/restic-rest-server and starts the server.</p>
-      </div>
-    </header>
-    <form class="stack" @submit.prevent="setup">
-      <label class="field">
-        Folder for the backups
-        <input v-model.trim="dir" class="mono" list="backup-folders" required pattern="/.+" placeholder="for example: /tank/backups" spellcheck="false" />
-      </label>
-      <datalist id="backup-folders">
-        <option v-for="f in folders" :key="f" :value="f" />
-      </datalist>
-      <p class="muted small">
-        A dataset of its own is best: give it a quota so backups cannot fill the pool, and snapshots on top for extra
-        safety. Create it on the Storage page first. Not under /home, /etc or /tmp: the server's systemd unit keeps it out
-        of those.
-      </p>
-      <pre v-if="setupError" class="error console">{{ setupError }}</pre>
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy === 'setup'">{{ busy === 'setup' ? 'Setting up…' : 'Set up' }}</button>
-      </div>
-    </form>
-  </section>
+  <Card v-else-if="status && !status.dir">
+    <CardHeader class="border-b">
+      <CardTitle class="font-semibold">Set up backups</CardTitle>
+      <CardDescription>Pick where the backups go. byonas writes /etc/default/restic-rest-server and starts the server.</CardDescription>
+    </CardHeader>
+    <CardContent>
+      <form class="grid gap-4" @submit.prevent="setup">
+        <FormField label="Folder for the backups">
+          <Input v-model.trim="dir" class="font-mono" list="backup-folders" required pattern="/.+" placeholder="for example: /tank/backups" spellcheck="false" />
+          <template #hint>
+            A dataset of its own is best: give it a quota so backups cannot fill the pool, and snapshots on top for extra safety. Create it on the
+            Storage page first. Not under /home, /etc or /tmp: the server's systemd unit keeps it out of those.
+          </template>
+        </FormField>
+        <datalist id="backup-folders">
+          <option v-for="f in folders" :key="f" :value="f" />
+        </datalist>
+        <LogView v-if="setupError" class="text-bad">{{ setupError }}</LogView>
+        <div>
+          <Button type="submit" :disabled="busy === 'setup'">{{ busy === 'setup' ? 'Setting up…' : 'Set up' }}</Button>
+        </div>
+      </form>
+    </CardContent>
+  </Card>
 
   <template v-else-if="status">
-    <p v-if="!status.byonas" class="callout callout--warn">
-      restic-rest-server was set up by hand (/etc/default/restic-rest-server): byonas shows the machines but leaves its
-      settings alone, and cannot add machines.
-    </p>
-    <p v-else-if="!status.running" class="callout callout--warn">
-      restic-rest-server is not running, so no machine can back up. See System &gt; Services for its log.
-    </p>
+    <Notice v-if="!status.byonas" kind="warn">
+      restic-rest-server was set up by hand (/etc/default/restic-rest-server): byonas shows the machines but leaves its settings alone, and cannot add
+      machines.
+    </Notice>
+    <Notice v-else-if="!status.running" kind="warn">restic-rest-server is not running, so no machine can back up. See System &gt; Services for its log.</Notice>
 
-    <section class="card">
-      <header class="card__head">
-        <div>
-          <h2>Machines</h2>
-          <p class="muted small">
-            In <span class="mono">{{ status.dir }}</span>, served at
-            <span class="mono">https://{{ host }}:{{ status.port }}</span>.
-            byonas keeps {{ status.retention }}.
-          </p>
-        </div>
-        <div class="actions">
-          <button type="button" :disabled="!status.byonas || !!busy" @click="adding = { name: '', how: 'agent', error: '' }"><Icon name="plus" />Add machine</button>
-        </div>
-      </header>
-      <div v-if="status.machines.length" class="table-wrap">
-        <table class="machines">
-          <thead>
-            <tr>
-              <th scope="col">Machine</th>
-              <th scope="col">Last backup</th>
-              <th scope="col">Status</th>
-              <th scope="col">Size</th>
-              <th scope="col"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="m in status.machines" :key="m.name">
-              <th scope="row">
-                {{ m.name }}
-                <span v-if="!m.access" class="sub">No account: its backups stay, it cannot add new ones.</span>
-                <span v-if="agent(m.name)" :class="['sub', agentState(agent(m.name)!).cls]">{{ agentState(agent(m.name)!).text }}</span>
-                <span v-if="agent(m.name)" class="sub" :title="agent(m.name)!.settings.paths.join('\n')">
-                  {{ plural(agent(m.name)!.settings.paths.length, 'folder') }}, every {{ agent(m.name)!.settings.every_hours }} h
+    <Card class="gap-0 pb-0">
+      <CardHeader class="border-b">
+        <CardTitle class="font-semibold">Machines</CardTitle>
+        <CardDescription>
+          In <span class="font-mono">{{ status.dir }}</span>, served at <span class="font-mono break-all">https://{{ host }}:{{ status.port }}</span>. byonas
+          keeps {{ status.retention }}.
+        </CardDescription>
+        <CardAction>
+          <Button variant="outline" :disabled="!status.byonas || !!busy" @click="adding = { name: '', how: 'agent', error: '' }"><Plus />Add machine</Button>
+        </CardAction>
+      </CardHeader>
+
+      <!-- On a phone every machine is a block of its own instead of a row. -->
+      <Table v-if="status.machines.length" class="max-md:block">
+        <TableHeader class="max-md:hidden">
+          <TableRow>
+            <TableHead>Machine</TableHead>
+            <TableHead class="w-full">Last backup</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead class="text-right">Size</TableHead>
+            <TableHead><span class="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody class="max-md:block">
+          <TableRow
+            v-for="m in status.machines"
+            :key="m.name"
+            class="align-top max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-2 max-md:p-4 [&>td]:align-top max-md:[&>td]:p-0!"
+          >
+            <TableCell>
+              <span class="font-semibold">{{ m.name }}</span>
+              <span v-if="!m.access" :class="sub">No account: its backups stay, it cannot add new ones.</span>
+              <span v-if="agent(m.name)" :class="cn(sub, agentState(agent(m.name)!).cls)">{{ agentState(agent(m.name)!).text }}</span>
+              <span v-if="agent(m.name)" :class="sub" :title="agent(m.name)!.settings.paths.join('\n')">
+                {{ plural(agent(m.name)!.settings.paths.length, 'folder') }}, every {{ agent(m.name)!.settings.every_hours }} h
+              </span>
+            </TableCell>
+            <TableCell class="grid gap-1 max-md:col-span-2">
+              <template v-if="m.last">
+                <span :title="new Date(m.last.time).toLocaleString()">{{ ago(unix(m.last.time)) }}</span>
+                <span v-if="m.last.summary" :class="sub">
+                  {{ m.last.summary.files_new + m.last.summary.files_changed }} files new or changed, {{ bytes(m.last.summary.data_added) }} added<template
+                    v-if="m.last.duration"
+                    >, took {{ duration(m.last.duration) }}</template
+                  >
                 </span>
-              </th>
-              <td>
-                <template v-if="m.last">
-                  <span :title="new Date(m.last.time).toLocaleString()">{{ ago(unix(m.last.time)) }}</span>
-                  <span v-if="m.last.summary" class="sub">
-                    {{ m.last.summary.files_new + m.last.summary.files_changed }} files new or changed,
-                    {{ bytes(m.last.summary.data_added) }} added<template v-if="m.last.duration">, took {{ duration(m.last.duration) }}</template>
-                  </span>
-                  <span class="sub">{{ m.snapshots }} backups kept</span>
-                </template>
-                <div v-if="agent(m.name)?.progress" class="meter backup-progress">
-                  <div class="bar" role="progressbar" :aria-valuenow="Math.round(agent(m.name)!.progress!.percent)" aria-valuemin="0" aria-valuemax="100" :aria-label="`Backup of ${m.name}`">
-                    <div class="bar__fill" :style="{ width: `${agent(m.name)!.progress!.percent}%` }" />
-                  </div>
-                  <span class="bar__text">{{ progressText(agent(m.name)!.progress!) }}</span>
-                  <span v-if="agent(m.name)!.progress!.current_files?.length" class="sub mono" :title="agent(m.name)!.progress!.current_files!.join('\n')">
-                    {{ agent(m.name)!.progress!.current_files![0] }}
-                  </span>
-                </div>
-                <template v-if="!agent(m.name)?.running">
-                  <span v-if="agent(m.name)?.last?.stopped" class="sub warn-text">
-                    Last backup stopped {{ ago(unix(agent(m.name)!.last!.end)) }}; the next starts on schedule, or with Back up now
-                  </span>
-                  <span v-else-if="agent(m.name)?.last?.error" :class="['sub', agent(m.name)!.last!.ok ? 'warn-text' : 'bad-text']">
-                    {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ clean(agent(m.name)!.last!.error!) }}
-                  </span>
-                  <span v-else-if="m.error" class="sub bad-text">{{ m.error }}</span>
-                  <span v-else-if="!m.last && m.sent" class="sub">The first backup did not finish: {{ bytes(m.sent) }} sent so far, the next one goes on from there.</span>
-                  <span v-else-if="!m.last" class="muted">Added {{ ago(unix(m.created)) }}, nothing yet</span>
-                </template>
-                <template v-if="agent(m.name)?.restore_pending">
-                  <span class="sub">Restore of <span class="mono">{{ agent(m.name)!.restore_pending!.path }}</span> waits for the agent</span>
-                </template>
-                <div v-else-if="agent(m.name)?.restore && !agent(m.name)!.restore!.end" class="meter backup-progress">
-                  <div class="bar" role="progressbar" :aria-valuenow="Math.round(agent(m.name)!.restore!.progress?.percent ?? 0)" aria-valuemin="0" aria-valuemax="100" :aria-label="`Restore on ${m.name}`">
-                    <div class="bar__fill" :style="{ width: `${agent(m.name)!.restore!.progress?.percent ?? 0}%` }" />
-                  </div>
-                  <span class="bar__text">{{ restoreText(agent(m.name)!.restore!) }}</span>
-                </div>
-                <template v-else-if="recentRestore(agent(m.name)?.restore)">
-                  <span v-if="agent(m.name)!.restore!.ok" class="sub">
-                    Restored <span class="mono">{{ agent(m.name)!.restore!.path }}</span> into
-                    <span class="mono">{{ agent(m.name)!.restore!.target }}</span> {{ ago(unix(agent(m.name)!.restore!.end!)) }}:
-                    {{ plural(agent(m.name)!.restore!.files, 'file') }}, {{ bytes(agent(m.name)!.restore!.bytes) }}
-                  </span>
-                  <span v-else class="sub bad-text">
-                    Restore of <span class="mono">{{ agent(m.name)!.restore!.path }}</span> failed: {{ clean(agent(m.name)!.restore!.error ?? '') }}
-                  </span>
-                </template>
-              </td>
-              <td>
-                <span :class="['badge', badge(m).cls]">{{ badge(m).text }}</span>
-              </td>
-              <td class="nowrap">{{ m.size ? bytes(m.size) : '' }}</td>
-              <td class="row-actions nowrap">
+                <span :class="sub">{{ m.snapshots }} backups kept</span>
+              </template>
+              <div v-if="agent(m.name)?.progress" class="grid gap-1">
+                <MeterBar :value="agent(m.name)!.progress!.percent" :full="101" :label="`Backup of ${m.name}`">{{ progressText(agent(m.name)!.progress!) }}</MeterBar>
+                <span
+                  v-if="agent(m.name)!.progress!.current_files?.length"
+                  :class="cn(sub, 'truncate font-mono')"
+                  :title="agent(m.name)!.progress!.current_files!.join('\n')"
+                >
+                  {{ agent(m.name)!.progress!.current_files![0] }}
+                </span>
+              </div>
+              <template v-if="!agent(m.name)?.running">
+                <span v-if="agent(m.name)?.last?.stopped" :class="cn(sub, 'text-warn')">
+                  Last backup stopped {{ ago(unix(agent(m.name)!.last!.end)) }}; the next starts on schedule, or with Back up now
+                </span>
+                <span v-else-if="agent(m.name)?.last?.error" :class="cn(sub, agent(m.name)!.last!.ok ? 'text-warn' : 'text-bad')">
+                  {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ clean(agent(m.name)!.last!.error!) }}
+                </span>
+                <span v-else-if="m.error" :class="cn(sub, 'text-bad')">{{ m.error }}</span>
+                <span v-else-if="!m.last && m.sent" :class="sub">The first backup did not finish: {{ bytes(m.sent) }} sent so far, the next one goes on from there.</span>
+                <span v-else-if="!m.last" class="text-muted-foreground">Added {{ ago(unix(m.created)) }}, nothing yet</span>
+              </template>
+              <span v-if="agent(m.name)?.restore_pending" :class="sub">
+                Restore of <span class="font-mono">{{ agent(m.name)!.restore_pending!.path }}</span> waits for the agent
+              </span>
+              <MeterBar
+                v-else-if="agent(m.name)?.restore && !agent(m.name)!.restore!.end"
+                :value="agent(m.name)!.restore!.progress?.percent ?? 0"
+                :full="101"
+                :label="`Restore on ${m.name}`"
+              >
+                {{ restoreText(agent(m.name)!.restore!) }}
+              </MeterBar>
+              <template v-else-if="recentRestore(agent(m.name)?.restore)">
+                <span v-if="agent(m.name)!.restore!.ok" :class="sub">
+                  Restored <span class="font-mono">{{ agent(m.name)!.restore!.path }}</span> into <span class="font-mono">{{ agent(m.name)!.restore!.target }}</span>
+                  {{ ago(unix(agent(m.name)!.restore!.end!)) }}: {{ plural(agent(m.name)!.restore!.files, 'file') }}, {{ bytes(agent(m.name)!.restore!.bytes) }}
+                </span>
+                <span v-else :class="cn(sub, 'text-bad')">
+                  Restore of <span class="font-mono">{{ agent(m.name)!.restore!.path }}</span> failed: {{ clean(agent(m.name)!.restore!.error ?? '') }}
+                </span>
+              </template>
+            </TableCell>
+            <TableCell class="max-md:col-start-2 max-md:row-start-1">
+              <StateBadge :kind="badge(m).cls">{{ badge(m).text }}</StateBadge>
+            </TableCell>
+            <TableCell class="text-right whitespace-nowrap tabular-nums max-md:col-span-2 max-md:text-left max-md:text-xs max-md:text-muted-foreground">
+              <template v-if="m.size"><span class="md:hidden">Size </span>{{ bytes(m.size) }}</template>
+            </TableCell>
+            <TableCell class="max-md:col-span-2">
+              <div class="flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-start">
                 <template v-if="agent(m.name)">
-                  <button
+                  <Button
                     v-if="agent(m.name)!.running && agent(m.name)!.features.includes('stop')"
-                    type="button"
-                    class="ghost compact"
+                    variant="ghost"
+                    size="sm"
                     :disabled="!!busy || agent(m.name)!.stopping"
                     @click="stop(m.name)"
                   >
                     {{ agent(m.name)!.stopping ? 'Stopping…' : 'Stop' }}
-                  </button>
-                  <button v-else type="button" class="ghost compact" :disabled="!!busy || !!agent(m.name)!.running" @click="backupNow(m.name)">Back up now</button>
-                  <button type="button" class="ghost compact" :disabled="!!busy" @click="startSettings(m.name)">Settings</button>
+                  </Button>
+                  <Button v-else variant="ghost" size="sm" :disabled="!!busy || !!agent(m.name)!.running" @click="backupNow(m.name)">Back up now</Button>
+                  <Button variant="ghost" size="sm" :disabled="!!busy" @click="startSettings(m.name)">Settings</Button>
                 </template>
-                <button v-if="m.snapshots" type="button" class="ghost compact" :disabled="!!busy" @click="restoreFrom = m.name">Restore</button>
-                <button type="button" class="ghost compact" :disabled="!status.byonas || !!busy" @click="removing = { machine: m, data: false, error: '' }">Remove</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else class="empty">No machine backs up to the NAS yet: Add machine makes an account and a repository for one.</p>
-      <p v-for="p in status.pairings" :key="p.code" class="muted small">
-        Waiting for {{ p.name }} to pair: code <span class="mono">{{ p.code }}</span>, valid until {{ new Date(p.expires).toLocaleTimeString() }}.
+                <Button v-if="m.snapshots" variant="ghost" size="sm" :disabled="!!busy" @click="restoreFrom = m.name">Restore</Button>
+                <Button variant="ghost" size="sm" :disabled="!status.byonas || !!busy" @click="removing = { machine: m, data: false, error: '' }">Remove</Button>
+              </div>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      <p v-else class="p-8 text-center text-muted-foreground">No machine backs up to the NAS yet: Add machine makes an account and a repository for one.</p>
+      <p v-for="p in status.pairings" :key="p.code" class="border-t px-4 py-3 text-sm text-muted-foreground">
+        Waiting for {{ p.name }} to pair: code <span class="font-mono">{{ p.code }}</span>, valid until {{ new Date(p.expires).toLocaleTimeString() }}.
       </p>
-    </section>
+    </Card>
   </template>
 
   <OffsiteCard @unauthorized="emit('unauthorized')" />
 
   <EditDialog v-if="adding" title="Add machine" subtitle="An account and a repository on the NAS" @close="adding = null">
-    <form class="modal__body" @submit.prevent="add">
+    <form class="p-5" @submit.prevent="add">
       <HelpForm>
         <template #intro>
           <p>byonas makes an account for the machine and a repository for its backups, and shows the passwords once.</p>
         </template>
         <HelpSection title="Name">
-          <label class="field">
-            Name
-            <input v-model.trim="adding.name" class="mono" required pattern="[a-z0-9][a-z0-9\-]{0,31}" placeholder="for example: laptop-guido" spellcheck="false" />
-          </label>
+          <FormField label="Name">
+            <Input v-model.trim="adding.name" class="font-mono" required pattern="[a-z0-9][a-z0-9\-]{0,31}" placeholder="for example: laptop-guido" spellcheck="false" />
+          </FormField>
           <template #help>
             <p>Lowercase letters, digits and dashes. The machine's own host name is a good choice.</p>
           </template>
         </HelpSection>
         <HelpSection title="How">
-          <fieldset class="field">
-            <legend>How it backs up</legend>
-            <label class="check"><input v-model="adding.how" type="radio" value="agent" /> With the byonas agent</label>
-            <label class="check"><input v-model="adding.how" type="radio" value="manual" /> By hand, with restic</label>
+          <fieldset class="grid gap-2.5">
+            <legend class="mb-2 text-sm font-medium">How it backs up</legend>
+            <RadioGroup v-model="adding.how" class="gap-2.5">
+              <label class="flex items-center gap-2 text-sm"><RadioGroupItem value="agent" /> With the byonas agent</label>
+              <label class="flex items-center gap-2 text-sm"><RadioGroupItem value="manual" /> By hand, with restic</label>
+            </RadioGroup>
           </fieldset>
           <template #help>
             <p v-if="adding.how === 'agent'">
-              The agent runs on the machine as a service: byonas tells it what to back up and when, and shows how it goes. You
-              get a code and the commands to install it. Linux for now; Windows and macOS follow.
+              The agent runs on the machine as a service: byonas tells it what to back up and when, and shows how it goes. You get a code and the commands to
+              install it. Linux for now; Windows and macOS follow.
             </p>
             <p v-else>byonas shows the repository and passwords once; you run restic on the machine yourself.</p>
           </template>
         </HelpSection>
-        <pre v-if="adding.error" class="error console">{{ adding.error }}</pre>
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="busy === 'add'">{{ busy === 'add' ? 'Adding…' : adding.how === 'agent' ? 'Get a code' : 'Add' }}</button>
-          <button type="button" class="ghost" @click="adding = null">Cancel</button>
+        <LogView v-if="adding.error" class="text-bad">{{ adding.error }}</LogView>
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" :disabled="busy === 'add'">{{ busy === 'add' ? 'Adding…' : adding.how === 'agent' ? 'Get a code' : 'Add' }}</Button>
+          <Button type="button" variant="ghost" @click="adding = null">Cancel</Button>
         </div>
       </HelpForm>
     </form>
   </EditDialog>
 
-  <EditDialog v-if="pairing" :title="`Pair ${pairing.name}`" :subtitle="`Code ${pairing.code}, valid until ${new Date(pairing.expires).toLocaleTimeString()}`" @close="pairing = null">
-    <div class="modal__body stack">
+  <EditDialog
+    v-if="pairing"
+    :title="`Pair ${pairing.name}`"
+    :subtitle="`Code ${pairing.code}, valid until ${new Date(pairing.expires).toLocaleTimeString()}`"
+    @close="pairing = null"
+  >
+    <div class="grid gap-4 p-5">
       <p>On {{ pairing.name }}, a Linux machine, in a terminal:</p>
-      <label class="field">
-        Processor
-        <select v-model="arch">
+      <FormField label="Processor">
+        <NativeSelect v-model="arch" class="w-full sm:w-fit">
           <option value="amd64">Intel or AMD (x86-64)</option>
           <option value="arm64">ARM (64-bit, such as a Raspberry Pi 4 or 5)</option>
-        </select>
-      </label>
-      <pre v-if="installCommands" class="console">{{ installCommands }}</pre>
-      <p v-else class="callout callout--warn">This byonas has no agent for that processor.</p>
-      <div class="form-row">
-        <button type="button" class="compact" :disabled="!installCommands" @click="copy(installCommands)">Copy</button>
+        </NativeSelect>
+      </FormField>
+      <LogView v-if="installCommands">{{ installCommands }}</LogView>
+      <Notice v-else kind="warn">This byonas has no agent for that processor.</Notice>
+      <div>
+        <Button variant="outline" size="sm" :disabled="!installCommands" @click="copy(installCommands)"><Copy />Copy</Button>
       </div>
-      <p class="muted small">
-        sha256sum checks that the download is the agent this NAS offers<template v-if="pairing.fingerprint">, and the agent
-        pins the NAS's self-signed certificate by its fingerprint</template>. The agent pairs, installs itself as the service
-        byonas-agent with low priority, and starts the first backup within a minute. The machine then shows up here.
+      <p class="text-sm text-muted-foreground">
+        sha256sum checks that the download is the agent this NAS offers<template v-if="pairing.fingerprint"
+          >, and the agent pins the NAS's self-signed certificate by its fingerprint</template
+        >. The agent pairs, installs itself as the service byonas-agent with low priority, and starts the first backup within a minute. The machine then
+        shows up here.
       </p>
-      <div class="form-row">
-        <button type="button" class="primary" @click="pairing = null">Done</button>
+      <div>
+        <Button @click="pairing = null">Done</Button>
       </div>
     </div>
   </EditDialog>
 
   <EditDialog v-if="editing" :title="`What ${editing.name} backs up`" subtitle="The agent gets this within a minute" @close="editing = null">
-    <form class="modal__body" @submit.prevent="saveSettings">
+    <form class="p-5" @submit.prevent="saveSettings">
       <HelpForm>
         <HelpSection title="Folders">
           <template v-if="editing.tree">
-            <FolderPicker
-              v-model:paths="pathList"
-              v-model:excludes="excludeList"
-              :machine="editing.name"
-              :os="agent(editing.name)!.os"
-              @unauthorized="emit('unauthorized')"
-            />
-            <p class="muted small">{{ pathList.length ? `Backed up: ${pathList.join(', ')}` : 'Nothing ticked yet: tick at least one folder.' }}</p>
-            <div class="form-row">
-              <button type="button" class="ghost compact" @click="editing.tree = false">Type the folders instead</button>
+            <FolderPicker v-model:paths="pathList" v-model:excludes="excludeList" :machine="editing.name" :os="agent(editing.name)!.os" @unauthorized="emit('unauthorized')" />
+            <p class="text-sm text-muted-foreground">{{ pathList.length ? `Backed up: ${pathList.join(', ')}` : 'Nothing ticked yet: tick at least one folder.' }}</p>
+            <div>
+              <Button type="button" variant="ghost" size="sm" @click="editing.tree = false">Type the folders instead</Button>
             </div>
           </template>
           <template v-else>
-            <label class="field">
-              Folders, one per line
-              <textarea v-model="editing.paths" class="mono" rows="4" spellcheck="false" required />
-            </label>
-            <div v-if="canBrowse(editing.name)" class="form-row">
-              <button type="button" class="ghost compact" @click="editing.tree = true">Pick from the folders of {{ editing.name }}</button>
+            <FormField label="Folders, one per line">
+              <Textarea v-model="editing.paths" class="font-mono" rows="4" spellcheck="false" required />
+            </FormField>
+            <div v-if="canBrowse(editing.name)">
+              <Button type="button" variant="ghost" size="sm" @click="editing.tree = true">Pick from the folders of {{ editing.name }}</Button>
             </div>
           </template>
           <template #help>
             <p v-if="editing.tree">
-              The folders of {{ editing.name }} itself. Tick a folder to back it up with everything in it; untick a folder inside a
-              ticked one to skip it. Greyed out: skipped by a name under Skip, such as node_modules.
+              The folders of {{ editing.name }} itself. Tick a folder to back it up with everything in it; untick a folder inside a ticked one to skip it.
+              Greyed out: skipped by a name under Skip, such as node_modules.
             </p>
-            <p v-else>Everything in these folders is backed up, with the folders inside them. /home holds every user's files on Linux, C:\Users on Windows, /Users on macOS.</p>
-            <p v-if="!agent(editing.name)?.features.includes('browse')" class="muted">
+            <p v-else>
+              Everything in these folders is backed up, with the folders inside them. /home holds every user's files on Linux, C:\Users on Windows, /Users on
+              macOS.
+            </p>
+            <p v-if="!agent(editing.name)?.features.includes('browse')" class="text-muted-foreground">
               The agent on {{ editing.name }} is older than this byonas: with the new one (download it from this NAS and run
-              <code>sudo ./byonas-agent install</code> on the machine) you tick the folders in a tree instead.
+              <code class="font-mono text-xs">sudo ./byonas-agent install</code> on the machine) you tick the folders in a tree instead.
             </p>
           </template>
         </HelpSection>
         <HelpSection title="Skip">
-          <label class="field">
-            Skip, one per line
-            <textarea v-model="editing.excludes" class="mono" rows="6" spellcheck="false" />
-          </label>
+          <FormField label="Skip, one per line">
+            <Textarea v-model="editing.excludes" class="font-mono" rows="6" spellcheck="false" />
+          </FormField>
           <template #help>
-            <p>A folder you untick in the tree shows up here as its full path. restic's patterns: a name such as <code>node_modules</code> is skipped wherever it is; <code>*.iso</code> skips every ISO; a path starting with / is one folder.</p>
-            <p class="muted">Always skipped as well: folders with a CACHEDIR.TAG (caches, cargo's target) and folders with a file named .nobackup.</p>
+            <p>
+              A folder you untick in the tree shows up here as its full path. restic's patterns: a name such as <code class="font-mono text-xs">node_modules</code> is
+              skipped wherever it is; <code class="font-mono text-xs">*.iso</code> skips every ISO; a path starting with / is one folder.
+            </p>
+            <p class="text-muted-foreground">Always skipped as well: folders with a CACHEDIR.TAG (caches, cargo's target) and folders with a file named .nobackup.</p>
           </template>
         </HelpSection>
         <HelpSection title="When">
-          <label class="field">
-            Back up every (hours)
-            <input v-model.number="editing.every" type="number" min="1" max="744" required />
-          </label>
+          <FormField label="Back up every (hours)">
+            <Input v-model.number="editing.every" type="number" min="1" max="744" required class="w-32" />
+          </FormField>
           <template #help>
-            <p>A backup starts this long after the last good one, as soon as the machine is on and reaches the NAS. 24 is once a day. Only what changed is sent, so a backup after the first is quick.</p>
+            <p>
+              A backup starts this long after the last good one, as soon as the machine is on and reaches the NAS. 24 is once a day. Only what changed is sent,
+              so a backup after the first is quick.
+            </p>
           </template>
         </HelpSection>
         <HelpSection title="Upload limit">
-          <label class="field">
-            Upload limit (KiB/s, 0 for none)
-            <input v-model.number="editing.limit" type="number" min="0" required />
-          </label>
+          <FormField label="Upload limit (KiB/s, 0 for none)">
+            <Input v-model.number="editing.limit" type="number" min="0" required class="w-32" />
+          </FormField>
           <template #help>
-            <p>Caps what a backup sends, so it leaves room on the network. The agent already runs with the lowest priority for processor and disk, so the machine stays usable either way.</p>
+            <p>
+              Caps what a backup sends, so it leaves room on the network. The agent already runs with the lowest priority for processor and disk, so the
+              machine stays usable either way.
+            </p>
           </template>
         </HelpSection>
-        <pre v-if="editing.error" class="error console">{{ editing.error }}</pre>
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="busy === 'settings'">{{ busy === 'settings' ? 'Saving…' : 'Save' }}</button>
-          <button type="button" class="ghost" @click="editing = null">Cancel</button>
+        <LogView v-if="editing.error" class="text-bad">{{ editing.error }}</LogView>
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" :disabled="busy === 'settings'">{{ busy === 'settings' ? 'Saving…' : 'Save' }}</Button>
+          <Button type="button" variant="ghost" @click="editing = null">Cancel</Button>
         </div>
       </HelpForm>
     </form>
   </EditDialog>
 
   <EditDialog v-if="added" :title="`${added.name} added`" subtitle="byonas shows these passwords only now" @close="added = null">
-    <div class="modal__body stack">
+    <div class="grid gap-4 p-5">
       <p>
-        restic on the machine backs up with these settings. Keep them somewhere safe: the repository password is the only way
-        into the backups, apart from byonas's own key.
+        restic on the machine backs up with these settings. Keep them somewhere safe: the repository password is the only way into the backups, apart from
+        byonas's own key.
       </p>
-      <pre class="console">{{ settings }}</pre>
-      <div class="form-row">
-        <button type="button" class="compact" @click="copy(settings)">Copy</button>
-        <button v-if="added.certificate" type="button" class="compact" @click="downloadCert"><Icon name="download" />Certificate</button>
+      <LogView>{{ settings }}</LogView>
+      <div class="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" @click="copy(settings)"><Copy />Copy</Button>
+        <Button v-if="added.certificate" variant="outline" size="sm" @click="downloadCert"><Download />Certificate</Button>
       </div>
-      <p v-if="added.certificate" class="muted small">
-        The NAS has a self-signed certificate: save it as <span class="mono">~/.config/byonas-{{ host }}.pem</span>, so restic
-        knows it talks to this NAS. SHA-256: <span class="mono">{{ added.fingerprint }}</span>
+      <p v-if="added.certificate" class="text-sm text-muted-foreground">
+        The NAS has a self-signed certificate: save it as <span class="font-mono">~/.config/byonas-{{ host }}.pem</span>, so restic knows it talks to this NAS.
+        SHA-256: <span class="font-mono break-all">{{ added.fingerprint }}</span>
       </p>
-      <p class="muted small">
-        Then, on Linux or macOS: <code>restic backup ~</code>. A systemd timer or cron job with <code>nice -n 19 ionice -c3</code>
-        in front keeps the machine usable while it runs.
+      <p class="text-sm text-muted-foreground">
+        Then, on Linux or macOS: <code class="font-mono text-xs">restic backup ~</code>. A systemd timer or cron job with
+        <code class="font-mono text-xs">nice -n 19 ionice -c3</code> in front keeps the machine usable while it runs.
       </p>
-      <div class="form-row">
-        <button type="button" class="primary" @click="added = null">Done</button>
+      <div>
+        <Button @click="added = null">Done</Button>
       </div>
     </div>
   </EditDialog>
@@ -651,35 +678,22 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
   />
 
   <EditDialog v-if="removing" :title="`Remove ${removing.machine.name}`" @close="removing = null">
-    <form class="modal__body stack" @submit.prevent="remove">
-      <label class="check">
-        <input v-model="removing.data" type="checkbox" />
+    <form class="grid gap-4 p-5" @submit.prevent="remove">
+      <label class="flex items-center gap-2 text-sm">
+        <Checkbox v-model="removing.data" />
         Also delete its backups ({{ bytes(removing.machine.size) }}, {{ removing.machine.snapshots }} backups)
       </label>
-      <p class="muted small">
-        Without this, only its account goes: the machine can no longer back up, and its backups stay until you remove them
-        here.
+      <p class="text-sm text-muted-foreground">
+        Without this, only its account goes: the machine can no longer back up, and its backups stay until you remove them here.
       </p>
-      <p v-if="removing.data" class="callout callout--warn">The backups of {{ removing.machine.name }} are deleted for good.</p>
-      <pre v-if="removing.error" class="error console">{{ removing.error }}</pre>
-      <div class="form-row">
-        <button type="submit" :class="removing.data ? 'danger' : 'primary'" :disabled="busy === 'remove'">
+      <Notice v-if="removing.data" kind="warn">The backups of {{ removing.machine.name }} are deleted for good.</Notice>
+      <LogView v-if="removing.error" class="text-bad">{{ removing.error }}</LogView>
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" :variant="removing.data ? 'destructive' : 'default'" :disabled="busy === 'remove'">
           {{ busy === 'remove' ? 'Removing…' : removing.data ? 'Remove and delete backups' : 'Remove account' }}
-        </button>
-        <button type="button" class="ghost" @click="removing = null">Cancel</button>
+        </Button>
+        <Button type="button" variant="ghost" @click="removing = null">Cancel</Button>
       </div>
     </form>
   </EditDialog>
 </template>
-
-<style scoped>
-/* A row has lines of different length in each cell: all start at the top. */
-.machines td,
-.machines th[scope='row'] {
-  vertical-align: top;
-}
-
-.nowrap {
-  white-space: nowrap;
-}
-</style>

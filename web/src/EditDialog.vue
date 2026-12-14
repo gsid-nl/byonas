@@ -1,28 +1,24 @@
 <script setup lang="ts">
-import { onMounted, ref, useId } from 'vue'
-import Icon from './Icon.vue'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
-// A form in a modal dialog, shown as soon as it is mounted. Its slot is the
-// <form class="modal__body">, which scrolls under the title. Closing it (the
-// cross, Escape) emits close; the page then unmounts it.
-
+// A form in a modal dialog, open as soon as it is mounted. The title stays in
+// view and the slot scrolls under it. Closing it (the cross, Escape, a click
+// beside it) emits close; the page then unmounts it. On a phone it fills the
+// screen.
 defineProps<{ title: string; subtitle?: string }>()
 const emit = defineEmits<{ close: [] }>()
-
-const dialog = ref<HTMLDialogElement>()
-const id = useId()
-onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" class="modal modal--wide" :aria-labelledby="id" @close="emit('close')">
-    <header class="modal__head">
-      <div>
-        <h2 :id="id">{{ title }}</h2>
-        <p v-if="subtitle" class="muted small">{{ subtitle }}</p>
-      </div>
-      <button type="button" class="ghost compact" aria-label="Close" @click="dialog?.close()"><Icon name="cross" /></button>
-    </header>
-    <slot />
-  </dialog>
+  <Dialog :open="true" @update:open="(o: boolean) => o || emit('close')">
+    <DialogContent
+      class="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(84rem,96vw)] max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
+    >
+      <DialogHeader class="border-b px-5 py-4 pr-12">
+        <DialogTitle class="text-lg font-semibold">{{ title }}</DialogTitle>
+        <DialogDescription :class="{ 'sr-only': !subtitle }">{{ subtitle || title }}</DialogDescription>
+      </DialogHeader>
+      <div class="min-h-0 flex-1 overflow-y-auto"><slot /></div>
+    </DialogContent>
+  </Dialog>
 </template>

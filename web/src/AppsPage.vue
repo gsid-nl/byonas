@@ -19,6 +19,7 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { cn } from '@/lib/utils'
 import LogView from './components/LogView.vue'
 import Notice from './components/Notice.vue'
 import PageHead from './components/PageHead.vue'
@@ -424,16 +425,16 @@ function applyNow(name: string) {
                 {{ s.name }}
               </button>
               <span class="block pl-5.5">
-                <span v-if="s.job?.ended && !s.job.ok" :class="[sub, 'text-bad']">{{ JOB_WORDS[s.job.action]?.[0] ?? s.job.action }} failed {{ ago(s.job.ended) }}</span>
+                <span v-if="s.job?.ended && !s.job.ok" :class="cn(sub, 'text-bad')">{{ JOB_WORDS[s.job.action]?.[0] ?? s.job.action }} failed {{ ago(s.job.ended) }}</span>
                 <span v-else-if="!s.managed" :class="sub">outside /opt/stacks</span>
                 <span v-else-if="!s.file" :class="sub">no compose file yet</span>
-                <span v-else-if="s.access?.some((a) => a.full)" :class="[sub, 'text-bad']">can take over the NAS</span>
+                <span v-else-if="s.access?.some((a) => a.full)" :class="cn(sub, 'text-bad')">can take over the NAS</span>
                 <StateBadge v-if="hasUpdate(s)" kind="info" class="mt-1 md:hidden">{{ UPDATE_WORDS[stackUpdate(s)!] }}</StateBadge>
               </span>
             </TableCell>
             <TableCell>
               <StateBadge :kind="status(s).cls" :title="s.problems.join('\n') || main(s)?.status">{{ status(s).text }}</StateBadge>
-              <span v-if="since(s)" :class="[sub, 'mt-0.5']" :title="since(s)!.title">{{ since(s)!.text }}</span>
+              <span v-if="since(s)" :class="cn(sub, 'mt-0.5')" :title="since(s)!.title">{{ since(s)!.text }}</span>
             </TableCell>
             <TableCell :class="[hide.version, 'font-mono text-xs']">{{ main(s)?.version || '–' }}</TableCell>
             <TableCell :class="hide.endpoint">
@@ -494,7 +495,7 @@ function applyNow(name: string) {
             <TableRow v-for="c in s.containers" :key="c.name" class="bg-muted/30 text-sm">
               <TableCell class="pl-10!">
                 <span class="font-mono">{{ c.service || c.name }}</span>
-                <span :class="[sub, 'font-mono break-all']" :title="c.image">{{ shortImage(c.image) }}<template v-if="c.image.includes('@sha256:')">, pinned to a digest</template></span>
+                <span :class="cn(sub, 'font-mono break-all')" :title="c.image">{{ shortImage(c.image) }}<template v-if="c.image.includes('@sha256:')">, pinned to a digest</template></span>
               </TableCell>
               <TableCell
                 :class="['text-xs', { 'text-bad': c.state === 'restarting' || c.health === 'unhealthy' }]"
