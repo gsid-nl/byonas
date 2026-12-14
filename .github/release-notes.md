@@ -7,8 +7,8 @@ On Debian 13 (amd64), download `byonas_@VERSION@_amd64.deb` and install it with 
     sudo apt install ./byonas_@VERSION@_amd64.deb
 
 Then open `https://<your NAS>:8443` and log in with an account in the `sudo` group.
-[Installing byonas](https://gsid.nl/en/blog/byonas-installing) walks through a new machine and
-through moving over from TrueNAS SCALE.
+The [byonas series on the GSID blog](https://gsid.nl/en/blog/tag/byonas) has a post on installing it, on a new machine and
+when moving over from TrueNAS SCALE.
 
 ## The files
 

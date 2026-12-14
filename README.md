@@ -31,7 +31,7 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 0.1.0, the first release. It runs my own NAS; expect rough edges, and changes before 1.0. The
 plan is in [docs/plan.md](docs/plan.md); the build is written up step by step on the
-[GSID blog](https://gsid.nl/en/blog).
+[GSID blog](https://gsid.nl/en/blog/tag/byonas).
 
 ## Installing
 
@@ -41,8 +41,8 @@ byonas needs Debian 13 (trixie) on amd64. Download the .deb from the
     sudo apt install ./byonas_*_amd64.deb
 
 Then open `https://<your NAS>:8443` and log in with an account in the `sudo` group.
-[Installing byonas](https://gsid.nl/en/blog/byonas-installing) walks through a new machine and
-through moving over from TrueNAS SCALE.
+The [byonas series on the GSID blog](https://gsid.nl/en/blog/tag/byonas) has a post on installing it, on a new machine and
+when moving over from TrueNAS SCALE.
 
 Trying it on a NAS that already holds data? Set `BYONASD_ARGS="-read-only"` in
 `/etc/default/byonasd` and restart byonasd: every page shows, every change is refused.

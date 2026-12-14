@@ -1,6 +1,6 @@
 # Blog series on gsid.nl
 
-Drafts of the byonas series for https://gsid.nl/en/blog, in English so it reaches more than a Dutch
+Drafts of the byonas series for https://gsid.nl/en/blog/tag/byonas, in English so it reaches more than a Dutch
 audience. A draft lives here as markdown in the format of `md2ceems.py`; after review it goes into
 CeeMS as an unpublished article, and is published from there.
 
