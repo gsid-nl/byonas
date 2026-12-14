@@ -117,7 +117,10 @@ small agent on each machine.
   links are skipped). Steps: the plan of a round (`internal/foldersync`, done 2026-12-14),
   the NAS side (done 2026-12-14), the agent's rounds with trash and archive (done 2026-12-14:
   a round a minute, the archive in `/var/lib/byonas-agent`, a large delete waits for "Allow"
-  in byonas, a NAS that cannot be reached stops the round), the watchers, the page.
+  in byonas, a NAS that cannot be reached stops the round), the watchers (done 2026-12-14:
+  inotify on both sides, changes settle for 2 s (at most 10 s) before a round; byonasd
+  streams NAS changes to byonas-web over `foldersync.watch`, which wakes the held check-in; a
+  full round every hour, every minute when either side cannot be watched), the page.
 
 ## Architecture
 

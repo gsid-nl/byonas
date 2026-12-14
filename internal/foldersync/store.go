@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -38,6 +37,10 @@ type Sync struct {
 	// Allow is when the person said yes to a large delete (see
 	// TooManyDeletes): a round that stopped for one before then goes on.
 	Allow *time.Time `json:"allow,omitempty"`
+	// Watched: byonasd sees changes in Folder as they happen; Changed
+	// counts them since byonasd started. Not stored.
+	Watched bool   `json:"watched,omitempty"`
+	Changed uint64 `json:"changed,omitempty"`
 }
 
 // Names byonas uses in a synced folder on the NAS.
@@ -58,6 +61,9 @@ type Store struct {
 	Log  *slog.Logger
 	now  func() time.Time
 	mu   sync.Mutex
+
+	wOnce sync.Once
+	ws    *watches
 }
 
 // NewStore returns the store of this machine.
@@ -103,6 +109,7 @@ func (s *Store) Syncs(machine string) ([]Sync, error) {
 	out := []Sync{}
 	for _, x := range list {
 		if machine == "" || x.Machine == machine {
+			x.Watched, x.Changed = s.watched(x.ID)
 			out = append(out, x)
 		}
 	}
@@ -168,6 +175,7 @@ func (s *Store) Add(x Sync) (Sync, error) {
 	if err := s.write(append(list, x)); err != nil {
 		return Sync{}, err
 	}
+	s.rewatch()
 	s.Log.Info("folder sync added", "id", x.ID, "machine", x.Machine, "local", x.Local, "folder", x.Folder)
 	return x, nil
 }
@@ -189,6 +197,7 @@ func (s *Store) Remove(id string) error {
 		return rpc.BadRequest("there is no folder sync %s", id)
 	}
 	list = slices.Delete(list, i, i+1)
+	defer s.rewatch()
 	return s.write(list)
 }
 
@@ -205,6 +214,7 @@ func (s *Store) SetPaused(id string, paused bool) error {
 		return rpc.BadRequest("there is no folder sync %s", id)
 	}
 	list[i].Paused = paused
+	defer s.rewatch()
 	return s.write(list)
 }
 
@@ -345,15 +355,6 @@ func matches(cur, expect *Entry) bool {
 
 func changedErr(p string) error {
 	return &rpc.Error{Code: CodeChanged, Message: p + " changed on the NAS meanwhile"}
-}
-
-// owner gives a new file or folder the owner of the synced folder.
-func owner(r *os.Root, p string) {
-	if fi, err := r.Stat("."); err == nil {
-		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-			r.Lchown(p, int(st.Uid), int(st.Gid))
-		}
-	}
 }
 
 // Hash returns the sha256 of files in a synced folder.

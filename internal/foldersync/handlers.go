@@ -153,8 +153,10 @@ func (s *Store) HandlePut(ctx context.Context, raw json.RawMessage, body io.Read
 	return s.Put(ctx, a, body)
 }
 
-// Run empties old trash now and then, until ctx ends.
+// Run watches the synced folders, and empties old trash now and then,
+// until ctx ends.
 func (s *Store) Run(ctx context.Context) {
+	go s.runWatches(ctx)
 	for {
 		s.CleanTrash()
 		select {

@@ -160,7 +160,7 @@ var reads = []string{
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
-	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery", "foldersync.syncs",
+	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery", "foldersync.syncs", "foldersync.watch",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions", "stacks.image", "stacks.search", "nextcloud.status", "nextcloud.folders",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
@@ -259,6 +259,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 		srv.Handle(name, fh[name])
 	}
 	srv.HandleStream("foldersync.get", folders.HandleGet)
+	srv.HandleStream("foldersync.watch", folders.HandleWatch)
 	srv.HandleUpload("foldersync.put", folders.HandlePut)
 	go folders.Run(context.Background())
 	off := offsite.NewManager(log)

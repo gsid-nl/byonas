@@ -221,6 +221,10 @@ type Sync struct {
 	// Allow is when the person said yes to a large delete. A round that
 	// stopped for one goes on once Allow is newer than its stop.
 	Allow *time.Time `json:"allow,omitempty"`
+	// Watched: byonas sees changes on the NAS as they happen, and
+	// Changed goes up with each; otherwise the agent looks every minute.
+	Watched bool   `json:"watched,omitempty"`
+	Changed uint64 `json:"changed,omitempty"`
 }
 
 // SyncState is how a synced folder goes on the machine.
@@ -245,6 +249,8 @@ type SyncState struct {
 	Conflicts    int `json:"conflicts,omitempty"`
 	// Changed is when a round last copied or deleted something.
 	Changed *time.Time `json:"changed,omitempty"`
+	// Watching: the agent sees changes on the machine as they happen.
+	Watching bool `json:"watching,omitempty"`
 	// Skipped and Problems are the last round's: files it left for the
 	// next round, and what went wrong with single files.
 	Skipped  int      `json:"skipped,omitempty"`

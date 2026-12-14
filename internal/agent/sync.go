@@ -19,13 +19,16 @@ import (
 	"github.com/gsid-nl/byonas/internal/foldersync"
 )
 
-// Folder sync on the machine: one loop per synced folder, a round every
-// syncEvery (and at once when byonas says something changed). The archive
-// of a folder, what both sides had after the last round, stays in the
-// state folder, so a restart knows what was deleted.
+// Folder sync on the machine: one loop per synced folder. A round runs
+// when the folder changes here (inotify) or on the NAS (byonas wakes the
+// held check-in), and else every syncFull; every syncEvery when either
+// side cannot be watched. The archive of a folder, what both sides had
+// after the last round, stays in the state folder, so a restart knows
+// what was deleted.
 
 const (
 	syncEvery = time.Minute
+	syncFull  = time.Hour
 	// syncIdle is how long a download or upload may stand still.
 	syncIdle = 2 * time.Minute
 	// syncCall is the longest a list, hash, mkdir or delete may take.
@@ -46,7 +49,10 @@ type syncRunner struct {
 	// With a.mu held: allow is the newest allow byonas handed out; used
 	// the one a round took, or the one there was when the loop began.
 	allow, used *time.Time
-	state       agentproto.SyncState
+	// changed is the NAS's count of changes, watched whether it counts.
+	changed uint64
+	watched bool
+	state   agentproto.SyncState
 }
 
 // reconcileSyncs starts a loop for every synced folder byonas names and
@@ -65,14 +71,15 @@ func (a *Agent) reconcileSyncs(ctx context.Context, list []agentproto.Sync) {
 		}
 		keep[s.ID] = true
 		if r := a.syncs[s.ID]; r != nil {
-			if !sameTime(r.allow, s.Allow) {
-				r.allow = s.Allow
+			if !sameTime(r.allow, s.Allow) || r.changed != s.Changed {
+				r.allow, r.changed = s.Allow, s.Changed
 				r.nudge()
 			}
+			r.watched = s.Watched
 			continue
 		}
 		r := &syncRunner{a: a, id: s.ID, local: s.Local, done: make(chan struct{}), wake: make(chan struct{}, 1),
-			allow: s.Allow, used: s.Allow, state: agentproto.SyncState{ID: s.ID}}
+			allow: s.Allow, used: s.Allow, changed: s.Changed, watched: s.Watched, state: agentproto.SyncState{ID: s.ID}}
 		var rctx context.Context
 		rctx, r.cancel = context.WithCancel(ctx)
 		a.syncs[s.ID] = r
@@ -152,12 +159,50 @@ func (r *syncRunner) loop(ctx context.Context) {
 	var cleaned time.Time
 	t := time.NewTimer(0)
 	defer t.Stop()
+	events := make(chan struct{}, 1)
+	settle := foldersync.NewSettler(func() {
+		select {
+		case events <- struct{}{}:
+		default:
+		}
+	})
+	defer settle.Stop()
+	var watching <-chan error
+	var watchErr string
+	watch := func() {
+		done, err := foldersync.Watch(ctx, r.local, settle.Changed)
+		watching = done
+		a.mu.Lock()
+		r.state.Watching = err == nil
+		a.mu.Unlock()
+		switch {
+		case err == nil:
+			watchErr = ""
+		case errors.Is(err, foldersync.ErrNoWatch):
+		case err.Error() != watchErr:
+			watchErr = err.Error()
+			log.Warn("cannot watch the folder: a round every minute", "err", err)
+		}
+	}
+	watch()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		case <-r.wake:
+		case <-events:
+		case err := <-watching:
+			watching = nil
+			a.mu.Lock()
+			r.state.Watching = false
+			a.mu.Unlock()
+			if err != nil {
+				log.Warn("watching the folder stopped", "err", err)
+			}
+		}
+		if watching == nil {
+			watch()
 		}
 		if a.now().Sub(cleaned) >= cleanEvery {
 			if err := foldersync.CleanTrash(r.local, a.now()); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -166,7 +211,13 @@ func (r *syncRunner) loop(ctx context.Context) {
 			cleaned = a.now()
 		}
 		r.round(ctx, log, remote, archive)
-		t.Reset(syncEvery)
+		a.mu.Lock()
+		every := syncEvery
+		if r.state.Watching && r.watched {
+			every = syncFull
+		}
+		a.mu.Unlock()
+		t.Reset(every)
 	}
 }
 

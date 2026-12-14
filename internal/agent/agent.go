@@ -246,7 +246,14 @@ type Agent struct {
 }
 
 // Features are what this agent tells byonas it can do.
-var Features = []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop, agentproto.FeatureRestore, agentproto.FeatureSync}
+// Folder sync is for Linux machines in v1.
+var Features = func() []string {
+	f := []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop, agentproto.FeatureRestore}
+	if runtime.GOOS == "linux" {
+		f = append(f, agentproto.FeatureSync)
+	}
+	return f
+}()
 
 // New returns an agent for the config in d.
 func New(log *slog.Logger, d Dirs, restic string) (*Agent, error) {

@@ -1,6 +1,8 @@
 package webapp
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -158,7 +160,7 @@ func (a *app) syncsFor(r *http.Request, name string) []agentproto.Sync {
 	}
 	out := []agentproto.Sync{}
 	for _, x := range list {
-		out = append(out, agentproto.Sync{ID: x.ID, Local: x.Local, Paused: x.Paused, Allow: x.Allow})
+		out = append(out, agentproto.Sync{ID: x.ID, Local: x.Local, Paused: x.Paused, Allow: x.Allow, Watched: x.Watched, Changed: x.Changed})
 	}
 	return out
 }
@@ -217,6 +219,28 @@ func (a *app) folderSyncAllow(w http.ResponseWriter, r *http.Request) {
 	if a.call(w, r, "foldersync.allow", foldersync.IDArgs{ID: r.PathValue("id")}, nil) {
 		a.agents.poke(machine)
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// watchSyncs wakes the agent of a synced folder that changed on the NAS,
+// so its round starts within seconds; until ctx ends.
+func (a *app) watchSyncs(ctx context.Context) {
+	for ctx.Err() == nil {
+		body, err := a.daemon.Stream(ctx, "foldersync.watch", nil, nil)
+		if err == nil {
+			sc := bufio.NewScanner(body)
+			for sc.Scan() {
+				var c foldersync.Change
+				if json.Unmarshal(sc.Bytes(), &c) == nil && c.Machine != "" {
+					a.agents.poke(c.Machine)
+				}
+			}
+			body.Close()
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
 	}
 }
 

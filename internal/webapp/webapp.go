@@ -82,10 +82,17 @@ type Options struct {
 
 // NewHandler returns the complete handler: /api/* and the app around it.
 func NewHandler(log *slog.Logger, opts Options) http.Handler {
-	return newHandler(log, &rpc.Client{Socket: opts.Socket}, web.Dist(), opts)
+	h, a := newApp(log, &rpc.Client{Socket: opts.Socket}, web.Dist(), opts)
+	go a.watchSyncs(context.Background())
+	return h
 }
 
 func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) http.Handler {
+	h, _ := newApp(log, daemon, static, opts)
+	return h
+}
+
+func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (http.Handler, *app) {
 	a := &app{
 		log:         log,
 		daemon:      daemon,
@@ -294,7 +301,7 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 		writeJSON(w, http.StatusNotFound, apiError{Error: "no such endpoint"})
 	})
 	mux.HandleFunc("/", a.spa)
-	return securityHeaders(mux)
+	return securityHeaders(mux), a
 }
 
 type apiError struct {
