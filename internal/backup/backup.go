@@ -644,8 +644,21 @@ func (m *Manager) Run(ctx context.Context) error {
 			// from.
 			continue
 		}
+		repo, password := filepath.Join(cfg.Dir, name), strings.TrimSpace(string(key))
+		// A backup the machine broke off (switched off, asleep) leaves its
+		// lock behind, and forget needs the repository to itself. unlock
+		// removes only stale locks: ones nobody refreshed for half an hour.
+		if _, err := r.run(ctx, repo, password, "", "unlock"); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
+		}
 		args := append([]string{"forget", "--prune"}, Retention...)
-		if _, err := r.run(ctx, filepath.Join(cfg.Dir, name), strings.TrimSpace(string(key)), "", args...); err != nil {
+		if _, err := r.run(ctx, repo, password, "", args...); err != nil {
+			if strings.Contains(err.Error(), "repository is already locked") {
+				// A backup runs right now; the next run forgets.
+				m.Log.Info("retention skipped: a backup is running", "machine", name)
+				continue
+			}
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 			continue
 		}

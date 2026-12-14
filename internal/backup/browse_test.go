@@ -136,3 +136,41 @@ func TestDumpSource(t *testing.T) {
 		}
 	}
 }
+
+// A restic that logs what it is asked, and finds the repository busy
+// locked for forget.
+const lockedRestic = `#!/bin/sh
+echo "$*" >> "$(dirname "$0")/calls"
+case "$*" in
+*/busy*forget*) echo "unable to create lock in backend: repository is already locked by PID 1 on pc by root" >&2; exit 1 ;;
+esac
+`
+
+func TestRetentionUnlocks(t *testing.T) {
+	dir := t.TempDir()
+	restic := filepath.Join(dir, "restic")
+	os.WriteFile(restic, []byte(lockedRestic), 0o755)
+	repos, keys := filepath.Join(dir, "backups"), filepath.Join(dir, "keys")
+	os.MkdirAll(keys, 0o700)
+	for _, name := range []string{"busy", "pc"} {
+		os.MkdirAll(filepath.Join(repos, name, "snapshots"), 0o755)
+		os.WriteFile(filepath.Join(repos, name, "config"), []byte("x"), 0o600)
+		os.WriteFile(filepath.Join(repos, name, "snapshots", "a1"), []byte("x"), 0o600)
+		os.WriteFile(filepath.Join(keys, name+".key"), []byte("secret\n"), 0o600)
+	}
+	def := filepath.Join(dir, "default")
+	os.WriteFile(def, []byte("BACKUP_DIR="+repos+"\n"), 0o644)
+	m := NewManager(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m.DefaultFile, m.KeyDir, m.Restic = def, keys, restic
+	m.runner = func() (*runner, error) { return &runner{restic: restic}, nil }
+
+	if err := m.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	calls := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(calls) != 4 || !strings.HasSuffix(calls[0], "/busy --no-cache --quiet unlock") || !strings.Contains(calls[1], "/busy --no-cache --quiet forget --prune") ||
+		!strings.HasSuffix(calls[2], "/pc --no-cache --quiet unlock") || !strings.Contains(calls[3], "/pc --no-cache --quiet forget --prune") {
+		t.Errorf("calls:\n%s", b)
+	}
+}

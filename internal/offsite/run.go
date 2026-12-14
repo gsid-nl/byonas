@@ -151,6 +151,15 @@ func (m *Manager) copy(ctx context.Context, cfg Config, st *State, run *Run) err
 		args, phase = append(args, "--prune"), "prune"
 	}
 	m.progress(Progress{Phase: phase, Start: run.Start})
+	// A run broken off by a restart of the NAS leaves its lock behind, and
+	// forget needs the repository to itself. unlock removes only stale
+	// locks: ones nobody refreshed for half an hour, or of a process gone.
+	var unlockErr bytes.Buffer
+	unlock := m.restic(ctx, cfg.Target, m.password(), "unlock")
+	unlock.Stderr = &unlockErr
+	if err := unlock.Run(); err != nil && ctx.Err() == nil {
+		m.Log.Warn("off-site copy: restic unlock", "err", resticError(unlockErr.String()))
+	}
 	var errOut bytes.Buffer
 	cmd := m.restic(ctx, cfg.Target, m.password(), args...)
 	cmd.Stderr = &errOut
