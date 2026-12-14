@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,5 +250,30 @@ func TestReadOnce(t *testing.T) {
 	defer m.cacheMu.Unlock()
 	if m.cache["laptop"].stamp != "s1" || len(m.reading) != 0 {
 		t.Errorf("cache %+v, reading %v", m.cache, m.reading)
+	}
+}
+
+// TestReloadUsers: a SIGHUP to the running server's main process, nothing
+// when it does not run.
+func TestReloadUsers(t *testing.T) {
+	var calls []string
+	active := "active"
+	m := &Manager{systemctl: func(_ context.Context, args ...string) (string, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "is-active" {
+			return active, nil
+		}
+		return "", nil
+	}}
+	if err := m.reloadUsers(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"is-active " + Unit, "kill --kill-whom=main --signal=SIGHUP " + Unit}
+	if !slices.Equal(calls, want) {
+		t.Errorf("calls = %q", calls)
+	}
+	calls, active = nil, "inactive"
+	if err := m.reloadUsers(context.Background()); err != nil || len(calls) != 1 {
+		t.Errorf("inactive: %v %q", err, calls)
 	}
 }

@@ -459,6 +459,20 @@ func (m *Manager) restart(ctx context.Context, how string) error {
 	return nil
 }
 
+// reloadUsers has the server read users.htpasswd again. rest-server 0.13
+// does on SIGHUP, and drops the passwords it checked before, so a machine
+// that is removed is refused at its next request; a backup that runs is
+// not cut off, as it is by a restart. Nothing when the server does not run.
+func (m *Manager) reloadUsers(ctx context.Context) error {
+	if out, _ := m.systemctl(ctx, "is-active", Unit); out != "active" {
+		return nil
+	}
+	if out, err := m.systemctl(ctx, "kill", "--kill-whom=main", "--signal=SIGHUP", Unit); err != nil {
+		return &rpc.Error{Code: rpc.CodeFailed, Message: "restic-rest-server did not read the accounts again: " + out}
+	}
+	return nil
+}
+
 // configured returns the folder of a server byonas set up.
 func (m *Manager) configured() (string, error) {
 	cfg, err := readConfig(m.DefaultFile)
@@ -531,7 +545,7 @@ func (m *Manager) Add(ctx context.Context, a NameArgs) (Added, error) {
 		undo()
 		return Added{}, err
 	}
-	if err := m.restart(ctx, "try-restart"); err != nil {
+	if err := m.reloadUsers(ctx); err != nil {
 		return Added{}, err
 	}
 	_, fp, cert := m.tlsInfo()
@@ -585,7 +599,7 @@ func (m *Manager) Remove(ctx context.Context, a RemoveArgs) error {
 		if err := m.setUser(r, a.Name, ""); err != nil {
 			return err
 		}
-		if err := m.restart(ctx, "try-restart"); err != nil {
+		if err := m.reloadUsers(ctx); err != nil {
 			return err
 		}
 	}
