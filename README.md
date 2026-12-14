@@ -10,6 +10,8 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 - **Apps**: Docker Compose stacks in `/opt/stacks`, with update checks per container.
 - **Backups**: the other machines in the house back up to the NAS with restic, through a small
   agent; files come back from the browser.
+- **Off-site copy**: the NAS itself, encrypted, to an SFTP server or a cloud account every day,
+  with a recovery sheet to get it back without byonas.
 - **Cloud sync**: folders kept in step with Google Drive, Dropbox and OneDrive.
 - **Alerts**: by mail, for what needs attention: a failing disk, a full pool, a missed backup.
 - **System**: updates, services, the network (with a rollback if you lock yourself out),

@@ -20,6 +20,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/netconf"
+	"github.com/gsid-nl/byonas/internal/offsite"
 	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/passkey"
@@ -160,6 +161,14 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/backup/machines/{name}/snapshots/{snapshot}/ls", a.requireSession(a.backupList))
 	mux.HandleFunc("GET /api/backup/machines/{name}/snapshots/{snapshot}/download", a.requireSession(a.backupDownload))
 	mux.HandleFunc("POST /api/backup/machines/{name}/restore", a.requireSession(a.backupRestore))
+	mux.HandleFunc("GET /api/offsite", a.requireSession(a.offsite))
+	mux.HandleFunc("POST /api/offsite/key", a.requireSession(a.offsiteKey))
+	mux.HandleFunc("POST /api/offsite", a.requireSession(act[offsite.SetupArgs](a, "offsite.setup", nil)))
+	mux.HandleFunc("PUT /api/offsite", a.requireSession(act[offsite.UpdateArgs](a, "offsite.update", nil)))
+	mux.HandleFunc("DELETE /api/offsite", a.requireSession(act[struct{}](a, "offsite.remove", nil)))
+	mux.HandleFunc("POST /api/offsite/run", a.requireSession(act[struct{}](a, "offsite.run", nil)))
+	mux.HandleFunc("POST /api/offsite/stop", a.requireSession(act[struct{}](a, "offsite.stop", nil)))
+	mux.HandleFunc("GET /api/offsite/recovery", a.requireSession(a.offsiteRecovery))
 	mux.HandleFunc("GET /api/cloudsync", a.requireSession(a.cloudsync))
 	mux.HandleFunc("POST /api/cloudsync/accounts", a.requireSession(act[cloudsync.AccountArgs](a, "cloudsync.account.add", nil)))
 	mux.HandleFunc("PUT /api/cloudsync/accounts/{name}/token", a.requireSession(act(a, "cloudsync.account.token",

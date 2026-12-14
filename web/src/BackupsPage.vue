@@ -25,6 +25,7 @@ import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import Icon from './Icon.vue'
 import InstallButton from './InstallButton.vue'
+import OffsiteCard from './OffsiteCard.vue'
 import RestoreDialog from './RestoreDialog.vue'
 import { ago, bytes, duration } from './format'
 import { useLive } from './live'
@@ -309,7 +310,8 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
         The other machines in the house back up to the NAS: laptops, desktops, a work PC. Each machine gets its own account
         and repository. It can add backups but never remove or change them, so a machine that is hacked or hit by
         ransomware cannot take its backups with it. byonas keeps a key of its own to every repository: it shows how each
-        machine is doing, mails when one stops backing up, and removes old backups once a day.
+        machine is doing, mails when one stops backing up, and removes old backups once a day. Further down, the NAS itself
+        gets a copy somewhere else.
       </p>
     </div>
   </header>
@@ -472,6 +474,8 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
       </p>
     </section>
   </template>
+
+  <OffsiteCard @unauthorized="emit('unauthorized')" />
 
   <EditDialog v-if="adding" title="Add machine" subtitle="An account and a repository on the NAS" @close="adding = null">
     <form class="modal__body" @submit.prevent="add">

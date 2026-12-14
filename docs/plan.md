@@ -78,6 +78,14 @@ small agent on each machine.
 - **Reporting**: one row per machine (green, orange, red) with the last backup, its size and what
   changed; one mail when a backup is late and one when it runs again; the date of the last
   restore test.
+- **Off-site copy of the NAS itself**: snapshots and the machines' backups are lost with the
+  NAS. Decided 2026-12-14: both restic and zfs send/receive, restic first. restic copies the
+  chosen datasets, encrypted, to an SFTP server or a cloud sync account, from a ZFS snapshot
+  mounted over each dataset's folder in the run's own mount namespace; the recovery sheet gives
+  the password to the person. First step (2026-12-14): setup, daily timer, retention, stop, the
+  status on the Backups page, a note on the overview and a mail after three days without a
+  copy. Restoring from it in the browser and zfs send/receive to a second ZFS machine or a USB
+  pool come later.
 - **Cloud sync** (Google Drive, Dropbox, OneDrive) runs on the NAS, not in the agent, near real
   time through file watching and the providers' change feeds. Linux machines get Google Drive
   through the NAS, with the agent keeping a folder in sync with the NAS (later). Debian's rclone

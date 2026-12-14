@@ -1,0 +1,14 @@
+[Unit]
+Description=byonas off-site copy of this NAS, every day
+Documentation=https://github.com/gsid-nl/byonas
+
+[Timer]
+# byonas sets the time in byonas-offsite.timer.d/byonas.conf, and turns
+# the timer on when the copy is set up.
+OnCalendar=*-*-* 02:30
+# A run missed while the machine was off happens at the next boot.
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

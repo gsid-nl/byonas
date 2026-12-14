@@ -22,6 +22,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
+	"github.com/gsid-nl/byonas/internal/offsite"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/stacks"
@@ -112,6 +113,8 @@ type Input struct {
 	Backups *backup.Status
 	// CloudSync is the cloud sync tasks; nil when unknown.
 	CloudSync *cloudsync.Status
+	// Offsite is the off-site copy of the NAS; nil when unknown.
+	Offsite *offsite.Status
 }
 
 // Build makes the overview.
@@ -151,6 +154,7 @@ func Build(in Input) Overview {
 	}
 	o.addBackups(in.Backups, now)
 	o.addCloudSync(in.CloudSync)
+	o.addOffsite(in.Offsite, now)
 	o.addHardware(in.Hardware)
 	o.Safe = len(o.Attention) == 0
 	return o
@@ -172,6 +176,45 @@ func (o *Overview) addBackups(st *backup.Status, now time.Time) {
 			o.Notes = append(o.Notes, "The backups of "+m.Name+" could not be read: "+m.Error)
 		}
 	}
+}
+
+// addOffsite: no off-site copy at all is a note; one older than Overdue
+// needs attention, a late or failed one is a note. While the first copy is
+// made, which can take days, it is only a note.
+func (o *Overview) addOffsite(st *offsite.Status, now time.Time) {
+	switch {
+	case st == nil:
+	case st.Config == nil:
+		if len(st.Datasets) > 0 {
+			o.Notes = append(o.Notes, "There is no off-site copy of this NAS: a fire, a theft or a lost pool would take everything on it. Set one up under Backups.")
+		}
+	case FirstOffsite(st):
+		o.Notes = append(o.Notes, "The first off-site copy is being made.")
+	case st.State == offsite.StateOverdue:
+		o.Attention = append(o.Attention, OffsiteLate(st, now))
+	case st.State == offsite.StateLate:
+		o.Notes = append(o.Notes, OffsiteLate(st, now))
+	case st.Last != nil && !st.Last.OK && !st.Last.Stopped:
+		o.Notes = append(o.Notes, "The last off-site copy did not succeed: "+st.Last.Error+".")
+	}
+}
+
+// FirstOffsite: the first off-site copy is being made.
+func FirstOffsite(st *offsite.Status) bool {
+	return st.Running && st.LastOK == nil
+}
+
+// OffsiteLate says how old the off-site copy is, and why the last run
+// failed.
+func OffsiteLate(st *offsite.Status, now time.Time) string {
+	s := "The off-site copy has not been made yet, " + ago(now.Sub(st.Config.Created)) + " after it was set up"
+	if st.LastOK != nil {
+		s = "The off-site copy is " + ago(now.Sub(st.LastOK.End)) + " old"
+	}
+	if st.Last != nil && !st.Last.OK && st.Last.Error != "" {
+		return s + ": the last run failed: " + st.Last.Error + "."
+	}
+	return s + "."
 }
 
 // addCloudSync: a cloud sync task whose last run failed needs attention.

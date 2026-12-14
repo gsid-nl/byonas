@@ -1101,6 +1101,71 @@ export const snapshotDownloadURL = (name: string, snapshot: string, path: string
 export const restoreToMachine = (name: string, r: { snapshot: string; path: string; target: string }) =>
   request<void>('POST', `/api/backup/machines/${encodeURIComponent(name)}/restore`, r)
 
+// The off-site copy of the NAS itself: restic, from a ZFS snapshot of each
+// chosen dataset, to an SFTP server or a cloud sync account.
+export interface OffsiteTarget {
+  kind: 'sftp' | 'account'
+  host?: string
+  port?: number
+  user?: string
+  path?: string
+  account?: string
+}
+export interface OffsiteConfig extends OffsiteTarget {
+  datasets: string[]
+  at: string
+  created: string
+}
+export interface OffsiteRun {
+  start: string
+  end: string
+  ok: boolean
+  error?: string
+  stopped?: boolean
+  snapshot?: string
+  files_new: number
+  files_changed: number
+  data_added: number
+  files: number
+  bytes: number
+  unreadable?: number
+  pruned?: boolean
+}
+export interface OffsiteDataset {
+  name: string
+  mountpoint: string
+  mounted: boolean
+  used: number
+}
+export interface OffsiteStatus {
+  installed: boolean
+  ssh: boolean
+  config?: OffsiteConfig
+  repository?: string
+  public_key?: string
+  host_keys?: string[]
+  accounts: string[]
+  datasets: OffsiteDataset[]
+  hostname: string
+  running: boolean
+  progress?: { phase: 'snapshot' | 'backup' | 'forget' | 'prune'; start: string; progress?: AgentProgress }
+  last?: OffsiteRun
+  last_ok?: OffsiteRun
+  next?: number
+  state?: 'ok' | 'late' | 'overdue'
+  keep: string[]
+}
+export const getOffsite = () => request<OffsiteStatus>('GET', '/api/offsite')
+export const makeOffsiteKey = () => request<{ public_key: string }>('POST', '/api/offsite/key', {})
+export const setupOffsite = (a: OffsiteTarget & { password: string; datasets: string[]; at: string }) =>
+  request<void>('POST', '/api/offsite', a)
+export const updateOffsite = (a: { datasets: string[]; at: string }) => request<void>('PUT', '/api/offsite', a)
+export const removeOffsite = () => request<void>('DELETE', '/api/offsite')
+export const runOffsite = () => request<void>('POST', '/api/offsite/run', {})
+export const stopOffsite = () => request<void>('POST', '/api/offsite/stop', {})
+// The browser downloads this itself.
+export const offsiteRecoveryURL = '/api/offsite/recovery'
+
 // Cloud sync: folders on the NAS kept in step with Google Drive, Dropbox
 // and OneDrive through rclone.
 export interface CloudUsage {

@@ -29,6 +29,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
+	"github.com/gsid-nl/byonas/internal/offsite"
 	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/overview"
 	"github.com/gsid-nl/byonas/internal/power"
@@ -52,6 +53,7 @@ func main() {
 	pamService := flag.String("pam-service", "byonas", "PAM service for logins (/etc/pam.d/<name>)")
 	readOnly := flag.Bool("read-only", false, "show everything, change nothing: every action that would change the system is refused, and -snapshot-run does nothing")
 	snapshotRun := flag.Bool("snapshot-run", false, "take and prune automatic snapshots once, then exit ("+schedule.Unit+".timer runs this every hour)")
+	offsiteRun := flag.Bool("offsite-run", false, "make the off-site copy of this NAS once, then exit (byonas-offsite.service, which byonas-offsite.timer starts every day)")
 	backupRun := flag.Bool("backup-run", false, "give restic-rest-server the current certificate and run the retention of every machine's backups once, then exit (byonas-backup.timer runs this every day)")
 	flag.Parse()
 
@@ -62,6 +64,13 @@ func main() {
 			return
 		}
 		os.Exit(runBackup(log))
+	}
+	if *offsiteRun {
+		if *readOnly {
+			log.Info("read-only: no off-site copy made")
+			return
+		}
+		os.Exit(runOffsite(log))
 	}
 	if *snapshotRun {
 		if *readOnly {
@@ -94,6 +103,17 @@ func runBackup(log *slog.Logger) int {
 	defer stop()
 	if err := backup.NewManager(log).Run(ctx); err != nil {
 		log.Error("backup run", "err", err)
+		return 1
+	}
+	return 0
+}
+
+// runOffsite is one off-site copy of this NAS.
+func runOffsite(log *slog.Logger) int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := offsite.NewManager(log).Run(ctx); err != nil {
+		log.Error("off-site copy", "err", err)
 		return 1
 	}
 	return 0
@@ -136,7 +156,7 @@ var reads = []string{
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
-	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status",
+	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
@@ -227,6 +247,15 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("backup.snapshots", backups.HandleSnapshots)
 	srv.Handle("backup.ls", backups.HandleList)
 	srv.HandleStream("backup.dump", backups.HandleDump)
+	off := offsite.NewManager(log)
+	srv.Handle("offsite.status", off.HandleStatus)
+	srv.Handle("offsite.key", off.HandleKey)
+	srv.Handle("offsite.setup", off.HandleSetup)
+	srv.Handle("offsite.update", off.HandleUpdate)
+	srv.Handle("offsite.remove", off.HandleRemove)
+	srv.Handle("offsite.run", off.HandleStart)
+	srv.Handle("offsite.stop", off.HandleStop)
+	srv.Handle("offsite.recovery", off.HandleRecovery)
 	clouds := cloudsync.NewManager(log)
 	srv.Handle("cloudsync.status", clouds.HandleStatus)
 	srv.Handle("cloudsync.account.add", clouds.HandleAddAccount)

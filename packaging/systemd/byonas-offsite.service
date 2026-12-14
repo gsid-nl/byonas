@@ -1,0 +1,21 @@
+[Unit]
+Description=byonas off-site copy of this NAS
+Documentation=https://github.com/gsid-nl/byonas
+After=zfs.target network-online.target
+Wants=network-online.target
+# Not set up, nothing to do: the run is skipped, not failed.
+ConditionPathExists=/etc/byonas/offsite.json
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/byonasd
+ExecStart=/usr/sbin/byonasd -offsite-run $BYONASD_ARGS
+# The run mounts each dataset's snapshot over the dataset's folder: only
+# this service sees those mounts.
+PrivateMounts=yes
+# Stopping: byonasd interrupts restic, which removes its lock, and then
+# removes the snapshots; only after that does everything else get killed.
+KillMode=mixed
+TimeoutStopSec=3min
+Nice=10
+IOSchedulingClass=idle

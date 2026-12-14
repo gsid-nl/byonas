@@ -2,5 +2,5 @@
 set -e
 
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-	systemctl disable --now byonas-snapshots.timer byonas-backup.timer byonas-web.service byonasd.service >/dev/null || true
+	systemctl disable --now byonas-snapshots.timer byonas-backup.timer byonas-offsite.timer byonas-web.service byonasd.service >/dev/null || true
 fi

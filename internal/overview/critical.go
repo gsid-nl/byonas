@@ -8,6 +8,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/alerts"
 	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/offsite"
 	"github.com/gsid-nl/byonas/internal/schedule"
 )
 
@@ -108,6 +109,13 @@ func Critical(in Input) alerts.Check {
 				c.Unknown = append(c.Unknown, "backup:"+m.Name)
 			}
 		}
+	}
+	switch st := in.Offsite; {
+	case st == nil:
+		c.Unknown = append(c.Unknown, "offsite")
+	case st.Config != nil && st.State == offsite.StateOverdue && !FirstOffsite(st):
+		c.Findings = append(c.Findings, alerts.Finding{Key: "offsite", Subject: "No recent off-site copy",
+			Text: OffsiteLate(st, now) + "\n\nIf the NAS is lost now, so are the changes since. See Backups > Off-site copy."})
 	}
 	if in.CloudSync == nil {
 		c.Unknown = append(c.Unknown, "sync:")

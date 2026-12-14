@@ -176,6 +176,25 @@ browser. Restoring on the machine goes through its agent (`restic restore`), alw
 folder that must not exist yet, so nothing on the machine is overwritten; the folder gets the owner
 and permissions of the one it is in, and the Backups page shows the restore's progress and result.
 
+## Off-site copy
+
+The off-site copy keeps a copy of the NAS itself somewhere else, for when the NAS is lost: a fire,
+a theft, a pool that fails. restic (`restic`, a suggested package) copies the datasets you choose,
+encrypted, to an SFTP server (a Hetzner Storage Box, a NAS at a friend's, any server with SSH) or
+to a cloud sync account through rclone. For SFTP the NAS logs in with an SSH key of its own in
+`/etc/byonas/offsite` and trusts the server's key as it first sees it. The repository password is
+made by byonas and kept there too (mode 0600); the recovery sheet on the Backups page gives it to
+you with the commands to get the files back without byonas, because a copy that only the lost NAS
+could open is no copy. Setting up on a new NAS with the old place and password goes on with the
+copy made before. `byonas-offsite.timer` starts `byonas-offsite.service` every day at the time set
+(`byonas-offsite.timer.d/byonas.conf`), which runs `byonasd -offsite-run`: it takes a snapshot
+`byonas-offsite` of every chosen dataset at the same moment and mounts each one read-only over the
+dataset's own folder, in the service's own mount namespace (`PrivateMounts=yes`), so restic reads
+a consistent copy under the real paths while everything else on the NAS keeps seeing the live
+files. Then it runs `restic backup`, `restic forget` (7 daily, 5 weekly and 12 monthly copies) and
+once a week `--prune`, and removes the snapshots again. The Backups page shows the progress and the
+last copy; the overview and a mail say when the last good copy is more than three days old.
+
 ## Cloud sync
 
 Cloud sync keeps folders on the NAS in step with Google Drive, Dropbox and OneDrive through Debian's

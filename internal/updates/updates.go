@@ -363,6 +363,7 @@ var Installable = map[string][]string{
 	"bsd-mailx":           {"bsd-mailx"},
 	"unattended-upgrades": {"unattended-upgrades"},
 	"restic-rest-server":  {"restic-rest-server", "restic"},
+	"restic":              {"restic"},
 	"rclone":              {"rclone"},
 }
 
