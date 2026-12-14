@@ -5,9 +5,10 @@ check-ins) and cloud sync through rclone, including taking over the hand-made Go
 the NAS. Commits cfe3539, 92434ac, e4a65dc, 74fb316, 379db3f (backups) and 4404148, 4e3e4b3 (cloud
 sync). First person singular, English, about 2200 words.
 
-No screenshots yet. Good candidates: the Backups page with a backup running (progress bar), the
-folder tree in a machine's settings, the Cloud sync page with an account and a task. Take them on
-the dev VM, or on the NAS with no host names in view.
+Screenshots (added 2026-12-14, headless Chromium): 04-backups.png and 04-folders.png on the dev VM
+(test folders under /home/dev, upload limit so the bar moves), 04-cloudsync.png is the Cloud sync
+page of the dev VM rendered with the real status of the NAS (cloudsync.status read from its
+byonasd), because the VM has no Google account.
 
 ---
 
@@ -62,9 +63,13 @@ From then on everything is set on the NAS: which folders, what to skip, every ho
 
 A first backup of a busy home folder takes hours, and "Backing up for 2h" is not an answer. restic can report its progress as JSON, one status line per second, so the agent reads restic's output while it runs and sends the last status line along when it checks in. The page shows a bar with how much is done, how many files, the time left, and the file restic is at.
 
+![A backup on my test VM: how much is done, the time left and the file restic is at. The second machine was added but never paired.](img/04-backups.png)
+
 At first the agent checked in once a minute. That was fine for settings, but not for a "Back up now" button that seems to do nothing for a minute, and it ruled out anything interactive. Now byonas-web holds a check-in for up to 25 seconds until it has something for the agent, and the agent checks in again the moment it gets an answer. A button on the page reaches the agent within a second. An agent from before this change still checks in once a minute and gets an answer straight away, so nothing broke for machines that hadn't been updated yet.
 
 That made two things possible. The first is a folder tree. Typing paths into a text field is how you end up backing up the wrong thing, so the settings now show the folders of the machine itself. Opening a folder asks the agent for its subfolders. It sends names only, never file contents, and skips links and folders like /proc that hold no files. Ticking a folder backs it up with everything in it. Unticking a folder inside a ticked one turns it into an exclude, and folders that are skipped by name, like `node_modules`, show up greyed out.
+
+![The settings of a machine: the folders come from the machine itself, and what it skips is listed below them.](img/04-folders.png)
 
 The second is a Stop button. Stopping a backup sends restic an interrupt, so it cleans up its lock in the repository, and the next backup reuses everything it already sent. A backup you stopped doesn't start again an hour later: it waits for its next regular time, unless you press "Back up now".
 
@@ -79,6 +84,8 @@ Each task is a systemd service and timer named `byonas-sync-<name>`, so it keeps
 For the progress I didn't want a wrapper around rclone. rclone logs JSON stats every five seconds to the journal, and systemd tags every log line with the invocation of the run it belongs to. byonas looks up the invocation ID of the current or last run and reads exactly those lines. That gives a progress bar while it runs, and afterwards the totals and rclone's own error message when a run fails. A failed run shows up in the overview and in the hourly mail.
 
 Units someone wrote by hand that run rclone show up as well, marked as set up by hand. byonas starts them when asked and mails when they fail, but leaves the file alone. My own timer was the first one it found. It's a byonas task now, with the same folder and the same two copy steps, and the old unit file is kept aside in case I want it back.
+
+![The Cloud sync page of my NAS: the Google Drive account with its space, and the task that used to be my hand-made timer.](img/04-cloudsync.png)
 
 ## What went wrong
 
