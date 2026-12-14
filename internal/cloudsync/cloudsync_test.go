@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReadAccounts(t *testing.T) {
@@ -211,5 +212,27 @@ func TestAnswerFor(t *testing.T) {
 	}
 	if _, err := answerFor("config_driveid", "", true, "TOK"); err == nil {
 		t.Error("a required question without a default was answered")
+	}
+}
+
+// TestFillUsageNoWait: the cached numbers come back at once; while rclone
+// about runs, fillUsage does not wait for it and says it is pending.
+func TestFillUsageNoWait(t *testing.T) {
+	m := NewManager(nil)
+	m.about["drive"] = aboutEntry{at: time.Now(), usage: &Usage{Total: 100}}
+	list := []Account{{Name: "drive"}}
+	if m.fillUsage(list) || list[0].Usage == nil || list[0].Usage.Total != 100 {
+		t.Fatalf("fresh cache: %+v", list[0])
+	}
+
+	m.about["drive"] = aboutEntry{at: time.Now().Add(-time.Hour), usage: &Usage{Total: 100}}
+	m.refreshing = make(chan struct{}) // a refresh that never ends
+	start := time.Now()
+	list = []Account{{Name: "drive"}}
+	if !m.fillUsage(list) || list[0].Usage == nil {
+		t.Fatalf("stale cache: %+v", list[0])
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("waited %v for rclone", d)
 	}
 }

@@ -253,7 +253,8 @@ async function copy(text: string) {
 }
 
 // Faster while a task runs, so its progress moves.
-useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
+// Faster while a task runs, and while the accounts' space is being asked.
+useLive(load, () => (status.value?.usage_pending ? 2_000 : anyRunning.value ? 5_000 : 30_000))
 </script>
 
 <template>

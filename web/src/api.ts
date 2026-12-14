@@ -1238,6 +1238,8 @@ export interface CloudSyncStatus {
   tasks: SyncTaskStatus[]
   providers: Record<string, string>
   every: number[]
+  // rclone about runs in the background: ask again in a moment.
+  usage_pending?: boolean
 }
 
 export interface CloudAccountArgs {

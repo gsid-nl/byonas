@@ -51,6 +51,9 @@ type Status struct {
 	Tasks     []TaskStatus      `json:"tasks"`
 	Providers map[string]string `json:"providers"`
 	Every     []int             `json:"every"`
+	// UsagePending: rclone about is being asked in the background; the
+	// page asks again in a moment for the numbers.
+	UsagePending bool `json:"usage_pending,omitempty"`
 }
 
 // Account is one remote in rclone.conf.
@@ -266,7 +269,7 @@ func (m *Manager) Status(ctx context.Context, usage bool) (Status, error) {
 		st.Accounts = append(st.Accounts, acc)
 	}
 	if usage && st.Installed {
-		m.fillUsage(ctx, st.Accounts)
+		st.UsagePending = m.fillUsage(st.Accounts)
 	}
 
 	for _, t := range tasks {
@@ -547,9 +550,10 @@ func progress(s stats, step, steps int) *Progress {
 }
 
 // fillUsage adds rclone about to the accounts: from a cache of 10
-// minutes, refreshed in the background. It waits a few seconds for a
-// refresh, so the first look mostly has the numbers.
-func (m *Manager) fillUsage(ctx context.Context, list []Account) {
+// minutes, refreshed in the background. It never waits for rclone, which
+// takes seconds per account: the page shows at once, and asks again while
+// pending says a refresh runs.
+func (m *Manager) fillUsage(list []Account) (pending bool) {
 	m.aboutMu.Lock()
 	var stale []string
 	now := time.Now()
@@ -569,21 +573,13 @@ func (m *Manager) fillUsage(ctx context.Context, list []Account) {
 		m.refreshing = done
 		go m.refreshAbout(stale, done)
 	}
-	m.aboutMu.Unlock()
-	if done != nil {
-		select {
-		case <-done:
-		case <-time.After(4 * time.Second):
-		case <-ctx.Done():
-		}
-	}
-	m.aboutMu.Lock()
 	defer m.aboutMu.Unlock()
 	for i := range list {
 		if e, ok := m.about[list[i].Name]; ok {
 			list[i].Usage, list[i].Error = e.usage, e.err
 		}
 	}
+	return done != nil
 }
 
 // refreshAbout asks rclone about for each account, one after the other:

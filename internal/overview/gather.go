@@ -2,6 +2,7 @@ package overview
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/schedule"
@@ -12,51 +13,86 @@ import (
 // byonas-web, rpc.Server.Call inside byonasd.
 type Caller func(ctx context.Context, action string, args, result any) error
 
-// Gather reads everything the overview is built from. Only system.info
-// failing is an error: without it byonasd is not there at all. Every other
-// part that fails is kept as that part's error.
+// Gather reads everything the overview is built from, all parts at once:
+// the overview waits for the slowest part, not for all of them in a row.
+// Only system.info failing is an error: without it byonasd is not there at
+// all. Every other part that fails is kept as that part's error.
 func Gather(ctx context.Context, call Caller) (Input, error) {
 	in := Input{Now: time.Now()}
-	if err := call(ctx, "system.info", nil, &in.System); err != nil {
-		return in, err
+	var wg sync.WaitGroup
+	// Each part writes only its own fields of in.
+	part := func(f func()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f()
+		}()
 	}
-	in.PoolsErr = call(ctx, "pools.list", nil, &in.Pools)
-	in.ArraysErr = call(ctx, "arrays.list", nil, &in.Arrays)
-	in.FilesystemsErr = call(ctx, "filesystems.list", nil, &in.Filesystems)
-	in.DisksErr = call(ctx, "disks.list", nil, &in.Disks)
-	in.StacksErr = call(ctx, "stacks.list", nil, &in.Stacks)
-	if in.PoolsErr == nil && len(in.Pools) > 0 {
+	var sysErr error
+	part(func() { sysErr = call(ctx, "system.info", nil, &in.System) })
+	part(func() { in.ArraysErr = call(ctx, "arrays.list", nil, &in.Arrays) })
+	part(func() { in.FilesystemsErr = call(ctx, "filesystems.list", nil, &in.Filesystems) })
+	part(func() { in.DisksErr = call(ctx, "disks.list", nil, &in.Disks) })
+	part(func() { in.StacksErr = call(ctx, "stacks.list", nil, &in.Stacks) })
+	part(func() {
+		in.PoolsErr = call(ctx, "pools.list", nil, &in.Pools)
+		if in.PoolsErr != nil || len(in.Pools) == 0 {
+			return
+		}
+		var st schedule.Status
+		var stErr error
+		var inner sync.WaitGroup
+		inner.Add(1)
+		go func() {
+			defer inner.Done()
+			stErr = call(ctx, "snapshots.status", nil, &st)
+		}()
 		in.SnapshotsErr = call(ctx, "datasets.list", nil, &in.Datasets)
 		// Only the snapshots of datasets with a schedule matter here; all
 		// of them can be thousands, and take most of a minute to list.
 		if names := schedule.Scheduled(in.Datasets); in.SnapshotsErr == nil && len(names) > 0 {
 			in.SnapshotsErr = call(ctx, "snapshots.list", storage.SnapshotsArgs{Datasets: names}, &in.Snapshots)
 		}
-		var st schedule.Status
-		if call(ctx, "snapshots.status", nil, &st) == nil {
+		inner.Wait()
+		if stErr == nil {
 			in.SnapshotStatus = &st
 		}
-	}
-	if err := call(ctx, "alerts.status", nil, &in.Alerts); err != nil {
-		in.Alerts = nil
-	}
-	if err := call(ctx, "hardware.info", nil, &in.Hardware); err != nil {
-		in.Hardware = nil
-	}
-	if err := call(ctx, "certs.status", nil, &in.Cert); err != nil {
-		in.Cert = nil
-	}
-	if err := call(ctx, "backup.status", nil, &in.Backups); err != nil {
-		in.Backups = nil
-	}
-	if err := call(ctx, "cloudsync.status", nil, &in.CloudSync); err != nil {
-		in.CloudSync = nil
-	}
-	if err := call(ctx, "offsite.status", nil, &in.Offsite); err != nil {
-		in.Offsite = nil
-	}
-	if err := call(ctx, "nextcloud.status", nil, &in.Nextcloud); err != nil || !in.Nextcloud.Set {
-		in.Nextcloud = nil
-	}
-	return in, nil
+	})
+	part(func() {
+		if err := call(ctx, "alerts.status", nil, &in.Alerts); err != nil {
+			in.Alerts = nil
+		}
+	})
+	part(func() {
+		if err := call(ctx, "hardware.info", nil, &in.Hardware); err != nil {
+			in.Hardware = nil
+		}
+	})
+	part(func() {
+		if err := call(ctx, "certs.status", nil, &in.Cert); err != nil {
+			in.Cert = nil
+		}
+	})
+	part(func() {
+		if err := call(ctx, "backup.status", nil, &in.Backups); err != nil {
+			in.Backups = nil
+		}
+	})
+	part(func() {
+		if err := call(ctx, "cloudsync.status", nil, &in.CloudSync); err != nil {
+			in.CloudSync = nil
+		}
+	})
+	part(func() {
+		if err := call(ctx, "offsite.status", nil, &in.Offsite); err != nil {
+			in.Offsite = nil
+		}
+	})
+	part(func() {
+		if err := call(ctx, "nextcloud.status", nil, &in.Nextcloud); err != nil || in.Nextcloud == nil || !in.Nextcloud.Set {
+			in.Nextcloud = nil
+		}
+	})
+	wg.Wait()
+	return in, sysErr
 }
