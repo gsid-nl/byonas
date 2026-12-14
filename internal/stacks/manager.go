@@ -76,6 +76,7 @@ type Manager struct {
 	settle  time.Duration
 	d       details
 	vc      versionsCache
+	docs    *docSources
 }
 
 type job struct {
@@ -98,6 +99,7 @@ func NewManager(log *slog.Logger) *Manager {
 		host, path := registryOf(repo)
 		return registryTags(ctx, registry, "https://"+host, path)
 	}
+	m.docs = newDocSources()
 	m.d.init()
 	return m
 }

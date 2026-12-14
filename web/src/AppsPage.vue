@@ -9,6 +9,7 @@ import {
   stackAction,
   Unauthorized,
   type Container,
+  type ImageInfo,
   type Stack,
   type StackAction,
   type UpdateState,
@@ -28,6 +29,7 @@ import SortButton from './components/SortButton.vue'
 import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import { ago, bytes, duration, moment } from './format'
 import ComposeDialog from './ComposeDialog.vue'
+import ImageWizard from './ImageWizard.vue'
 import { useLive } from './live'
 
 // Apps are Docker Compose stacks: one folder per app in /opt/stacks, as
@@ -69,7 +71,9 @@ watch([filter, sortKey, sortDesc], () =>
 const open = ref('')
 const logs = ref({ output: '', lines: 300, loading: false })
 // The compose dialog: an app's name, or '' for a new app.
-const editing = ref<{ name: string; dir: string; running: boolean } | null>(null)
+const editing = ref<{ name: string; dir: string; running: boolean; template?: string; initialName?: string; info?: ImageInfo | null } | null>(null)
+// The search for an image a new app starts from.
+const wizard = ref(false)
 const detailError = ref('')
 
 // What the compose editor suggests and warns about: the datasets as
@@ -90,6 +94,16 @@ function usedPorts(except = ''): Record<string, string> {
 function edit(s: Stack | null) {
   loadFolders()
   editing.value = s ? { name: s.name, dir: s.dir, running: s.state === 'running' || s.state === 'partial' } : { name: '', dir: '', running: false }
+}
+
+function newApp() {
+  loadFolders()
+  wizard.value = true
+}
+
+function fromImage(p: { name: string; template: string; info: ImageInfo | null }) {
+  wizard.value = false
+  editing.value = { name: '', dir: '', running: false, template: p.template, initialName: p.name, info: p.info }
 }
 
 
@@ -376,7 +390,7 @@ function applyNow(name: string) {
       <template v-if="cloudHidden">Nextcloud is under <a href="#cloud/nextcloud" :class="link">Cloud</a>.</template>
     </p>
     <template #actions>
-      <Button variant="outline" size="lg" @click="edit(null)"><Plus />New app</Button>
+      <Button variant="outline" size="lg" @click="newApp"><Plus />New app</Button>
     </template>
   </PageHead>
 
@@ -636,12 +650,22 @@ function applyNow(name: string) {
     <p v-else-if="!error" class="p-8 text-center text-muted-foreground">Reading the apps…</p>
   </Card>
 
+  <ImageWizard
+    v-if="wizard"
+    :used-ports="usedPorts()"
+    @close="wizard = false"
+    @pick="fromImage"
+    @blank="(wizard = false), edit(null)"
+    @unauthorized="emit('unauthorized')"
+  />
   <ComposeDialog
     v-if="editing"
     :name="editing.name || undefined"
     :dir="editing.dir"
     :running="editing.running"
-    :template="NEW_APP"
+    :template="editing.template ?? NEW_APP"
+    :initial-name="editing.initialName"
+    :info="editing.info"
     :used-ports="usedPorts(editing.name)"
     :folders="folders"
     @close="editing = null"

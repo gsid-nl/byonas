@@ -264,6 +264,8 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("GET /api/stacks/{stack}/logs", a.requireSession(a.stackLogs))
 	mux.HandleFunc("GET /api/stacks/{stack}/compose", a.requireSession(a.stackCompose))
 	mux.HandleFunc("GET /api/images/versions", a.requireSession(a.imageVersions))
+	mux.HandleFunc("GET /api/images/info", a.requireSession(a.imageInfo))
+	mux.HandleFunc("GET /api/images/search", a.requireSession(a.imageSearch))
 	mux.HandleFunc("PUT /api/stacks/{stack}/compose", a.requireSession(act(a, "stacks.save",
 		func(v *stacks.ComposeArgs, r *http.Request) { v.Stack = r.PathValue("stack") })))
 	mux.HandleFunc("GET /api/datasets", a.requireSession(a.datasets))

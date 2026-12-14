@@ -6,17 +6,34 @@ import FormField from './components/FormField.vue'
 import Notice from './components/Notice.vue'
 import EditDialog from './EditDialog.vue'
 import { computed, onMounted, ref } from 'vue'
-import { createStack, getCompose, saveCompose, Unauthorized } from './api'
+import { createStack, getCompose, saveCompose, Unauthorized, type ImageInfo } from './api'
 import { access } from './compose'
 import ComposeEditor from './ComposeEditor.vue'
 
 // The compose file of an app in a dialog: a new app, or the one of an app
-// that exists. docker compose checks the file before it is saved.
+// that exists. docker compose checks the file before it is saved. A new app
+// started from an image shows what its documentation says about it, and
+// the README's own compose file when it has one.
 
-const props = defineProps<{ name?: string; dir?: string; template: string; usedPorts: Record<string, string>; folders: string[]; running?: boolean }>()
+const props = defineProps<{
+  name?: string
+  dir?: string
+  template: string
+  usedPorts: Record<string, string>
+  folders: string[]
+  running?: boolean
+  initialName?: string
+  info?: ImageInfo | null
+}>()
 const emit = defineEmits<{ close: []; saved: [name: string]; apply: [name: string]; unauthorized: [] }>()
 
-const appName = ref('')
+const appName = ref(props.initialName ?? '')
+// Which start a new app from an image has: byonas's or the README's.
+const start = ref<'image' | 'readme'>('image')
+function useStart(s: 'image' | 'readme') {
+  start.value = s
+  content.value = s === 'readme' && props.info?.example ? props.info.example : props.template
+}
 const file = ref('')
 const content = ref(props.name ? '' : props.template)
 const loaded = ref(!props.name)
@@ -75,6 +92,22 @@ function apply() {
     <template v-if="name && file" #subtitle><span class="font-mono">{{ dir }}/{{ file }}</span></template>
     <template v-else-if="!name" #subtitle>A folder in /opt/stacks with a compose.yaml; it also works with plain docker compose.</template>
     <form class="grid gap-4 p-5" @submit.prevent="save">
+      <div v-if="!name && info" class="grid gap-2 rounded-lg border bg-muted p-4 text-sm">
+        <p v-if="info.description" class="line-clamp-4">{{ info.description }}</p>
+        <p v-if="info.links.length" class="flex flex-wrap gap-x-4 gap-y-1">
+          <a v-for="l in info.links" :key="l.url" :href="l.url" target="_blank" rel="noopener noreferrer" class="text-primary underline-offset-4 hover:underline">{{ l.label }}</a>
+        </p>
+        <p class="text-muted-foreground">
+          <template v-if="info.docs === 'linuxserver'">Filled in from LinuxServer.io's description of this image; the optional parts are beside the form.</template>
+          <template v-else-if="info.docs === 'readme'">Filled in from the image and its README; what the README explains is beside the form.</template>
+          <template v-else>Filled in from what the image itself declares. Its documentation explains the rest: see the links.</template>
+        </p>
+        <div v-if="info.example" class="flex flex-wrap items-center gap-3">
+          <span>The README has a compose file of its own.</span>
+          <Button v-if="start === 'image'" variant="outline" size="sm" type="button" @click="useStart('readme')">Start from the README's example</Button>
+          <Button v-else variant="outline" size="sm" type="button" @click="useStart('image')">Back to what byonas filled in</Button>
+        </div>
+      </div>
       <FormField v-if="!name" label="Name (also the folder in /opt/stacks)">
         <Input v-model="appName" required pattern="[a-z0-9][a-z0-9_\-]*" maxlength="63" placeholder="for example: jellyfin" spellcheck="false" />
       </FormField>

@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import FormField from './components/FormField.vue'
 import Notice from './components/Notice.vue'
 import Segmented, { type SegmentedOption } from './components/Segmented.vue'
-import { computed, getCurrentInstance, ref, watch } from 'vue'
+import { computed, getCurrentInstance, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { describe, isPath, newService, portExtras, read, volumeExtras, write, type Compose, type Service } from './compose'
 import { RESTART, TAG, tagKind } from './choices'
 import ChoiceDetail from './ChoiceDetail.vue'
@@ -15,6 +15,9 @@ import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import ImageVersions from './ImageVersions.vue'
+import DocList, { type DocItem } from './DocList.vue'
+import type { DocEnv, DocPath, DocPort, ImageInfo } from './api'
+import { askable, freePort, hostFolder, imageInfo } from './imagedocs'
 
 // A compose file, edited part by part in a form or as text: the user picks,
 // and the choice is remembered. The text is what is saved; the form writes
@@ -99,6 +102,69 @@ function addService() {
 }
 
 const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [])])
+
+// What each image's documentation says, asked once typing has stopped.
+const docs = reactive<Record<string, ImageInfo>>({})
+const docsAsked = new Set<string>()
+let docsTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => (compose.value?.services ?? []).map((s) => (s.build ? '' : s.image)),
+  (images) => {
+    clearTimeout(docsTimer)
+    docsTimer = setTimeout(() => {
+      for (const img of images) {
+        if (!img || !askable(img) || docsAsked.has(img)) continue
+        docsAsked.add(img)
+        imageInfo(img)
+          .then((i) => (docs[img] = i))
+          .catch(() => docsAsked.delete(img))
+      }
+    }, 700)
+  },
+  { immediate: true, deep: true },
+)
+onBeforeUnmount(() => clearTimeout(docsTimer))
+const docOf = (s: Service): ImageInfo | undefined => (!s.build && s.image ? docs[s.image] : undefined)
+
+const DOC_TITLE: Record<ImageInfo['docs'], string> = {
+  linuxserver: "LinuxServer.io's description lists",
+  readme: 'The README and the image list',
+  '': 'The image declares',
+}
+
+const portUsed = (port: string) => !!props.usedPorts?.[port] || compose.value!.services.some((x) => x.ports.some((q) => portOf(q.host) === port))
+const portItems = (s: Service, d: ImageInfo): DocItem[] =>
+  d.ports.map((p) => ({
+    label: `${p.port}${p.udp ? '/udp' : ''}`,
+    desc: p.desc,
+    optional: p.optional,
+    used: s.ports.some((r) => r.container === p.port && r.udp === p.udp),
+  }))
+function addPort(s: Service, p: DocPort) {
+  s.ports.push({ host: freePort(p.host || p.port, portUsed), container: p.port, udp: p.udp })
+}
+
+const folderItems = (s: Service, d: ImageInfo): DocItem[] =>
+  d.volumes.map((v) => ({ label: v.path, desc: v.desc, optional: v.optional, used: s.volumes.some((r) => r.container === v.path) }))
+function addFolder(s: Service, v: DocPath, d: ImageInfo) {
+  s.volumes.push({ host: hostFolder(v.path, d.docs !== '' && !!v.desc), container: v.path, ro: false })
+}
+
+const envItems = (s: Service, d: ImageInfo): DocItem[] =>
+  d.env.map((e) => ({
+    label: e.value ? `${e.name}=${e.value}` : e.name,
+    desc: e.desc,
+    optional: e.optional,
+    used: s.env.some((r) => r.key === e.name),
+  }))
+function addEnv(s: Service, e: DocEnv) {
+  s.env.push({ key: e.name, value: e.name === 'TZ' && zone ? zone : (e.value ?? '') })
+}
+
+// A documented folder the form has no folder on the NAS for yet.
+const folderDoc = (s: Service, container: string) => docOf(s)?.volumes.find((v) => v.path === container && v.desc)
+
+const shownValue = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v))
 </script>
 
 <template>
@@ -151,6 +217,26 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
           <template #help>
             <p>The app to run, as its documentation names it: name:version from Docker Hub or another registry.</p>
             <ChoiceDetail v-if="s.image && !s.build" :choice="tagChoice(s.image)" summary />
+            <div v-if="docOf(s)" class="grid gap-2 border-t pt-3">
+              <p v-if="docOf(s)!.image_error" class="text-warn">byonas could not read the image: {{ docOf(s)!.image_error }}</p>
+              <p v-if="docOf(s)!.platforms.length" class="text-muted-foreground">Built for {{ docOf(s)!.platforms.join(', ') }}.</p>
+              <p v-if="docOf(s)!.description" class="line-clamp-4">{{ docOf(s)!.description }}</p>
+              <p v-if="docOf(s)!.links.length" class="flex flex-wrap gap-x-3 gap-y-1">
+                <a v-for="l in docOf(s)!.links" :key="l.url" :href="l.url" target="_blank" rel="noopener noreferrer" class="text-primary underline-offset-4 hover:underline">{{ l.label }}</a>
+              </p>
+              <template v-if="docOf(s)!.extra.length">
+                <p class="font-medium">The documentation also asks for</p>
+                <ul class="grid gap-1.5">
+                  <li v-for="(x, k) in docOf(s)!.extra" :key="k">
+                    <span class="font-mono">{{ x.key }}: {{ shownValue(x.value) }}</span>
+                    <span v-if="x.optional" class="text-xs text-muted-foreground"> optional</span>
+                    <span v-if="s.other.includes(x.key)" class="text-xs text-ok"> in the file</span>
+                    <span v-if="x.desc" class="block text-muted-foreground">{{ x.desc }}</span>
+                  </li>
+                </ul>
+                <p class="text-xs text-muted-foreground">Those go in the text.</p>
+              </template>
+            </div>
           </template>
         </HelpSection>
 
@@ -179,6 +265,7 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
           <template #help>
             <p>A port on the NAS, and the port the app listens on inside: its documentation says which. The app is then at http://this-nas:port.</p>
             <p class="text-muted-foreground">Each port on the NAS can be used by one app only. 127.0.0.1:8080 publishes it on the NAS itself only, for a proxy in front.</p>
+            <DocList v-if="docOf(s)" :title="DOC_TITLE[docOf(s)!.docs]" :items="portItems(s, docOf(s)!)" @add="(k) => addPort(s, docOf(s)!.ports[k])" />
           </template>
         </HelpSection>
 
@@ -191,7 +278,10 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
             <Input v-model.trim="v.container" class="min-w-40 flex-1 font-mono" placeholder="in the app, e.g. /config" aria-label="Folder in the app" />
             <label class="flex items-center gap-2 text-sm"><Checkbox v-model="v.ro" /> read-only</label>
             <Button variant="ghost" size="icon" type="button" title="Remove" aria-label="Remove folder" @click="s.volumes.splice(j, 1)"><X /></Button>
-            <span v-if="!v.host && v.container" class="basis-full text-sm text-muted-foreground">No folder on the NAS: Docker keeps this in a volume of its own.</span>
+            <span v-if="!v.host && v.container && folderDoc(s, v.container)" class="basis-full text-sm text-warn">
+              Choose a folder on the NAS for this: {{ folderDoc(s, v.container)!.desc }}
+            </span>
+            <span v-else-if="!v.host && v.container" class="basis-full text-sm text-muted-foreground">No folder on the NAS: Docker keeps this in a volume of its own.</span>
             <span v-else-if="v.host && !isPath(v.host)" class="basis-full text-sm text-muted-foreground">A Docker volume named {{ v.host }}, not a folder on the NAS.</span>
             <span v-if="volumeExtras(v).length" class="basis-full text-sm text-muted-foreground">Also: <span class="font-mono">{{ volumeExtras(v).join(', ') }}</span></span>
           </div>
@@ -206,6 +296,7 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
           <template #help>
             <p>A folder on the NAS, and where the app sees it. ./name is a folder next to the compose file; the suggestions are your datasets.</p>
             <p class="text-muted-foreground">What an app writes anywhere else is lost when its container is recreated, as Update does. Read-only keeps the app from changing what it only needs to read, such as your media.</p>
+            <DocList v-if="docOf(s)" :title="DOC_TITLE[docOf(s)!.docs]" :items="folderItems(s, docOf(s)!)" @add="(k) => addFolder(s, docOf(s)!.volumes[k], docOf(s)!)" />
           </template>
         </HelpSection>
 
@@ -228,6 +319,7 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
           <template #help>
             <p>Settings the app reads when it starts; its documentation lists them.</p>
             <p class="text-muted-foreground">Many images take TZ for the time zone, and PUID and PGID for the user that owns the files they write.</p>
+            <DocList v-if="docOf(s)" :title="DOC_TITLE[docOf(s)!.docs]" :items="envItems(s, docOf(s)!)" @add="(k) => addEnv(s, docOf(s)!.env[k])" />
           </template>
         </HelpSection>
       </section>

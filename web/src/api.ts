@@ -901,6 +901,71 @@ export interface ImageVersions {
 export const getImageVersions = (image: string) =>
   request<ImageVersions>('GET', `/api/images/versions?image=${encodeURIComponent(image)}`)
 
+// What an image says about itself (from its registry, without pulling it)
+// and what its documentation says: LinuxServer.io's metadata, or the README.
+export interface DocPort {
+  port: string
+  udp: boolean
+  host?: string
+  desc?: string
+  optional: boolean
+}
+export interface DocPath {
+  path: string
+  example?: string
+  desc?: string
+  optional: boolean
+}
+export interface DocEnv {
+  name: string
+  value?: string
+  desc?: string
+  optional: boolean
+}
+export interface DocExtra {
+  key: string
+  value: unknown
+  desc?: string
+  optional: boolean
+}
+export interface ImageInfo {
+  image: string
+  repo: string
+  description: string
+  docs: '' | 'linuxserver' | 'readme'
+  links: { label: string; url: string }[]
+  platforms: string[]
+  arch: string
+  runs: boolean
+  user?: string
+  ports: DocPort[]
+  volumes: DocPath[]
+  devices: DocPath[]
+  env: DocEnv[]
+  extra: DocExtra[]
+  example?: string
+  image_error?: string
+  docs_error?: string
+}
+
+export const getImageInfo = (image: string) => request<ImageInfo>('GET', `/api/images/info?image=${encodeURIComponent(image)}`)
+
+export interface SearchHit {
+  image: string
+  source: 'official' | 'linuxserver' | 'dockerhub' | 'name'
+  description: string
+  stars: number
+  pulls: number
+  category?: string
+}
+export interface ImageSearch {
+  hits: SearchHit[]
+  hub_error?: string
+  lsio_error?: string
+}
+
+export const searchImages = (q: string) => request<ImageSearch>('GET', `/api/images/search?q=${encodeURIComponent(q)}`)
+
 // A package byonas may install, by the name the page knows it by; apt runs
 // in the background, packages.job follows it.
 export const installPackage = (name: string) => request<void>('POST', '/api/packages/install', { name })

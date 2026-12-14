@@ -314,6 +314,20 @@ func (a *app) imageVersions(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (a *app) imageInfo(w http.ResponseWriter, r *http.Request) {
+	var out stacks.ImageInfo
+	if a.call(w, r, "stacks.image", stacks.ImageArgs{Image: r.URL.Query().Get("image")}, &out) {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+func (a *app) imageSearch(w http.ResponseWriter, r *http.Request) {
+	var out stacks.Search
+	if a.call(w, r, "stacks.search", stacks.SearchArgs{Query: r.URL.Query().Get("q")}, &out) {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
 func (a *app) datasets(w http.ResponseWriter, r *http.Request) {
 	var list []zfs.Dataset
 	if a.call(w, r, "datasets.list", nil, &list) {
