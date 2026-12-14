@@ -1428,6 +1428,20 @@ input[type='checkbox'] {
   background: var(--accent-soft);
 }
 
+/* One graphics chip on the Graphics tab. */
+.gpu + .gpu {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.gpu__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
 .hw-charts {
   display: grid;
   gap: 1rem;

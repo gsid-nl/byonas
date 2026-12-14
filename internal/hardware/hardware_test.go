@@ -143,6 +143,13 @@ func TestGPUs(t *testing.T) {
 		"sys/class/drm/card9/uevent":            "",
 		"sys/class/drm/card0-HDMI-A-1/uevent":   "",
 		"sys/class/drm/card1/power/runtime_use": "",
+		amd + "/class":                          "0x030000\n",
+		// An Intel chip without a driver, and a bridge that is no chip.
+		"sys/bus/pci/devices/0000:00:02.0/class":  "0x030000\n",
+		"sys/bus/pci/devices/0000:00:02.0/vendor": "0x8086\n",
+		"sys/bus/pci/devices/0000:00:02.0/device": "0x46a6\n",
+		"sys/bus/pci/devices/0000:00:1f.0/class":  "0x060100\n",
+		"sys/bus/pci/devices/0000:00:1f.0/vendor": "0x8086\n",
 	})
 	link := func(target, name string) {
 		if err := os.Symlink(filepath.Join(root, target), filepath.Join(root, name)); err != nil {
@@ -153,14 +160,18 @@ func TestGPUs(t *testing.T) {
 	link(nv, "sys/class/drm/card1/device")
 	link("sys/bus/pci/drivers/amdgpu", amd+"/driver")
 	link("sys/bus/pci/drivers/nvidia", nv+"/driver")
+	link(amd, "sys/bus/pci/devices/0000:03:00.0")
 	smi := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		return []byte("00000000:01:00.0, NVIDIA GeForce RTX 5060 Ti, 3, 512, 16311, 41, [N/A], 210, 3090\n"), nil
 	}
 	gpus := (&Reader{Root: root, run: smi}).Read(context.Background()).GPUs
-	if len(gpus) != 2 {
+	if len(gpus) != 3 {
 		t.Fatalf("gpus %+v", gpus)
 	}
-	a, n := gpus[0], gpus[1]
+	a, n, i := gpus[0], gpus[1], gpus[2]
+	if i.Name != "Intel Iris Xe Graphics (Alder Lake-P GT2)" || i.Driver != "" || i.Slot != "0000:00:02.0" || i.Render != "" {
+		t.Errorf("intel without a driver %+v", i)
+	}
 	if a.Name != "AMD Raphael" || a.Vendor != "AMD" || a.Driver != "amdgpu" || a.Slot != "0000:03:00.0" || a.Render != "/dev/dri/renderD128" {
 		t.Errorf("amd %+v", a)
 	}

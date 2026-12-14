@@ -356,34 +356,19 @@ func (r *Reader) gpus(ctx context.Context) []GPU {
 	cards, _ := filepath.Glob(r.path("sys/class/drm/card*"))
 	slices.Sort(cards)
 	r.pciOnce.Do(func() { r.pci = r.pciIDs() })
-	ids := r.pci
 	nv := map[string]GPU{}
+	seen := map[string]bool{}
 	for _, card := range cards {
 		if !cardName.MatchString(filepath.Base(card)) {
 			continue
 		}
 		rel, _ := filepath.Rel(r.Root, card)
 		dev := filepath.Join(rel, "device")
-		vendor := r.read(filepath.Join(dev, "vendor"))
-		if vendor == "" {
+		if r.read(filepath.Join(dev, "vendor")) == "" {
 			continue // not a PCI device: the firmware's framebuffer
 		}
-		device := r.read(filepath.Join(dev, "device"))
-		g := GPU{Vendor: vendors[vendor], Virtual: slices.Contains(virtualVendors, vendor)}
-		if target, err := filepath.EvalSymlinks(r.path(dev)); err == nil {
-			g.Slot = filepath.Base(target)
-		}
-		if target, err := filepath.EvalSymlinks(r.path(filepath.Join(dev, "driver"))); err == nil {
-			g.Driver = filepath.Base(target)
-		}
-		if v, name := ids.name(vendor, device); name != "" {
-			g.Name = name
-			if g.Vendor == "" {
-				g.Vendor = v
-			}
-		} else {
-			g.Name = strings.TrimSpace(g.Vendor + " graphics " + device)
-		}
+		g := r.pciGPU(dev)
+		seen[g.Slot] = true
 		if nodes, _ := filepath.Glob(filepath.Join(r.path(dev), "drm", "renderD*")); len(nodes) > 0 {
 			g.Render = "/dev/dri/" + filepath.Base(nodes[0])
 		}
@@ -414,7 +399,43 @@ func (r *Reader) gpus(ctx context.Context) []GPU {
 		}
 		list = append(list, g)
 	}
+	// A chip without a driver, or with one that makes no drm card, has no
+	// card above: the PCI bus still lists it as a display controller.
+	devs, _ := filepath.Glob(r.path("sys/bus/pci/devices/*"))
+	slices.Sort(devs)
+	for _, d := range devs {
+		dev := filepath.Join("sys/bus/pci/devices", filepath.Base(d))
+		if seen[filepath.Base(d)] || !strings.HasPrefix(r.read(filepath.Join(dev, "class")), "0x03") {
+			continue
+		}
+		list = append(list, r.pciGPU(dev))
+	}
 	return list
+}
+
+// pciGPU names the chip of a PCI device directory (relative to Root), and
+// says which driver has it.
+func (r *Reader) pciGPU(dev string) GPU {
+	vendor := r.read(filepath.Join(dev, "vendor"))
+	device := r.read(filepath.Join(dev, "device"))
+	g := GPU{Vendor: vendors[vendor], Virtual: slices.Contains(virtualVendors, vendor)}
+	if target, err := filepath.EvalSymlinks(r.path(dev)); err == nil {
+		g.Slot = filepath.Base(target)
+	}
+	if target, err := filepath.EvalSymlinks(r.path(filepath.Join(dev, "driver"))); err == nil {
+		g.Driver = filepath.Base(target)
+	}
+	if v, name := r.pci.name(vendor, device); name != "" {
+		g.Name = name
+		if g.Vendor == "" {
+			g.Vendor = v
+		}
+	} else if g.Vendor == "" && g.Virtual {
+		g.Name = "Virtual graphics " + device
+	} else {
+		g.Name = strings.TrimSpace(g.Vendor + " graphics " + device)
+	}
+	return g
 }
 
 func (r *Reader) amdgpu(g *GPU, dev string) {
@@ -566,3 +587,6 @@ func (n pciNames) name(vendor, device string) (string, string) {
 	}
 	return vn, strings.TrimSpace(vn + " " + dn)
 }
+
+// GPUs are the graphics chips, without reading the rest.
+func (r *Reader) GPUs(ctx context.Context) []GPU { return r.gpus(ctx) }

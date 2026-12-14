@@ -24,6 +24,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/gpu"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/mdraid"
@@ -154,7 +155,7 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker, readOnly
 // ones byonasd runs. auth.login and auth.account check a login.
 var reads = []string{
 	"daemon.mode", "auth.login", "auth.account",
-	"system.info", "hardware.info", "hardware.history",
+	"system.info", "hardware.info", "hardware.history", "gpu.status",
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
@@ -319,6 +320,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 		}
 		return hw.Read(ctx), nil
 	})
+	srv.Handle("gpu.status", gpu.NewChecker(hw).HandleStatus)
 	srv.Handle("hardware.history", func(ctx context.Context, args json.RawMessage) (any, error) {
 		var a hardware.HistoryArgs
 		if err := rpc.DecodeArgs(args, &a); err != nil {

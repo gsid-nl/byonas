@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,7 +84,9 @@ type Manager struct {
 	Lists, LogFile, AutoConf, Unattended string
 	Boot, RebootFile, OSRelease          string
 	Unit                                 string
-	Log                                  *slog.Logger
+	// AptDir holds sources.list; Distro is os-release, for the codename.
+	AptDir, Distro string
+	Log            *slog.Logger
 
 	mu       sync.Mutex
 	packages []Package // the last list, shown while apt runs
@@ -102,6 +105,8 @@ func NewManager(log *slog.Logger) *Manager {
 		RebootFile: "/run/reboot-required",
 		OSRelease:  "/proc/sys/kernel/osrelease",
 		Unit:       "byonas-apt.service",
+		AptDir:     "/etc/apt",
+		Distro:     "/etc/os-release",
 		Log:        log,
 		run:        run,
 	}
@@ -354,6 +359,9 @@ func (m *Manager) Install(ctx context.Context, what string) error {
 // it asks for: the request picks one of these, it never names packages.
 // openresolv and Docker are not here on purpose: the first takes over the
 // machine's resolv.conf, the second needs a choice of where it comes from.
+// The gpu- entries are what a graphics chip needs to convert video in
+// hardware; NVIDIA's without the X server and its settings tool, which a
+// NAS has no use for.
 var Installable = map[string][]string{
 	"wireguard-tools":     {"wireguard-tools"},
 	"openvpn":             {"openvpn"},
@@ -365,6 +373,18 @@ var Installable = map[string][]string{
 	"restic-rest-server":  {"restic-rest-server", "restic"},
 	"restic":              {"restic"},
 	"rclone":              {"rclone"},
+	"gpu-intel":           {"firmware-intel-graphics", "intel-media-va-driver-non-free", "vainfo"},
+	"gpu-amd":             {"firmware-amd-graphics", "mesa-va-drivers", "vainfo"},
+	"gpu-nvidia": {"nvidia-kernel-dkms", "firmware-nvidia-gsp", "nvidia-smi", "libcuda1", "libnvidia-encode1", "libnvcuvid1",
+		"linux-headers-" + runtime.GOARCH},
+}
+
+// Components are the archive areas beyond main an entry of Installable
+// comes from. InstallPackage adds them to Debian's sources first.
+var Components = map[string][]string{
+	"gpu-intel":  {"non-free", "non-free-firmware"},
+	"gpu-amd":    {"non-free-firmware"},
+	"gpu-nvidia": {"non-free", "non-free-firmware"},
 }
 
 // InstallPackage installs one of Installable in byonas-apt.service, after
@@ -377,6 +397,12 @@ func (m *Manager) InstallPackage(ctx context.Context, name string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if j := m.job(ctx); j != nil && j.Running {
+		return rpc.BadRequest("apt is already busy (%s)", j.What)
+	}
+	if _, err := m.enableComponents(Components[name]); err != nil {
+		return &rpc.Error{Code: rpc.CodeFailed, Message: err.Error()}
+	}
 	list := strings.Join(pkgs, " ")
 	return m.start(ctx, "install:"+name, "apt-get update && apt-get "+upgradeOpts+" --no-remove install "+list)
 }

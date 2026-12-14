@@ -402,7 +402,10 @@ onBeforeUnmount(() => {
           <div v-if="history?.gpus.length" :class="{ 'is-loading': histLoading }">
             <TimeChart label="Busy" :times="history.times" :series="gpuSeries" :format="pct" :max="100" legend />
           </div>
-          <p class="muted small">An app reaches a chip through its device under For apps, such as Jellyfin for converting video in hardware.</p>
+          <p class="muted small">
+            An app reaches a chip through its device under For apps, such as Jellyfin for converting video in hardware. Drivers, firmware and
+            what each chip converts are under <a href="#system/graphics">System, Graphics</a>.
+          </p>
         </div>
       </section>
 

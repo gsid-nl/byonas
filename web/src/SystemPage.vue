@@ -25,6 +25,7 @@ import NetworkCard from './NetworkCard.vue'
 import VpnCard from './VpnCard.vue'
 import OpenVpnCard from './OpenVpnCard.vue'
 import CertCard from './CertCard.vue'
+import GraphicsCard from './GraphicsCard.vue'
 import PowerCard from './PowerCard.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
@@ -59,7 +60,7 @@ async function loadUpdates() {
   }
 }
 // While apt runs, follow it.
-const tab = useTab('system', ['updates', 'services', 'network', 'vpn', 'https', 'power'] as const)
+const tab = useTab('system', ['updates', 'services', 'network', 'vpn', 'https', 'graphics', 'power'] as const)
 const failed = computed(() => services.value?.filter((s) => s.active === 'failed').length ?? 0)
 
 const updatesLive = useLive(loadUpdates, () => (updates.value?.job?.running ? 2_000 : 60_000))
@@ -162,7 +163,7 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
   <header class="page__head">
     <div>
       <h1>System</h1>
-      <p>Updates, the services a NAS depends on, the network of this machine and its VPN tunnels, and its power button.</p>
+      <p>Updates, the services a NAS depends on, the network of this machine and its VPN tunnels, its graphics chips and its power button.</p>
     </div>
   </header>
 
@@ -175,6 +176,7 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
       { id: 'network', label: 'Network' },
       { id: 'vpn', label: 'VPN' },
       { id: 'https', label: 'HTTPS' },
+      { id: 'graphics', label: 'Graphics' },
       { id: 'power', label: 'Power' },
     ]"
   />
@@ -329,5 +331,6 @@ const ACTION_WORDS: Record<string, string> = { start: 'Start', restart: 'Restart
     <OpenVpnCard @unauthorized="emit('unauthorized')" />
   </template>
   <CertCard v-else-if="tab === 'https'" @unauthorized="emit('unauthorized')" />
+  <GraphicsCard v-else-if="tab === 'graphics'" @unauthorized="emit('unauthorized')" />
   <PowerCard v-else-if="tab === 'power'" @unauthorized="emit('unauthorized')" />
 </template>

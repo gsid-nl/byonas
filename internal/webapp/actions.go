@@ -12,6 +12,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/gpu"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
@@ -110,6 +111,13 @@ func (a *app) serviceLogs(w http.ResponseWriter, r *http.Request) {
 func (a *app) updates(w http.ResponseWriter, r *http.Request) {
 	var st updates.Status
 	if a.call(w, r, "updates.status", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
+	}
+}
+
+func (a *app) gpu(w http.ResponseWriter, r *http.Request) {
+	var st gpu.Status
+	if a.call(w, r, "gpu.status", nil, &st) {
 		writeJSON(w, http.StatusOK, st)
 	}
 }

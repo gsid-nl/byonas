@@ -6,7 +6,8 @@ import Icon from './Icon.vue'
 // One click instead of "apt install X": byonasd installs one package of its
 // own fixed list in the background, and this follows apt until it is done.
 // done tells the page to read again what it could not show before.
-const props = defineProps<{ name: string }>()
+// label is what the button calls it, when name is not a package.
+const props = defineProps<{ name: string; label?: string }>()
 const emit = defineEmits<{ done: [] }>()
 
 const busy = ref(false)
@@ -71,12 +72,12 @@ onBeforeUnmount(() => {
   <div class="install">
     <div class="form-row">
       <button type="button" class="primary compact" :disabled="busy" @click="start">
-        <Icon name="download" />{{ busy ? `Installing ${name}…` : `Install ${name}` }}
+        <Icon name="download" />{{ busy ? `Installing ${label ?? name}…` : `Install ${label ?? name}` }}
       </button>
       <span class="muted small">apt installs it in the background; this page goes on once it is there.</span>
     </div>
     <p v-if="error" class="error small" role="alert">{{ error }}</p>
-    <p v-if="job && !job.running && !job.ok" class="bad-text small">apt could not install {{ name }}:</p>
+    <p v-if="job && !job.running && !job.ok" class="bad-text small">apt could not install {{ label ?? name }}:</p>
     <pre v-if="job && (job.running || !job.ok)" class="console">{{ tail(job.output) || 'Starting apt…' }}</pre>
     <p class="muted small">Or on the NAS, as root: <code>apt install <slot /></code></p>
   </div>

@@ -159,6 +159,32 @@ export interface Gpu {
   max_mhz?: number
 }
 
+// One graphics chip and what it still needs to convert video in hardware
+// (gpu.status).
+export interface GpuChip extends Gpu {
+  kind?: 'intel' | 'amd' | 'nvidia'
+  // setup: packages are missing; reboot: they are in, the driver or firmware
+  // comes with a restart; other: a maker byonas has nothing for.
+  state: 'ok' | 'setup' | 'reboot' | 'virtual' | 'other'
+  bundle?: string // what packages.install calls its packages: gpu-intel
+  missing?: string[]
+  drivers?: string[] // the kernel drivers that suit it, the first the best
+  firmware?: string[] // files the kernel could not load this boot
+  decode?: string[]
+  encode?: string[]
+  video?: string // the VA-API driver, or NVIDIA's driver version
+  video_error?: string
+}
+
+export interface GpuStatus {
+  chips: GpuChip[]
+  secure_boot: boolean
+  key_enrolled?: boolean // DKMS's signing key is in the firmware
+  toolkit: boolean // NVIDIA's container toolkit
+}
+
+export const getGpu = () => request<GpuStatus>('GET', '/api/gpu')
+
 export class ApiError extends Error {}
 
 // Unauthorized means the session is gone: the app shows the login form.

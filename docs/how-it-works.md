@@ -176,6 +176,29 @@ on, and every failed unit, are listed with their log; the safe ones can be start
 stopped (byonas itself and stopping ssh are not offered). What the power button does is set in a
 logind drop-in of byonas's own.
 
+## Graphics
+
+The Graphics tab under System takes each graphics chip from `/sys/class/drm` and, for a chip with no
+driver yet, from the PCI bus (display controllers, class 03). For Intel, AMD and NVIDIA it checks
+three things: whether the right kernel driver has the chip (i915 or xe, amdgpu, nvidia), whether
+the kernel log of this boot says a firmware file could not be loaded for it, and which video
+formats it decodes and encodes in hardware (`vainfo` on its render device; for NVIDIA's driver
+`nvidia-smi`). Apps in containers bring their own video libraries, so what the host needs is above
+all the kernel side: the driver and its firmware.
+
+A chip that misses something gets one button for a fixed set of Debian packages:
+`firmware-intel-graphics`, `intel-media-va-driver-non-free` and `vainfo` for Intel;
+`firmware-amd-graphics`, `mesa-va-drivers` and `vainfo` for AMD; for NVIDIA the DKMS driver with its
+GSP firmware, `nvidia-smi` and the CUDA, NVENC and NVDEC libraries, without the X server a NAS has
+no use for. Some of these are in Debian's non-free and non-free-firmware sections. byonas adds
+those to Debian's own sources of this release first (the deb822 `.sources` files and the one-line
+`sources.list` alike), keeps the old file as `.byonas-bak`, and leaves other repositories alone.
+After the install a restart loads the new driver and firmware; the tab says so. With Secure Boot
+on, the NVIDIA module is signed with DKMS's own key, which has to be enrolled once with
+`mokutil --import /var/lib/dkms/mok.pub` and the blue MokManager screen at the next restart.
+Giving an NVIDIA card to an app also needs NVIDIA's container toolkit, which is not in Debian;
+byonas does not add NVIDIA's package source yet.
+
 ## Network
 
 Network changes go into the files of the stack the machine already uses (systemd-networkd, netplan
