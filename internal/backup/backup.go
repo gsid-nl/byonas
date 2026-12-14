@@ -138,12 +138,26 @@ type Manager struct {
 	mu      sync.Mutex
 	cacheMu sync.Mutex
 	cache   map[string]cached
+	// reading are the repositories being read now, by name and stamp,
+	// under cacheMu: a second look waits for that read instead of
+	// starting its own.
+	reading map[string]*reading
 	// listings are folders of snapshots as read, under cacheMu.
 	listings  map[string]Listing
 	now       func() time.Time
 	systemctl func(ctx context.Context, args ...string) (string, error)
 	runner    func() (*runner, error)
 }
+
+// reading is one read of a repository; c is set before done closes.
+type reading struct {
+	done chan struct{}
+	c    cached
+}
+
+// readTimeout bounds one read of a repository: restic snapshots and the
+// size of every file in it, from disks that may have to spin up first.
+const readTimeout = 5 * time.Minute
 
 // cached is a machine as last read, and the state of its repository then.
 type cached struct {
@@ -252,12 +266,12 @@ func (m *Manager) machine(ctx context.Context, dir, name string, access, repo bo
 	c, ok := m.cache[name]
 	m.cacheMu.Unlock()
 	if !ok || c.stamp != stamp {
-		c = cached{stamp: stamp, machine: m.read(ctx, path, strings.TrimSpace(string(key)), mc)}
-		// An error (a lock, a busy disk) is read again next time.
-		if c.machine.Error == "" {
-			m.cacheMu.Lock()
-			m.cache[name] = c
-			m.cacheMu.Unlock()
+		c = m.readOnce(ctx, name, stamp, func(ctx context.Context) Machine {
+			return m.read(ctx, path, strings.TrimSpace(string(key)), mc)
+		})
+		if c.stamp == "" {
+			mc.Error = "byonas is still reading this repository."
+			return mc
 		}
 	}
 	out := c.machine
@@ -266,6 +280,45 @@ func (m *Manager) machine(ctx context.Context, dir, name string, access, repo bo
 		out.State = state(m.now(), out.Last, out.Created)
 	}
 	return out
+}
+
+// readOnce reads a repository once for everyone who asks meanwhile. The
+// read runs on its own clock, not the caller's: right after byonasd starts,
+// a cold read can take minutes, and every overview in that time would
+// otherwise start one more. A caller that stops waiting gets an empty
+// cached.
+func (m *Manager) readOnce(ctx context.Context, name, stamp string, read func(context.Context) Machine) cached {
+	key := name + "\x00" + stamp
+	m.cacheMu.Lock()
+	if m.reading == nil {
+		m.reading = map[string]*reading{}
+	}
+	r := m.reading[key]
+	if r == nil {
+		r = &reading{done: make(chan struct{})}
+		m.reading[key] = r
+		go func() {
+			rctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+			defer cancel()
+			c := cached{stamp: stamp, machine: read(rctx)}
+			m.cacheMu.Lock()
+			// An error (a lock, a busy disk) is read again next time.
+			if c.machine.Error == "" {
+				m.cache[name] = c
+			}
+			r.c = c
+			delete(m.reading, key)
+			m.cacheMu.Unlock()
+			close(r.done)
+		}()
+	}
+	m.cacheMu.Unlock()
+	select {
+	case <-r.done:
+		return r.c
+	case <-ctx.Done():
+		return cached{}
+	}
 }
 
 // repoStamp changes when a snapshot is added or removed, or the data grows.

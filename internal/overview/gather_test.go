@@ -54,3 +54,26 @@ func TestGatherAtOnce(t *testing.T) {
 		t.Error("system.info failing is not an error")
 	}
 }
+
+// TestGatherSlowPart: a part that does not answer in time counts as
+// unknown, and the overview comes without it.
+func TestGatherSlowPart(t *testing.T) {
+	old := PartTimeout
+	PartTimeout = 50 * time.Millisecond
+	defer func() { PartTimeout = old }()
+	call := func(ctx context.Context, action string, args, result any) error {
+		if action == "backup.status" {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	}
+	start := time.Now()
+	in, err := Gather(context.Background(), call)
+	if err != nil || in.Backups != nil {
+		t.Fatalf("err %v, backups %+v", err, in.Backups)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("took %v", d)
+	}
+}

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -11,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -202,5 +205,49 @@ func TestDirSizeSent(t *testing.T) {
 	}
 	if got := dirSize(filepath.Join(t.TempDir(), "data")); got != 0 {
 		t.Errorf("sent of a new repository %d", got)
+	}
+}
+
+// TestReadOnce: looks that come while a repository is read wait for that
+// read instead of starting their own; one that stops waiting gets nothing,
+// and the read still fills the cache.
+func TestReadOnce(t *testing.T) {
+	m := &Manager{cache: map[string]cached{}}
+	release := make(chan struct{})
+	var reads atomic.Int32
+	read := func(context.Context) Machine {
+		reads.Add(1)
+		<-release
+		return Machine{Name: "laptop", Snapshots: 3}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if c := m.readOnce(ctx, "laptop", "s1", read); c.stamp != "" {
+		t.Fatalf("a caller that stopped waiting got %+v", c)
+	}
+	var wg sync.WaitGroup
+	got := make([]cached, 3)
+	for i := range got {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got[i] = m.readOnce(context.Background(), "laptop", "s1", read)
+		}()
+	}
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	for _, c := range got {
+		if c.stamp != "s1" || c.machine.Snapshots != 3 {
+			t.Errorf("got %+v", c)
+		}
+	}
+	if n := reads.Load(); n != 1 {
+		t.Errorf("%d reads, want 1", n)
+	}
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	if m.cache["laptop"].stamp != "s1" || len(m.reading) != 0 {
+		t.Errorf("cache %+v, reading %v", m.cache, m.reading)
 	}
 }
