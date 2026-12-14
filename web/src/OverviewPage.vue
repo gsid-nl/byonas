@@ -354,7 +354,7 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
               </dd>
             </div>
           </dl>
-          <div v-if="history" :class="['grid gap-4', { 'is-loading': histLoading }]">
+          <div v-if="history" :class="['grid gap-4 transition-opacity', { 'opacity-60': histLoading }]">
             <TimeChart label="Busy" :times="history.times" :series="cpuSeries" :format="pct" :max="100" />
             <TimeChart v-if="history.temp" label="Temperature" :times="history.times" :series="tempSeries" :format="deg" />
           </div>
@@ -401,7 +401,7 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
           </TableBody>
         </Table>
         <CardContent class="grid gap-4">
-          <div v-if="history?.gpus.length" :class="{ 'is-loading': histLoading }">
+          <div v-if="history?.gpus.length" class="transition-opacity" :class="{ 'opacity-60': histLoading }">
             <TimeChart label="Busy" :times="history.times" :series="gpuSeries" :format="pct" :max="100" legend />
           </div>
           <p class="text-sm text-muted-foreground">
@@ -465,7 +465,7 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
             Swap {{ bytes(mem.swap_used) }} of {{ bytes(mem.swap_total) }} in use
             <span class="text-muted-foreground">: memory moved to disk when it runs short; a lot in use slows everything down.</span>
           </p>
-          <div v-if="history" :class="{ 'is-loading': histLoading }">
+          <div v-if="history" class="transition-opacity" :class="{ 'opacity-60': histLoading }">
             <TimeChart label="Memory in use" :times="history.times" :series="memSeries" :format="bytes" :max="history.total" stacked />
           </div>
         </CardContent>

@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import LogView from './components/LogView.vue'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import Notice from './components/Notice.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import { ref } from 'vue'
 import { getGpu, rebootNow, Unauthorized, type GpuChip, type GpuStatus } from './api'
 import InstallButton from './InstallButton.vue'
@@ -28,7 +33,7 @@ async function load() {
 }
 useLive(load, 30_000)
 
-const BADGES: Record<GpuChip['state'], { label: string; kind: string }> = {
+const BADGES: Record<GpuChip['state'], { label: string; kind: StateKind }> = {
   ok: { label: 'Ready', kind: 'ok' },
   setup: { label: 'Needs packages', kind: 'warn' },
   reboot: { label: 'Restart needed', kind: 'warn' },
@@ -64,107 +69,107 @@ async function reboot() {
 </script>
 
 <template>
-  <section class="card">
-    <header class="card__head">
-      <h2>Graphics</h2>
-    </header>
-    <div class="card__body form-stack">
-      <p class="muted">
+  <Card>
+    <CardHeader>
+      <CardTitle class="font-semibold">Graphics</CardTitle>
+      <CardDescription>
         What the graphics chips of this NAS need to convert video in hardware, for apps such as Jellyfin, Plex and Immich. Without it
         they convert on the processor: slower, warmer and fewer streams at once.
-      </p>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <p v-if="!status && !error" class="muted">Asking the chips…</p>
-      <p v-if="status && !status.chips.length" class="muted">No graphics chip found: apps convert video on the processor.</p>
+      </CardDescription>
+    </CardHeader>
+    <CardContent class="grid gap-4">
+      <Notice v-if="error" kind="bad">{{ error }}</Notice>
+      <p v-if="!status && !error" class="text-muted-foreground">Asking the chips…</p>
+      <p v-if="status && !status.chips.length" class="text-muted-foreground">No graphics chip found: apps convert video on the processor.</p>
 
-      <div v-for="c in status?.chips ?? []" :key="c.slot" class="hw gpu">
-        <div class="gpu__head">
-          <p class="hw__name">
+      <div v-for="c in status?.chips ?? []" :key="c.slot" class="grid gap-4 rounded-lg border p-4">
+        <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <p class="grid min-w-0 font-semibold">
             {{ c.name }}
-            <span class="sub">{{ sub(c) }}</span>
+            <span class="text-sm font-normal text-muted-foreground">{{ sub(c) }}</span>
           </p>
-          <span :class="['badge', BADGES[c.state].kind]">{{ BADGES[c.state].label }}</span>
+          <StateBadge :kind="BADGES[c.state].kind">{{ BADGES[c.state].label }}</StateBadge>
         </div>
 
-        <dl v-if="c.kind" class="hw__facts">
+        <dl v-if="c.kind" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-6 gap-y-3 text-sm">
           <div>
-            <dt>Driver</dt>
+            <dt class="text-xs text-muted-foreground">Driver</dt>
             <dd>
-              <span :class="{ 'warn-text': !!driverNote(c) }">{{ c.driver || 'none' }}</span>
-              <span v-if="driverNote(c)" class="muted small"> {{ driverNote(c) }}</span>
+              <span :class="{ 'text-warn': !!driverNote(c) }">{{ c.driver || 'none' }}</span>
+              <span v-if="driverNote(c)" class="text-sm text-muted-foreground"> {{ driverNote(c) }}</span>
             </dd>
           </div>
           <div>
-            <dt>Firmware</dt>
+            <dt class="text-xs text-muted-foreground">Firmware</dt>
             <dd>
-              <span v-if="c.firmware?.length" class="bad-text">
-                not found: <span class="mono">{{ c.firmware.join(', ') }}</span>
+              <span v-if="c.firmware?.length" class="text-bad">
+                not found: <span class="font-mono">{{ c.firmware.join(', ') }}</span>
               </span>
               <span v-else-if="c.driver">loaded</span>
-              <span v-else class="muted">–</span>
+              <span v-else class="text-muted-foreground">–</span>
             </dd>
           </div>
           <div v-if="c.decode?.length">
-            <dt>Plays</dt>
+            <dt class="text-xs text-muted-foreground">Plays</dt>
             <dd>{{ c.decode.join(', ') }}</dd>
           </div>
           <div v-if="c.decode?.length">
-            <dt>Converts to</dt>
+            <dt class="text-xs text-muted-foreground">Converts to</dt>
             <dd>
               <template v-if="c.encode?.length">{{ c.encode.join(', ') }}</template>
-              <span v-else class="warn-text">nothing: it only decodes</span>
+              <span v-else class="text-warn">nothing: it only decodes</span>
             </dd>
           </div>
           <div v-if="c.kind === 'nvidia' && c.video">
-            <dt>Video</dt>
+            <dt class="text-xs text-muted-foreground">Video</dt>
             <dd>NVENC and NVDEC; what they handle depends on the card's generation</dd>
           </div>
           <div v-if="c.video">
-            <dt>Video driver</dt>
+            <dt class="text-xs text-muted-foreground">Video driver</dt>
             <dd>{{ c.video }}</dd>
           </div>
           <div v-if="c.render">
-            <dt>For apps</dt>
-            <dd class="mono">{{ c.render }}</dd>
+            <dt class="text-xs text-muted-foreground">For apps</dt>
+            <dd class="font-mono break-all">{{ c.render }}</dd>
           </div>
         </dl>
 
-        <p v-if="c.video_error" class="muted small">The chip did not answer about video: {{ c.video_error }}</p>
+        <p v-if="c.video_error" class="text-sm text-muted-foreground">The chip did not answer about video: {{ c.video_error }}</p>
 
-        <div v-if="c.state === 'setup' && c.bundle" class="callout callout--stack">
+        <Notice v-if="c.state === 'setup' && c.bundle">
           <p>
-            byonas installs what this chip needs from Debian: <span class="mono">{{ c.missing?.join(' ') }}</span>.
+            byonas installs what this chip needs from Debian: <span class="font-mono">{{ c.missing?.join(' ') }}</span>.
             <template v-if="nonFree(c)">Some of it is in Debian's non-free section, which byonas adds to the package sources first.</template>
             <template v-else>Its firmware is in Debian's non-free-firmware section, which byonas adds to the package sources first if needed.</template>
             <template v-if="c.kind === 'nvidia'"> The NVIDIA driver is built for this kernel, which takes a few minutes.</template>
           </p>
           <InstallButton :name="c.bundle" label="the packages" @done="load">{{ c.missing?.join(' ') }}</InstallButton>
-        </div>
+        </Notice>
 
-        <div v-if="c.state === 'reboot'" class="callout callout--warn callout--stack">
+        <Notice v-if="c.state === 'reboot'" kind="warn">
           <p>
             The packages are in. The {{ c.drivers?.[0] }} driver
             <template v-if="c.firmware?.length">and its firmware</template> load at the next restart.
           </p>
-          <button type="button" class="compact" :disabled="busy" @click="reboot">Restart now</button>
-        </div>
+          <div><Button variant="outline" size="sm" type="button" :disabled="busy" @click="reboot">Restart now</Button></div>
+        </Notice>
 
-        <div v-if="c.kind === 'nvidia' && status?.secure_boot && status.key_enrolled === false" class="callout callout--bad callout--stack">
+        <Notice v-if="c.kind === 'nvidia' && status?.secure_boot && status.key_enrolled === false" kind="bad">
           <p>
             Secure Boot is on, and the firmware does not know the key the NVIDIA driver is signed with, so it will not load. Run this on the
             NAS as root and choose a one-time password; at the next restart a blue screen (MokManager) asks to enroll the key: choose Enroll
             MOK and type that password.
           </p>
-          <pre class="console">mokutil --import /var/lib/dkms/mok.pub</pre>
-        </div>
+          <LogView>mokutil --import /var/lib/dkms/mok.pub</LogView>
+        </Notice>
 
-        <p v-if="c.kind === 'nvidia' && !status?.toolkit" class="muted small">
+        <p v-if="c.kind === 'nvidia' && !status?.toolkit" class="text-sm text-muted-foreground">
           Giving this card to an app also needs NVIDIA's container toolkit, which Debian does not have. byonas does not add NVIDIA's own
           package source yet.
         </p>
-        <p v-if="c.state === 'virtual'" class="muted small">The emulated card of a virtual machine: it converts no video.</p>
-        <p v-if="c.state === 'other'" class="muted small">byonas has no packages for chips of this maker.</p>
+        <p v-if="c.state === 'virtual'" class="text-sm text-muted-foreground">The emulated card of a virtual machine: it converts no video.</p>
+        <p v-if="c.state === 'other'" class="text-sm text-muted-foreground">byonas has no packages for chips of this maker.</p>
       </div>
-    </div>
-  </section>
+    </CardContent>
+  </Card>
 </template>

@@ -1,4 +1,13 @@
 <script setup lang="ts">
+import { TriangleAlert } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
+import PageHead from './components/PageHead.vue'
+import StateBadge from './components/StateBadge.vue'
 import { computed, ref } from 'vue'
 import { getAlerts, getOverview, setMail, setScrubMail, smartdMail, testMail, Unauthorized, type AlertsStatus, type MailSettings, type Overview, type WatchedAlert } from './api'
 import { ago, hours } from './format'
@@ -6,7 +15,6 @@ import { MAIL_SECURITY, SCRUB_MAIL } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
-import Icon from './Icon.vue'
 import InstallButton from './InstallButton.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
@@ -153,15 +161,12 @@ useLive(load, 15_000)
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Alerts</h1>
-      <p>
-        When ZFS, a disk or a scrub has something to say, it mails root. byonas sets up where that mail goes: msmtp
-        sends it through your mail server to your address.
-      </p>
-    </div>
-  </header>
+  <PageHead title="Alerts">
+    <p class="text-muted-foreground">
+      When ZFS, a disk or a scrub has something to say, it mails root. byonas sets up where that mail goes: msmtp sends it through your mail server to your
+      address.
+    </p>
+  </PageHead>
 
   <SubTabs
     page="alerts"
@@ -173,135 +178,132 @@ useLive(load, 15_000)
     ]"
   />
 
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <Notice v-if="error" kind="bad">{{ error }}</Notice>
 
-  <section v-if="tab === 'open' && overview" class="card">
-    <header class="card__head">
-      <h2>Open alerts</h2>
-    </header>
-    <div class="card__body">
-      <p v-if="!overview.attention.length && !overview.notes.length" class="muted">Nothing is wrong right now.</p>
-      <ul v-else class="alerts">
-        <li v-for="a in overview.attention" :key="a" class="alerts__item alerts__item--bad"><Icon name="alert" />{{ a }}</li>
-        <li v-for="n in overview.notes" :key="n" class="alerts__item"><Icon name="alert" />{{ n }}</li>
+  <Card v-if="tab === 'open' && overview">
+    <CardHeader>
+      <CardTitle class="font-semibold">Open alerts</CardTitle>
+      <CardDescription>These close by themselves once what they describe is fixed.</CardDescription>
+    </CardHeader>
+    <CardContent>
+      <p v-if="!overview.attention.length && !overview.notes.length" class="text-muted-foreground">Nothing is wrong right now.</p>
+      <ul v-else class="grid gap-2">
+        <li v-for="a in overview.attention" :key="a" class="flex gap-2.5 rounded-lg border border-bad/40 bg-bad-bg p-3 text-sm">
+          <TriangleAlert class="mt-px size-4 shrink-0 text-bad" aria-hidden="true" />{{ a }}
+        </li>
+        <li v-for="n in overview.notes" :key="n" class="flex gap-2.5 rounded-lg border border-warn/40 bg-warn-bg p-3 text-sm">
+          <TriangleAlert class="mt-px size-4 shrink-0 text-warn" aria-hidden="true" />{{ n }}
+        </li>
       </ul>
-      <p class="muted small">These close by themselves once what they describe is fixed.</p>
-    </div>
-  </section>
+    </CardContent>
+  </Card>
 
-  <section v-else-if="tab === 'mail' && status" class="card">
-    <header class="card__head">
-      <h2>Mail</h2>
-    </header>
-    <div class="card__body form-stack">
-      <div v-if="!status.mail.installed || status.mail.sendmail === ''" class="callout callout--warn">
+  <Card v-else-if="tab === 'mail' && status">
+    <CardHeader>
+      <CardTitle class="font-semibold">Mail</CardTitle>
+    </CardHeader>
+    <CardContent class="grid gap-4">
+      <Notice v-if="!status.mail.installed || status.mail.sendmail === ''" kind="warn">
         <p>msmtp is not installed, so no mail leaves this machine. byonas installs it with bsd-mailx, the mail command zed and smartd use.</p>
         <InstallButton name="msmtp-mta" @done="load">msmtp-mta bsd-mailx</InstallButton>
-      </div>
-      <p v-else-if="status.mail.sendmail !== 'msmtp'" class="callout callout--warn">
+      </Notice>
+      <Notice v-else-if="status.mail.sendmail !== 'msmtp'" kind="warn">
         Mail goes through {{ status.mail.sendmail }}, not msmtp. byonas leaves it alone: send root's mail to your address
         there.
-      </p>
+      </Notice>
       <template v-else-if="form">
         <form @submit.prevent="save">
           <HelpForm>
             <template #intro>
               <p>ZFS, smartd and mdadm mail root. These settings send that mail through your mail server to your addresses.</p>
-              <p class="muted">They go into {{ status.mail.file }}, which only root can read as it holds the password; {{ status.mail.aliases }} sends mail for root, and any other user here, to your addresses.</p>
+              <p class="text-muted-foreground">They go into {{ status.mail.file }}, which only root can read as it holds the password; {{ status.mail.aliases }} sends mail for root, and any other user here, to your addresses.</p>
             </template>
             <HelpSection title="Mail server">
-              <div class="form-row">
-                <label class="field field--grow">
-                  Mail server
-                  <input v-model.trim="form.host" required spellcheck="false" placeholder="for example: smtp.gmail.com" />
-                </label>
-                <label class="field">
-                  Port
-                  <input v-model.number="form.port" type="number" min="1" max="65535" class="rowedit__port" />
-                </label>
+              <div class="flex flex-wrap items-end gap-3">
+                <FormField class="min-w-48 flex-1" label="Mail server">
+                  <Input v-model.trim="form.host" required spellcheck="false" placeholder="for example: smtp.gmail.com" />
+                </FormField>
+                <FormField label="Port">
+                  <Input v-model.number="form.port" type="number" min="1" max="65535" class="w-28" />
+                </FormField>
               </div>
               <template #help>
                 <p>The server your mail program sends with (SMTP), as your provider names it: smtp.gmail.com for Gmail, smtp.office365.com for Microsoft 365.</p>
-                <p class="muted">The port follows the security you pick; change it only when your provider names another.</p>
+                <p class="text-muted-foreground">The port follows the security you pick; change it only when your provider names another.</p>
               </template>
             </HelpSection>
             <ChoicePicker :model-value="form.security" :topic="MAIL_SECURITY" label="Security" name="mail-security" @update:model-value="setSecurity" />
             <HelpSection title="Login">
-              <div class="form-row">
-                <label class="field field--grow">
-                  Login
-                  <input v-model.trim="form.user" autocomplete="off" spellcheck="false" placeholder="empty for none" />
-                </label>
-                <label v-if="form.user" class="field field--grow">
-                  Password
-                  <input
+              <div class="flex flex-wrap items-end gap-3">
+                <FormField class="min-w-48 flex-1" label="Login">
+                  <Input v-model.trim="form.user" autocomplete="off" spellcheck="false" placeholder="empty for none" />
+                </FormField>
+                <FormField v-if="form.user" class="min-w-48 flex-1" label="Password">
+                  <Input
                     v-model="form.password"
                     type="password"
                     autocomplete="new-password"
                     :placeholder="status.mail.password_set && status.mail.user ? 'unchanged' : ''"
-                    :required="!status.mail.password_set || !status.mail.user"
-                  />
-                </label>
+                    :required="!status.mail.password_set || !status.mail.user" />
+                </FormField>
               </div>
               <template #help>
                 <p>Usually your mail address and its password. Gmail and Microsoft 365 want an app password, not the one you log in with: make one in the security settings of the account.</p>
-                <p class="muted">The password is never shown again; leave it empty to keep it. No login is only for a relay in your own network.</p>
+                <p class="text-muted-foreground">The password is never shown again; leave it empty to keep it. No login is only for a relay in your own network.</p>
               </template>
             </HelpSection>
             <HelpSection title="Addresses">
-              <div class="form-row">
-                <label class="field field--grow">
-                  Sender
-                  <input v-model.trim="form.from" type="email" required placeholder="for example: nas@example.com" />
-                </label>
-                <label class="field field--grow">
-                  Send alerts to
-                  <input v-model.trim="form.to" required placeholder="you@example.com, more separated by commas" />
-                </label>
+              <div class="flex flex-wrap items-end gap-3">
+                <FormField class="min-w-48 flex-1" label="Sender">
+                  <Input v-model.trim="form.from" type="email" required placeholder="for example: nas@example.com" />
+                </FormField>
+                <FormField class="min-w-48 flex-1" label="Send alerts to">
+                  <Input v-model.trim="form.to" required placeholder="you@example.com, more separated by commas" />
+                </FormField>
               </div>
               <template #help>
                 <p>The sender the mails come from, and who gets them. Several addresses are separated by commas.</p>
-                <p class="muted">Many servers only accept a sender that belongs to the login.</p>
+                <p class="text-muted-foreground">Many servers only accept a sender that belongs to the login.</p>
               </template>
             </HelpSection>
-            <pre v-if="formError" class="error console">{{ formError }}</pre>
-            <p v-if="saved" class="callout callout--ok">{{ saved }}</p>
-            <p v-if="testResult" :class="['callout', testResult.ok ? 'callout--ok' : 'callout--warn']">
-              <template v-if="testResult.ok">{{ testResult.text }}</template>
-              <template v-else>The test mail failed. msmtp said: <span class="mono">{{ testResult.text }}</span></template>
-            </p>
-            <div class="form-row">
-              <button type="submit" class="primary" :disabled="!!busy">{{ busy === 'save' ? 'Saving…' : 'Save' }}</button>
-              <button type="button" :disabled="!!busy || !configured" @click="test">{{ busy === 'test' ? 'Sending…' : 'Send test mail' }}</button>
+            <LogView v-if="formError" class="text-bad">{{ formError }}</LogView>
+            <Notice v-if="saved" kind="ok">{{ saved }}</Notice>
+            <Notice v-if="testResult" :kind="testResult.ok ? 'ok' : 'warn'">
+              <p v-if="testResult.ok">{{ testResult.text }}</p>
+              <p v-else>The test mail failed. msmtp said: <span class="font-mono break-all">{{ testResult.text }}</span></p>
+            </Notice>
+            <div class="flex flex-wrap items-end gap-3">
+              <Button type="submit" :disabled="!!busy">{{ busy === 'save' ? 'Saving…' : 'Save' }}</Button>
+              <Button variant="outline" type="button" :disabled="!!busy || !configured" @click="test">{{ busy === 'test' ? 'Sending…' : 'Send test mail' }}</Button>
             </div>
           </HelpForm>
         </form>
       </template>
-      <div v-if="canMail && !status.mail.mail_command" class="callout callout--warn">
+      <Notice v-if="canMail && !status.mail.mail_command" kind="warn">
         <p>zed and smartd mail with the mail command, which is not installed.</p>
         <InstallButton name="bsd-mailx" @done="load">bsd-mailx</InstallButton>
-      </div>
-    </div>
-  </section>
+      </Notice>
+    </CardContent>
+  </Card>
 
-  <section v-else-if="tab === 'senders' && status?.senders.length" class="card">
-    <header class="card__head">
-      <h2>Who mails</h2>
-    </header>
-    <ul class="senders">
-      <li v-for="s in status.senders" :key="s.id" class="senders__item">
-        <span :class="['badge', s.ok ? 'ok' : 'warn']">{{ s.ok ? 'Mails' : 'Not mailing' }}</span>
-        <div class="senders__body">
+  <Card v-else-if="tab === 'senders' && status?.senders.length" class="gap-0 py-0">
+    <CardHeader class="border-b py-4">
+      <CardTitle class="font-semibold">Who mails</CardTitle>
+    </CardHeader>
+    <ul class="divide-y">
+      <li v-for="s in status.senders" :key="s.id" class="grid gap-x-4 gap-y-2 p-4 sm:grid-cols-[8rem_minmax(0,1fr)]">
+        <div><StateBadge :kind="s.ok ? 'ok' : 'warn'">{{ s.ok ? 'Mails' : 'Not mailing' }}</StateBadge></div>
+        <div class="grid min-w-0 gap-1.5">
           <strong>{{ SENDERS[s.id] }}</strong>
-          <p class="small">{{ s.text }}</p>
-          <p v-if="s.fix" class="small muted">To fix, as root: <code>{{ s.fix }}</code></p>
-          <p v-if="s.action === 'smartd-mail'" class="form-row">
-            <button type="button" class="compact" :disabled="busy === 'smartd'" @click="smartd">{{ busy === 'smartd' ? 'Turning on…' : 'Mail from smartd' }}</button>
-            <span class="small muted">Adds -m root to /etc/smartd.conf, as Debian's own file has it; smartd then mails root like zed does.</span>
+          <p class="text-sm">{{ s.text }}</p>
+          <p v-if="s.fix" class="text-sm text-muted-foreground">To fix, as root: <code class="font-mono text-xs break-all">{{ s.fix }}</code></p>
+          <p v-if="s.action === 'smartd-mail'" class="flex flex-wrap items-end gap-3">
+            <Button variant="outline" size="sm" type="button" :disabled="busy === 'smartd'" @click="smartd">{{ busy === 'smartd' ? 'Turning on…' : 'Mail from smartd' }}</Button>
+            <span class="text-sm text-muted-foreground">Adds -m root to /etc/smartd.conf, as Debian's own file has it; smartd then mails root like zed does.</span>
           </p>
-          <ul v-if="s.id === 'byonas' && status.open.length" class="watched small">
+          <ul v-if="s.id === 'byonas' && status.open.length" class="grid list-disc gap-1 pl-5 text-sm">
             <li v-for="a in status.open" :key="a.key">
-              <strong>{{ a.subject }}</strong> <span class="muted">{{ watched(a) }}</span>
+              <strong>{{ a.subject }}</strong> <span class="text-muted-foreground">{{ watched(a) }}</span>
             </li>
           </ul>
           <ChoicePicker
@@ -316,6 +318,8 @@ useLive(load, 15_000)
         </div>
       </li>
     </ul>
-  </section>
-  <p v-else-if="tab === 'senders' && status" class="card empty">Nothing on this machine has mailed yet.</p>
+  </Card>
+  <Card v-else-if="tab === 'senders' && status">
+    <CardContent class="text-center text-muted-foreground">Nothing on this machine has mailed yet.</CardContent>
+  </Card>
 </template>

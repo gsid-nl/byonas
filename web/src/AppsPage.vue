@@ -420,7 +420,7 @@ function applyNow(name: string) {
         <template v-for="s in rows" :key="key(s)">
           <TableRow class="cursor-pointer" :data-state="open === key(s) ? 'selected' : undefined" @click="toggle(s)">
             <TableCell>
-              <button type="button" data-slot="tree" class="inline-flex items-center gap-1.5 text-left font-semibold" :aria-expanded="open === key(s)">
+              <button type="button" class="inline-flex items-center gap-1.5 text-left font-semibold" :aria-expanded="open === key(s)">
                 <ChevronRight :class="['size-4 shrink-0 text-muted-foreground transition-transform', { 'rotate-90': open === key(s) }]" aria-hidden="true" />
                 {{ s.name }}
               </button>

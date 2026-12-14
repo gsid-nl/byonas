@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import FormField from './components/FormField.vue'
+import Notice from './components/Notice.vue'
+import EditDialog from './EditDialog.vue'
+import { computed, reactive, ref } from 'vue'
 import { importOpenvpn, loginOpenvpn, Unauthorized, type OvpnClient } from './api'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
-import Icon from './Icon.vue'
 
 // An OpenVPN connection in a dialog: the provider's file imported, with
 // the login it asks for, or the login of one that exists changed. The
@@ -12,8 +17,6 @@ import Icon from './Icon.vue'
 const props = defineProps<{ client: OvpnClient | null; names: string[] }>()
 const emit = defineEmits<{ close: []; saved: [name: string]; unauthorized: [] }>()
 
-const dialog = ref<HTMLDialogElement | null>(null)
-onMounted(() => dialog.value?.showModal())
 
 const c = props.client
 const form = reactive({ name: nextName(), conf: '', user: c?.user ?? '', password: '' })
@@ -42,7 +45,7 @@ async function save() {
     if (c) await loginOpenvpn(c.name, form.user.trim(), form.password)
     else await importOpenvpn(form.name, form.conf, asksLogin.value ? form.user.trim() : '', asksLogin.value ? form.password : '')
     emit('saved', c?.name ?? form.name)
-    dialog.value?.close()
+    emit('close')
   } catch (e) {
     if (e instanceof Unauthorized) emit('unauthorized')
     else error.value = (e as Error).message
@@ -53,16 +56,10 @@ async function save() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="modal" aria-labelledby="ovpn-title" @close="emit('close')">
-    <header class="modal__head">
-      <div>
-        <h2 id="ovpn-title" :class="{ mono: !!c }">{{ c ? c.name : 'Import an OpenVPN file' }}</h2>
-        <p v-if="c" class="muted small">In <span class="mono">{{ c.file }}</span>, started by openvpn-client@{{ c.name }}.</p>
-      </div>
-      <button type="button" class="ghost compact" aria-label="Close" @click="dialog?.close()"><Icon name="cross" /></button>
-    </header>
+  <EditDialog :title="c ? c.name : 'Import an OpenVPN file'" :mono="!!c" @close="emit('close')">
+    <template v-if="c" #subtitle>In <span class="font-mono">{{ c.file }}</span>, started by openvpn-client@{{ c.name }}.</template>
 
-    <form class="modal__body" @submit.prevent="save">
+    <form class="grid gap-4 p-5" @submit.prevent="save">
       <HelpForm>
         <template #intro>
           <p v-if="!c">
@@ -73,49 +70,44 @@ async function save() {
         </template>
         <template v-if="!c">
           <HelpSection title="Name">
-            <label class="field">
-              Name
-              <input v-model="form.name" class="mono" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,31}" spellcheck="false" />
-            </label>
-            <p v-if="names.includes(form.name)" class="small bad-text">There is a connection {{ form.name }} already.</p>
+            <FormField label="Name">
+              <Input v-model="form.name" class="font-mono" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,31}" spellcheck="false" />
+            </FormField>
+            <p v-if="names.includes(form.name)" class="text-sm text-bad">There is a connection {{ form.name }} already.</p>
             <template #help>
               <p>For you and for the unit that starts it: openvpn-client@name. Letters, digits and _ . -.</p>
             </template>
           </HelpSection>
           <HelpSection title="File">
-            <label class="field">
-              OpenVPN file <span class="muted">(.ovpn)</span>
-              <input type="file" accept=".ovpn,.conf,text/plain" @change="pick" />
-            </label>
-            <label class="field">
-              Or paste it
-              <textarea v-model="form.conf" class="mono" rows="10" required spellcheck="false" placeholder="client&#10;dev tun&#10;remote vpn.example.net 1194&#10;<ca>&#10;…&#10;</ca>" />
-            </label>
+            <FormField label="OpenVPN file (.ovpn)">
+              <Input type="file" accept=".ovpn,.conf,text/plain" @change="pick" />
+            </FormField>
+            <FormField label="Or paste it">
+              <Textarea v-model="form.conf" class="font-mono" rows="10" required spellcheck="false" placeholder="client&#10;dev tun&#10;remote vpn.example.net 1194&#10;<ca>&#10;…&#10;</ca>" />
+            </FormField>
             <template #help>
               <p>VPN providers offer such a file per server or per country. When it holds a key, keep it to yourself.</p>
             </template>
           </HelpSection>
         </template>
         <HelpSection v-if="asksLogin" title="Login">
-          <label class="field">
-            Username
-            <input v-model="form.user" autocomplete="off" required spellcheck="false" />
-          </label>
-          <label class="field">
-            Password
-            <input v-model="form.password" type="password" autocomplete="new-password" :required="!c" :placeholder="c ? 'unchanged' : undefined" />
-          </label>
+          <FormField label="Username">
+            <Input v-model="form.user" autocomplete="off" required spellcheck="false" />
+          </FormField>
+          <FormField label="Password">
+            <Input v-model="form.password" type="password" autocomplete="new-password" :required="!c" :placeholder="c ? 'unchanged' : undefined" />
+          </FormField>
           <template #help>
             <p>The file asks for a login (auth-user-pass). byonas keeps it next to the file, readable by root only; the page never gets the password back.</p>
-            <p class="muted">Many providers have a separate username and password for OpenVPN, not the ones of your account on their site.</p>
+            <p class="text-muted-foreground">Many providers have a separate username and password for OpenVPN, not the ones of your account on their site.</p>
           </template>
         </HelpSection>
       </HelpForm>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy || (!c && names.includes(form.name))">{{ busy ? 'Saving…' : c ? 'Save' : 'Import' }}</button>
-        <button type="button" @click="dialog?.close()">Cancel</button>
+      <Notice v-if="error" kind="bad">{{ error }}</Notice>
+      <div class="flex flex-wrap items-end gap-3">
+        <Button type="submit" :disabled="busy || (!c && names.includes(form.name))">{{ busy ? 'Saving…' : c ? 'Save' : 'Import' }}</Button>
+        <Button variant="outline" type="button" @click="emit('close')">Cancel</Button>
       </div>
     </form>
-  </dialog>
+  </EditDialog>
 </template>

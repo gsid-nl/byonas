@@ -1,4 +1,16 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
+import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import ListCheck from './components/ListCheck.vue'
+import MeterBar from './components/MeterBar.vue'
+import Notice from './components/Notice.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import { computed, ref } from 'vue'
 import {
   getOffsite,
@@ -181,7 +193,10 @@ const keepText = computed(() => {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]} copies` : `${parts[0] ?? ''} copies`
 })
 
-const badge = computed(() => {
+const DT = 'text-xs font-semibold tracking-wider text-muted-foreground uppercase'
+const SUB = 'text-xs text-muted-foreground'
+
+const badge = computed((): { text: string; cls: StateKind } => {
   const s = st.value!
   if (s.running && !s.last_ok) return { text: 'First copy', cls: 'info' }
   switch (s.state) {
@@ -227,145 +242,140 @@ const chosenSize = (names: string[]) => names.reduce((n, d) => n + size(d), 0)
 </script>
 
 <template>
-  <section v-if="st" class="card">
-    <header class="card__head">
-      <div>
-        <h2>Off-site copy of this NAS</h2>
-        <p class="muted small">
-          Snapshots, and the backups of the other machines, are lost with the NAS: a fire, a theft, a pool that fails. byonas
-          copies the datasets you choose, encrypted, to a place somewhere else, every day.
-        </p>
-      </div>
-      <div v-if="st.config" class="actions">
-        <button v-if="st.running" type="button" :disabled="!!busy" @click="act('stop')">{{ busy === 'stop' ? 'Stopping…' : 'Stop' }}</button>
-        <button v-else type="button" :disabled="!!busy" @click="act('run')">Copy now</button>
-        <button type="button" class="ghost" :disabled="!!busy" @click="changing = { datasets: [...st.config.datasets], at: st.config.at, error: '' }">Change</button>
-        <button type="button" class="ghost" @click="downloadSheet">Recovery sheet</button>
-        <button type="button" class="ghost" :disabled="!!busy" @click="removing = { error: '' }">Remove</button>
-      </div>
-    </header>
+  <Card v-if="st" class="gap-0 pb-0">
+    <CardHeader class="border-b">
+      <CardTitle class="font-semibold">Off-site copy of this NAS</CardTitle>
+      <CardDescription>
+        Snapshots, and the backups of the other machines, are lost with the NAS: a fire, a theft, a pool that fails. byonas copies the datasets you choose,
+        encrypted, to a place somewhere else, every day.
+      </CardDescription>
+    </CardHeader>
 
-    <div class="card__body">
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-
-    <div v-if="!st.installed" class="callout callout--warn">
-      <p>restic is not installed. Debian has it.</p>
-      <InstallButton name="restic" @done="load">restic</InstallButton>
+    <div v-if="st.config" class="flex flex-wrap gap-2 border-b px-4 py-3">
+      <Button v-if="st.running" variant="outline" size="sm" type="button" :disabled="!!busy" @click="act('stop')">{{ busy === 'stop' ? 'Stopping…' : 'Stop' }}</Button>
+      <Button v-else variant="outline" size="sm" type="button" :disabled="!!busy" @click="act('run')">Copy now</Button>
+      <Button variant="ghost" size="sm" type="button" :disabled="!!busy" @click="changing = { datasets: [...st.config.datasets], at: st.config.at, error: '' }">Change</Button>
+      <Button variant="ghost" size="sm" type="button" @click="downloadSheet">Recovery sheet</Button>
+      <Button variant="ghost" size="sm" type="button" :disabled="!!busy" @click="removing = { error: '' }">Remove</Button>
     </div>
 
-    <template v-else-if="!st.config">
-      <p>
-        There is no off-site copy yet. It goes to an SFTP server (a Hetzner Storage Box, a NAS at a friend's, any server
-        with SSH) or to a cloud account from Cloud, Sync.
-      </p>
-      <div class="form-row">
-        <button type="button" class="primary" :disabled="!st.datasets.length" @click="startSetup">Set up</button>
-      </div>
-    </template>
+    <CardContent class="grid gap-4 py-5">
+      <Notice v-if="error" kind="bad">{{ error }}</Notice>
 
-    <template v-else>
-      <div v-if="fresh" class="callout callout--warn">
+      <Notice v-if="!st.installed" kind="warn">
+        <p>restic is not installed. Debian has it.</p>
+        <InstallButton name="restic" @done="load">restic</InstallButton>
+      </Notice>
+
+      <template v-else-if="!st.config">
         <p>
-          Save the recovery sheet now, somewhere other than on the NAS: in a password manager, or printed. The copy is
-          encrypted, and without its password nobody can read it, you included.
+          There is no off-site copy yet. It goes to an SFTP server (a Hetzner Storage Box, a NAS at a friend's, any server with SSH) or to a cloud account
+          from Cloud, Sync.
         </p>
-        <div class="form-row">
-          <button type="button" class="primary" @click="downloadSheet(); fresh = false">Download the recovery sheet</button>
+        <div>
+          <Button type="button" :disabled="!st.datasets.length" @click="startSetup">Set up</Button>
         </div>
-      </div>
+      </template>
 
-      <dl class="offsite-facts">
-        <div>
-          <dt>Status</dt>
-          <dd><span :class="['badge', badge.cls]">{{ badge.text }}</span></dd>
-        </div>
-        <div>
-          <dt>Where</dt>
-          <dd>{{ where }}</dd>
-        </div>
-        <div>
-          <dt>What</dt>
-          <dd>
-            <span class="mono">{{ st.config.datasets.join(', ') }}</span>
-            <span class="sub">{{ bytes(chosenSize(st.config.datasets)) }} on the NAS</span>
-          </dd>
-        </div>
-        <div>
-          <dt>When</dt>
-          <dd>
-            Every day at {{ st.config.at }}<template v-if="st.next">, next {{ new Date(st.next * 1000).toLocaleString() }}</template>
-            <span class="sub">byonas keeps {{ keepText }}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>Last copy</dt>
-          <dd>
-            <template v-if="st.last_ok">
-              <span :title="new Date(st.last_ok.end).toLocaleString()">{{ ago(unix(st.last_ok.end)) }}</span>
-              <span class="sub">
-                {{ (st.last_ok.files_new + st.last_ok.files_changed).toLocaleString() }} files new or changed,
-                {{ bytes(st.last_ok.data_added) }} sent, {{ bytes(st.last_ok.bytes) }} in {{ st.last_ok.files.toLocaleString() }} files,
-                took {{ duration((unix(st.last_ok.end) - unix(st.last_ok.start)) || 1) }}
-              </span>
-            </template>
-            <span v-else class="muted">None yet, set up {{ ago(unix(st.config.created)) }}</span>
-          </dd>
-        </div>
-      </dl>
+      <template v-else>
+        <Notice v-if="fresh" kind="warn">
+          <p>
+            Save the recovery sheet now, somewhere other than on the NAS: in a password manager, or printed. The copy is encrypted, and without its password
+            nobody can read it, you included.
+          </p>
+          <div>
+            <Button type="button" size="sm" @click="downloadSheet(); fresh = false">Download the recovery sheet</Button>
+          </div>
+        </Notice>
 
-      <div v-if="st.running" class="meter backup-progress">
-        <div class="bar" role="progressbar" :aria-valuenow="Math.round(st.progress?.progress?.percent ?? 0)" aria-valuemin="0" aria-valuemax="100" aria-label="Off-site copy">
-          <div class="bar__fill" :style="{ width: `${st.progress?.progress?.percent ?? 0}%` }" />
+        <dl class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-x-6 gap-y-4 text-sm">
+          <div>
+            <dt :class="DT">Status</dt>
+            <dd class="mt-1"><StateBadge :kind="badge.cls">{{ badge.text }}</StateBadge></dd>
+          </div>
+          <div>
+            <dt :class="DT">Where</dt>
+            <dd class="mt-0.5 break-words">{{ where }}</dd>
+          </div>
+          <div>
+            <dt :class="DT">What</dt>
+            <dd class="mt-0.5 grid">
+              <span class="font-mono break-all">{{ st.config.datasets.join(', ') }}</span>
+              <span :class="SUB">{{ bytes(chosenSize(st.config.datasets)) }} on the NAS</span>
+            </dd>
+          </div>
+          <div>
+            <dt :class="DT">When</dt>
+            <dd class="mt-0.5 grid">
+              <span>Every day at {{ st.config.at }}<template v-if="st.next">, next {{ new Date(st.next * 1000).toLocaleString() }}</template></span>
+              <span :class="SUB">byonas keeps {{ keepText }}</span>
+            </dd>
+          </div>
+          <div>
+            <dt :class="DT">Last copy</dt>
+            <dd class="mt-0.5 grid">
+              <template v-if="st.last_ok">
+                <span :title="new Date(st.last_ok.end).toLocaleString()">{{ ago(unix(st.last_ok.end)) }}</span>
+                <span :class="SUB">
+                  {{ (st.last_ok.files_new + st.last_ok.files_changed).toLocaleString() }} files new or changed, {{ bytes(st.last_ok.data_added) }} sent,
+                  {{ bytes(st.last_ok.bytes) }} in {{ st.last_ok.files.toLocaleString() }} files, took
+                  {{ duration(unix(st.last_ok.end) - unix(st.last_ok.start) || 1) }}
+                </span>
+              </template>
+              <span v-else class="text-muted-foreground">None yet, set up {{ ago(unix(st.config.created)) }}</span>
+            </dd>
+          </div>
+        </dl>
+
+        <div v-if="st.running" class="grid gap-1">
+          <MeterBar :value="st.progress?.progress?.percent ?? 0" :full="101" label="Off-site copy">{{ phaseText }}</MeterBar>
+          <span v-if="st.progress?.progress?.current_files?.length" class="font-mono text-xs break-all text-muted-foreground">{{
+            st.progress.progress.current_files[0]
+          }}</span>
         </div>
-        <span class="bar__text">{{ phaseText }}</span>
-        <span v-if="st.progress?.progress?.current_files?.length" class="sub mono">{{ st.progress.progress.current_files[0] }}</span>
-      </div>
-      <p v-else-if="st.last?.stopped" class="sub warn-text">The last copy was stopped {{ ago(unix(st.last.end)) }}; the next one goes on where it got to.</p>
-      <p v-else-if="st.last?.error" :class="['sub', st.last.ok ? 'warn-text' : 'bad-text']">
-        {{ st.last.ok ? 'Last copy: ' : 'The last copy failed: ' }}{{ st.last.error }}
-      </p>
-      <p v-if="st.host_keys?.length" class="muted small">
-        Server key, as first seen: <span class="mono">{{ st.host_keys.join(', ') }}</span>
-      </p>
-    </template>
-    </div>
-  </section>
+        <p v-else-if="st.last?.stopped" class="text-sm text-warn">The last copy was stopped {{ ago(unix(st.last.end)) }}; the next one goes on where it got to.</p>
+        <p v-else-if="st.last?.error" :class="['text-sm', st.last.ok ? 'text-warn' : 'text-bad']">
+          {{ st.last.ok ? 'Last copy: ' : 'The last copy failed: ' }}{{ st.last.error }}
+        </p>
+        <p v-if="st.host_keys?.length" class="text-sm text-muted-foreground">
+          Server key, as first seen: <span class="font-mono break-all">{{ st.host_keys.join(', ') }}</span>
+        </p>
+      </template>
+    </CardContent>
+  </Card>
 
   <EditDialog v-if="form && st" title="Set up the off-site copy" subtitle="Encrypted with restic, from a snapshot of each dataset" @close="form = null">
-    <form class="modal__body" @submit.prevent="setup">
+    <form class="p-5" @submit.prevent="setup">
       <HelpForm>
         <HelpSection title="Where">
-          <fieldset class="field">
-            <legend>The copy goes to</legend>
-            <label class="check"><input v-model="form.kind" type="radio" value="sftp" :disabled="!st.ssh" /> An SFTP server</label>
-            <label class="check"><input v-model="form.kind" type="radio" value="account" :disabled="!st.accounts.length" /> A cloud account</label>
+          <fieldset>
+            <legend class="mb-2 text-sm font-medium">The copy goes to</legend>
+            <RadioGroup v-model="form.kind" class="gap-2.5">
+              <label class="flex items-center gap-2 text-sm"><RadioGroupItem value="sftp" :disabled="!st.ssh" /> An SFTP server</label>
+              <label class="flex items-center gap-2 text-sm"><RadioGroupItem value="account" :disabled="!st.accounts.length" /> A cloud account</label>
+            </RadioGroup>
           </fieldset>
           <template v-if="form.kind === 'sftp'">
-            <label class="field">
-              Server
-              <input v-model.trim="form.host" class="mono" required placeholder="u123456.your-storagebox.de" spellcheck="false" />
-            </label>
-            <div class="form-row">
-              <label class="field">
-                Port
-                <input v-model.number="form.port" type="number" min="1" max="65535" required />
-              </label>
-              <label class="field">
-                User
-                <input v-model.trim="form.user" class="mono" required placeholder="u123456" spellcheck="false" />
-              </label>
+            <FormField label="Server">
+              <Input v-model.trim="form.host" class="font-mono" required placeholder="u123456.your-storagebox.de" spellcheck="false" />
+            </FormField>
+            <div class="flex flex-wrap items-end gap-3">
+              <FormField label="Port">
+                <Input v-model.number="form.port" type="number" min="1" max="65535" required />
+              </FormField>
+              <FormField label="User">
+                <Input v-model.trim="form.user" class="font-mono" required placeholder="u123456" spellcheck="false" />
+              </FormField>
             </div>
           </template>
-          <label v-else class="field">
-            Account
-            <select v-model="form.account" required>
+          <FormField v-else label="Account">
+            <NativeSelect v-model="form.account" required>
               <option v-for="a in st.accounts" :key="a" :value="a">{{ a }}</option>
-            </select>
-          </label>
-          <label class="field">
-            Folder
-            <input v-model.trim="form.path" class="mono" required pattern="[A-Za-z0-9._/~\-]+" spellcheck="false" />
-          </label>
+            </NativeSelect>
+          </FormField>
+          <FormField label="Folder">
+            <Input v-model.trim="form.path" class="font-mono" required pattern="[A-Za-z0-9._/~\-]+" spellcheck="false" />
+          </FormField>
           <template #help>
             <p v-if="form.kind === 'sftp'">
               Any server you can reach with SSH: a Hetzner Storage Box (port 23), a NAS at a friend's, a small VPS. The folder
@@ -375,43 +385,43 @@ const chosenSize = (names: string[]) => names.reduce((n, d) => n + size(d), 0)
               One of the accounts under Cloud, Sync: Google Drive, Dropbox or OneDrive. restic stores the copy there as
               encrypted pieces in the folder; the provider cannot read it. Large first copies to these services are slow.
             </p>
-            <p v-if="!st.accounts.length" class="muted">Add a cloud account under Cloud, Sync to use one.</p>
+            <p v-if="!st.accounts.length" class="text-muted-foreground">Add a cloud account under Cloud, Sync to use one.</p>
           </template>
         </HelpSection>
 
         <HelpSection v-if="form.kind === 'sftp'" title="Key">
           <template v-if="st.public_key">
-            <label class="field">
-              The NAS's key
-              <textarea class="mono" rows="3" readonly :value="st.public_key" />
-            </label>
-            <div class="form-row">
-              <button type="button" class="compact" @click="copy(st.public_key)">Copy</button>
+            <FormField label="The NAS's key">
+              <Textarea class="font-mono" rows="3" readonly :model-value="st.public_key" />
+            </FormField>
+            <div class="flex flex-wrap items-end gap-3">
+              <Button variant="outline" size="sm" type="button" @click="copy(st.public_key)">Copy</Button>
             </div>
           </template>
-          <div v-else class="form-row">
-            <button type="button" :disabled="busy === 'key'" @click="makeKey">{{ busy === 'key' ? 'Making…' : "Make the NAS's key" }}</button>
+          <div v-else class="flex flex-wrap items-end gap-3">
+            <Button variant="outline" type="button" :disabled="busy === 'key'" @click="makeKey">{{ busy === 'key' ? 'Making…' : "Make the NAS's key" }}</Button>
           </div>
           <template #help>
             <p>
               The NAS logs in with an SSH key of its own, never a password. Add this key to the account on the server, in
-              <span class="mono">~/.ssh/authorized_keys</span>. For a Hetzner Storage Box, on a computer that can log in to it:
+              <span class="font-mono">~/.ssh/authorized_keys</span>. For a Hetzner Storage Box, on a computer that can log in to it:
             </p>
-            <pre class="console">echo '&lt;the key&gt;' | ssh -p23 u123456@u123456.your-storagebox.de install-ssh-key</pre>
+            <LogView>echo '&lt;the key&gt;' | ssh -p23 u123456@u123456.your-storagebox.de install-ssh-key</LogView>
             <p>byonas trusts the server's own key as it first sees it, and refuses to go on if it ever changes.</p>
           </template>
         </HelpSection>
 
         <HelpSection title="Password">
-          <fieldset class="field">
-            <legend>The copy's password</legend>
-            <label class="check"><input v-model="form.existing" type="radio" :value="false" /> A new copy: byonas makes the password</label>
-            <label class="check"><input v-model="form.existing" type="radio" :value="true" /> Go on with a copy made before</label>
+          <fieldset>
+            <legend class="mb-2 text-sm font-medium">The copy's password</legend>
+            <RadioGroup :model-value="form.existing ? 'old' : 'new'" class="gap-2.5" @update:model-value="form.existing = $event === 'old'">
+              <label class="flex items-center gap-2 text-sm"><RadioGroupItem value="new" /> A new copy: byonas makes the password</label>
+              <label class="flex items-center gap-2 text-sm"><RadioGroupItem value="old" /> Go on with a copy made before</label>
+            </RadioGroup>
           </fieldset>
-          <label v-if="form.existing" class="field">
-            Its password, from the recovery sheet
-            <input v-model="form.password" type="password" class="mono" required autocomplete="off" />
-          </label>
+          <FormField v-if="form.existing" label="Its password, from the recovery sheet">
+            <Input v-model="form.password" type="password" class="font-mono" required autocomplete="off" />
+          </FormField>
           <template #help>
             <p>
               The copy is encrypted with this password. byonas keeps it on the NAS to make the copies, and gives it to you on
@@ -422,14 +432,14 @@ const chosenSize = (names: string[]) => names.reduce((n, d) => n + size(d), 0)
         </HelpSection>
 
         <HelpSection title="What">
-          <fieldset class="field">
-            <legend>Datasets</legend>
-            <label v-for="d in st.datasets" :key="d.name" class="check">
-              <input v-model="form.datasets" type="checkbox" :value="d.name" :disabled="!d.mounted" />
-              <span class="mono">{{ d.name }}</span> <span class="muted">{{ bytes(d.used) }}</span>
+          <fieldset class="grid gap-2.5">
+            <legend class="mb-2 text-sm font-medium">Datasets</legend>
+            <label v-for="d in st.datasets" :key="d.name" class="flex items-center gap-2 text-sm">
+              <ListCheck v-model="form.datasets" :value="d.name" :disabled="!d.mounted" />
+              <span class="font-mono break-all">{{ d.name }}</span> <span class="text-muted-foreground">{{ bytes(d.used) }}</span>
             </label>
           </fieldset>
-          <p class="muted small">{{ form.datasets.length ? `${bytes(chosenSize(form.datasets))} chosen` : 'Choose at least one.' }}</p>
+          <p class="text-sm text-muted-foreground">{{ form.datasets.length ? `${bytes(chosenSize(form.datasets))} chosen` : 'Choose at least one.' }}</p>
           <template #help>
             <p>
               Each run takes a snapshot of these datasets at the same moment and copies the snapshot, so files that change
@@ -441,79 +451,58 @@ const chosenSize = (names: string[]) => names.reduce((n, d) => n + size(d), 0)
         </HelpSection>
 
         <HelpSection title="When">
-          <label class="field">
-            Every day at
-            <input v-model="form.at" type="time" required />
-          </label>
+          <FormField label="Every day at">
+            <Input v-model="form.at" type="time" required />
+          </FormField>
           <template #help>
             <p>A night time keeps the network free during the day. A copy missed while the NAS was off runs at the next start.</p>
           </template>
         </HelpSection>
 
-        <pre v-if="form.error" class="error console">{{ form.error }}</pre>
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="busy === 'setup' || !form.datasets.length || (form.kind === 'sftp' && !st.public_key)">
+        <LogView v-if="form.error" class="text-bad">{{ form.error }}</LogView>
+        <div class="flex flex-wrap items-end gap-3">
+          <Button type="submit" :disabled="busy === 'setup' || !form.datasets.length || (form.kind === 'sftp' && !st.public_key)">
             {{ busy === 'setup' ? 'Connecting…' : 'Set up' }}
-          </button>
-          <button type="button" class="ghost" @click="form = null">Cancel</button>
+          </Button>
+          <Button variant="ghost" type="button" @click="form = null">Cancel</Button>
         </div>
       </HelpForm>
     </form>
   </EditDialog>
 
   <EditDialog v-if="changing && st" title="Change the off-site copy" subtitle="What is copied, and when" @close="changing = null">
-    <form class="modal__body stack" @submit.prevent="change">
-      <fieldset class="field">
-        <legend>Datasets</legend>
-        <label v-for="d in st.datasets" :key="d.name" class="check">
-          <input v-model="changing.datasets" type="checkbox" :value="d.name" :disabled="!d.mounted" />
-          <span class="mono">{{ d.name }}</span> <span class="muted">{{ bytes(d.used) }}</span>
+    <form class="grid gap-4 p-5" @submit.prevent="change">
+      <fieldset class="grid gap-2.5">
+        <legend class="mb-2 text-sm font-medium">Datasets</legend>
+        <label v-for="d in st.datasets" :key="d.name" class="flex items-center gap-2 text-sm">
+          <ListCheck v-model="changing.datasets" :value="d.name" :disabled="!d.mounted" />
+          <span class="font-mono break-all">{{ d.name }}</span> <span class="text-muted-foreground">{{ bytes(d.used) }}</span>
         </label>
       </fieldset>
-      <label class="field">
-        Every day at
-        <input v-model="changing.at" type="time" required />
-      </label>
-      <p class="muted small">To copy to another place, remove the off-site copy and set it up again.</p>
-      <pre v-if="changing.error" class="error console">{{ changing.error }}</pre>
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy === 'change' || !changing.datasets.length">{{ busy === 'change' ? 'Saving…' : 'Save' }}</button>
-        <button type="button" class="ghost" @click="changing = null">Cancel</button>
+      <FormField label="Every day at">
+        <Input v-model="changing.at" type="time" required />
+      </FormField>
+      <p class="text-sm text-muted-foreground">To copy to another place, remove the off-site copy and set it up again.</p>
+      <LogView v-if="changing.error" class="text-bad">{{ changing.error }}</LogView>
+      <div class="flex flex-wrap items-end gap-3">
+        <Button type="submit" :disabled="busy === 'change' || !changing.datasets.length">{{ busy === 'change' ? 'Saving…' : 'Save' }}</Button>
+        <Button variant="ghost" type="button" @click="changing = null">Cancel</Button>
       </div>
     </form>
   </EditDialog>
 
   <EditDialog v-if="removing" title="Remove the off-site copy?" subtitle="byonas stops making copies" @close="removing = null">
-    <div class="modal__body stack">
+    <div class="grid gap-4 p-5">
       <p>
         The copies stay where they are; byonas stops making new ones and forgets the password. Download the recovery sheet
         first if you may want those copies again.
       </p>
-      <pre v-if="removing.error" class="error console">{{ removing.error }}</pre>
-      <div class="form-row">
-        <button type="button" class="ghost" @click="downloadSheet">Recovery sheet</button>
-        <button type="button" class="danger" :disabled="busy === 'remove'" @click="remove">{{ busy === 'remove' ? 'Removing…' : 'Remove' }}</button>
-        <button type="button" class="ghost" @click="removing = null">Cancel</button>
+      <LogView v-if="removing.error" class="text-bad">{{ removing.error }}</LogView>
+      <div class="flex flex-wrap items-end gap-3">
+        <Button variant="ghost" type="button" @click="downloadSheet">Recovery sheet</Button>
+        <Button variant="destructive" type="button" :disabled="busy === 'remove'" @click="remove">{{ busy === 'remove' ? 'Removing…' : 'Remove' }}</Button>
+        <Button variant="ghost" type="button" @click="removing = null">Cancel</Button>
       </div>
     </div>
   </EditDialog>
 </template>
-
-<style scoped>
-.offsite-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: 0.75rem 1.5rem;
-  margin: 0 0 1rem;
-}
-.offsite-facts dt {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-.offsite-facts dd {
-  margin: 0.15rem 0 0;
-}
-.offsite-facts .sub {
-  display: block;
-}
-</style>

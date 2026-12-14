@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { ChevronRight } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { computed, onMounted, reactive } from 'vue'
 import { agentFolder, Unauthorized } from './api'
-import Icon from './Icon.vue'
 
 // The folders of a machine as a tree to tick what goes into its backup.
 // Its agent lists each folder when it is opened. A ticked folder is backed
@@ -167,60 +169,43 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="picker">
-    <p v-if="rootNode?.loading && !rootNode.children" class="muted small">Asking {{ machine }} for its folders…</p>
-    <p v-else-if="rootNode?.error && !rootNode.children" class="error small">{{ rootNode.error }}</p>
-    <ul v-else class="picker__list" role="tree" :aria-label="`Folders of ${machine}`">
-      <li v-for="{ n, depth } in rows" :key="n.path" role="treeitem" :aria-expanded="n.open" :style="{ '--depth': depth }" class="picker__row">
-        <button type="button" class="tree picker__open" :aria-expanded="n.open" :aria-label="`${n.open ? 'Close' : 'Open'} ${n.path}`" @click="open(n)">
-          <Icon name="chevron" />
-        </button>
-        <label :class="['picker__name', { muted: state(n.path) === 'skipped' }]">
-          <input
-            type="checkbox"
-            :checked="state(n.path) === 'on'"
-            :indeterminate="partial(n.path)"
+  <div>
+    <p v-if="rootNode?.loading && !rootNode.children" class="text-sm text-muted-foreground">Asking {{ machine }} for its folders…</p>
+    <p v-else-if="rootNode?.error && !rootNode.children" class="text-sm text-bad">{{ rootNode.error }}</p>
+    <ul v-else class="max-h-88 overflow-auto rounded-lg border py-1.5" role="tree" :aria-label="`Folders of ${machine}`">
+      <li
+        v-for="{ n, depth } in rows"
+        :key="n.path"
+        role="treeitem"
+        :aria-expanded="n.open"
+        class="flex flex-wrap items-center gap-x-1.5 py-0.5 pr-2"
+        :style="{ paddingLeft: `${0.5 + depth * 1.25}rem` }"
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          class="size-7"
+          type="button"
+          :aria-expanded="n.open"
+          :aria-label="`${n.open ? 'Close' : 'Open'} ${n.path}`"
+          @click="open(n)"
+        >
+          <ChevronRight :class="['transition-transform', { 'rotate-90': n.open }]" />
+        </Button>
+        <label :class="['inline-flex min-w-0 cursor-pointer items-center gap-2', { 'text-muted-foreground': state(n.path) === 'skipped' }]">
+          <Checkbox
+            :model-value="partial(n.path) ? 'indeterminate' : state(n.path) === 'on'"
             :disabled="state(n.path) === 'skipped'"
-            @change="toggle(n.path)"
+            @update:model-value="toggle(n.path)"
           />
-          <span class="mono">{{ n.name }}</span>
+          <span class="font-mono text-sm break-all">{{ n.name }}</span>
         </label>
-        <span v-if="state(n.path) === 'skipped'" class="muted small">skipped: {{ skippedBy(n.path) }}</span>
-        <span v-if="n.loading" class="muted small">…</span>
-        <span v-else-if="n.error" class="bad-text small">{{ n.error }}</span>
-        <span v-else-if="n.open && n.children && !n.children.length" class="muted small">no folders inside</span>
-        <span v-else-if="n.open && n.more" class="muted small">only the first 2000 folders shown</span>
+        <span v-if="state(n.path) === 'skipped'" class="text-xs text-muted-foreground">skipped: {{ skippedBy(n.path) }}</span>
+        <span v-if="n.loading" class="text-xs text-muted-foreground">…</span>
+        <span v-else-if="n.error" class="text-xs text-bad">{{ n.error }}</span>
+        <span v-else-if="n.open && n.children && !n.children.length" class="text-xs text-muted-foreground">no folders inside</span>
+        <span v-else-if="n.open && n.more" class="text-xs text-muted-foreground">only the first 2000 folders shown</span>
       </li>
     </ul>
   </div>
 </template>
-
-<style scoped>
-.picker__list {
-  list-style: none;
-  margin: 0;
-  padding: 0.35rem 0;
-  max-height: 22rem;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.picker__row {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.1rem 0.5rem 0.1rem calc(0.5rem + var(--depth) * 1.25rem);
-}
-
-.picker__open {
-  padding: 0.1rem;
-}
-
-.picker__name {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  cursor: pointer;
-}
-</style>

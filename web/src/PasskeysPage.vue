@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import FormField from './components/FormField.vue'
+import { Card, CardHeader, CardTitle } from '@/components/ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import Notice from './components/Notice.vue'
+import PageHead from './components/PageHead.vue'
 import { ref } from 'vue'
 import {
   deletePasskey,
@@ -10,7 +18,6 @@ import {
   type PasskeyInfo,
 } from './api'
 import { cancelled, createPasskey } from './webauthn'
-import Icon from './Icon.vue'
 import { useLive } from './live'
 
 // A passkey replaces the password on this NAS: a fingerprint, face or PIN
@@ -70,53 +77,54 @@ async function remove(p: PasskeyInfo) {
 const date = (s?: string) => (s ? new Date(s).toLocaleString() : 'never')
 
 useLive(load, 30_000)
+
+// On a phone every passkey is a block of its own: name and Remove on top.
+const ROW = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:p-4 max-md:[&>td]:p-0!'
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Passkeys</h1>
-      <p>Log in with your fingerprint, face or device PIN instead of your password.</p>
-    </div>
-  </header>
+  <PageHead title="Passkeys">
+    <p class="text-muted-foreground">Log in with your fingerprint, face or device PIN instead of your password.</p>
+  </PageHead>
 
-  <section class="card">
-    <header class="card__head"><h2>Your passkeys</h2></header>
-    <div v-if="list.length" class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Added</th>
-            <th scope="col">Last used</th>
-            <th scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="p in list" :key="p.id">
-            <th scope="row">{{ p.name }}</th>
-            <td>{{ date(p.created) }}</td>
-            <td>{{ date(p.last_used) }}</td>
-            <td class="num"><button type="button" class="danger compact" @click="remove(p)">Remove</button></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p v-else class="empty">No passkeys yet.</p>
+  <Card class="gap-0 pb-0">
+    <CardHeader class="border-b">
+      <CardTitle class="font-semibold">Your passkeys</CardTitle>
+    </CardHeader>
+    <Table v-if="list.length" class="max-md:block">
+      <TableHeader class="max-md:hidden">
+        <TableRow>
+          <TableHead class="w-2/5">Name</TableHead>
+          <TableHead>Added</TableHead>
+          <TableHead>Last used</TableHead>
+          <TableHead><span class="sr-only">Actions</span></TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody class="max-md:block">
+        <TableRow v-for="p in list" :key="p.id" :class="ROW">
+          <TableCell class="font-semibold">{{ p.name }}</TableCell>
+          <TableCell class="max-md:col-span-2"><span class="text-muted-foreground md:hidden">Added </span>{{ date(p.created) }}</TableCell>
+          <TableCell class="max-md:col-span-2"><span class="text-muted-foreground md:hidden">Last used </span>{{ date(p.last_used) }}</TableCell>
+          <TableCell class="text-right max-md:col-start-2 max-md:row-start-1">
+            <Button variant="ghost" size="sm" class="text-bad" type="button" @click="remove(p)">Remove</Button>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+    <p v-else class="p-8 text-center text-muted-foreground">No passkeys yet.</p>
 
-    <form v-if="available" class="card__body card__foot form-row" @submit.prevent="add">
-      <label class="field field--grow">
-        Name for the new passkey
-        <input v-model="name" maxlength="64" placeholder="for example: laptop, phone" required />
-      </label>
-      <button type="submit" class="primary" :disabled="busy">
-        <Icon name="plus" />{{ busy ? 'Waiting for the device…' : 'Add a passkey' }}
-      </button>
+    <form v-if="available" class="flex flex-wrap items-end gap-3 border-t p-4" @submit.prevent="add">
+      <FormField class="min-w-48 flex-1" label="Name for the new passkey">
+        <Input v-model="name" maxlength="64" placeholder="for example: laptop, phone" required />
+      </FormField>
+      <Button type="submit" :disabled="busy">
+        <Plus />{{ busy ? 'Waiting for the device…' : 'Add a passkey' }}
+      </Button>
     </form>
-    <p v-else class="card__body card__foot muted">
+    <p v-else class="border-t p-4 text-sm text-muted-foreground">
       Passkeys need an address the browser trusts. Open byonas through a name its certificate covers (set in
-      /etc/default/byonas-web), not through its IP address or a self-signed certificate.
+      <code class="font-mono text-xs">/etc/default/byonas-web</code>), not through its IP address or a self-signed certificate.
     </p>
-  </section>
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  </Card>
+  <Notice v-if="error" kind="bad">{{ error }}</Notice>
 </template>

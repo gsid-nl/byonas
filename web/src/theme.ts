@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 
 // Light or dark: the system's choice unless the user picks one, remembered in
-// this browser. style.css reads data-theme on <html>.
+// this browser. tailwind.css reads data-theme on <html>.
 
 export type Theme = 'auto' | 'light' | 'dark'
 

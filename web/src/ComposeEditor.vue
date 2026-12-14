@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import { Plus, X } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Checkbox } from '@/components/ui/checkbox'
+import FormField from './components/FormField.vue'
+import Notice from './components/Notice.vue'
+import Segmented, { type SegmentedOption } from './components/Segmented.vue'
 import { computed, getCurrentInstance, ref, watch } from 'vue'
 import { describe, isPath, newService, portExtras, read, volumeExtras, write, type Compose, type Service } from './compose'
 import { RESTART, TAG, tagKind } from './choices'
@@ -6,7 +14,6 @@ import ChoiceDetail from './ChoiceDetail.vue'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
-import Icon from './Icon.vue'
 import ImageVersions from './ImageVersions.vue'
 
 // A compose file, edited part by part in a form or as text: the user picks,
@@ -34,6 +41,11 @@ function load() {
   if (compose.value && !compose.value.services.length) compose.value.services.push(newService('app'))
   written = text.value
 }
+
+const MODES: SegmentedOption<'form' | 'text'>[] = [
+  { value: 'form', label: 'Form' },
+  { value: 'text', label: 'Text' },
+]
 
 function setMode(m: 'form' | 'text') {
   mode.value = m
@@ -91,55 +103,50 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
 
 <template>
   <!-- Enter in a field of the form must not submit the form around it. -->
-  <div class="form-stack" @keydown.enter="(e) => (e.target as HTMLElement).tagName === 'INPUT' && e.preventDefault()">
-    <div class="form-row">
-      <div class="segmented" role="group" aria-label="Edit as">
-        <button type="button" :aria-pressed="mode === 'form'" @click="setMode('form')">Form</button>
-        <button type="button" :aria-pressed="mode === 'text'" @click="setMode('text')">Text</button>
-      </div>
-      <span class="muted small">
+  <div class="grid gap-5" @keydown.enter="(e) => (e.target as HTMLElement).tagName === 'INPUT' && e.preventDefault()">
+    <div class="flex flex-wrap items-end gap-3">
+      <Segmented :model-value="mode" :options="MODES" aria-label="Edit as" @update:model-value="setMode" />
+      <span class="text-sm text-muted-foreground">
         {{ mode === 'form' ? 'Part by part. The compose file follows what you fill in.' : 'The compose file itself, in YAML.' }}
       </span>
     </div>
 
-    <p v-if="mode === 'form' && readError" class="callout callout--warn">
+    <Notice v-if="mode === 'form' && readError" kind="warn">
       The form cannot read this file: {{ readError }}. Fix it in the text below; the form reads it again when you switch back.
-    </p>
+    </Notice>
 
     <HelpForm v-if="mode === 'form' && compose">
       <template #intro>
         <p>An app is one or more services; each service is one container. The compose file follows what you fill in, and what the form does not show stays in it as it is.</p>
-        <p class="muted">Add a service for an app that needs more than one container, such as a database next to it.</p>
+        <p class="text-muted-foreground">Add a service for an app that needs more than one container, such as a database next to it.</p>
       </template>
-      <p v-if="compose.other.length" class="muted small">
+      <p v-if="compose.other.length" class="text-sm text-muted-foreground">
         Also in the file: {{ compose.other.join(', ') }}. The form leaves those as they are; the text shows them.
       </p>
 
-      <section v-for="(s, i) in compose.services" :key="i" class="svc">
+      <section v-for="(s, i) in compose.services" :key="i" class="grid gap-5 rounded-lg border p-4">
         <HelpSection title="Service">
-          <header class="svc__head">
-            <label class="field">
-              Service
-              <input v-model.trim="s.name" class="mono" spellcheck="false" aria-label="Service name" />
-            </label>
-            <span v-if="nameProblem(s)" class="small bad-text">{{ nameProblem(s) }}</span>
-            <button v-if="compose.services.length > 1" type="button" class="ghost compact" @click="compose.services.splice(i, 1)">
+          <header class="flex flex-wrap items-end gap-3">
+            <FormField label="Service">
+              <Input v-model.trim="s.name" class="font-mono" spellcheck="false" aria-label="Service name" />
+            </FormField>
+            <span v-if="nameProblem(s)" class="text-sm text-bad">{{ nameProblem(s) }}</span>
+            <Button v-if="compose.services.length > 1" variant="ghost" size="sm" type="button" @click="compose.services.splice(i, 1)">
               Remove service
-            </button>
+            </Button>
           </header>
           <template #help>
             <p>The service's name is how the other services of this app reach it: a database service named db is at db:3306 for the app next to it.</p>
-            <p class="muted">Letters, digits and _ . -.</p>
+            <p class="text-muted-foreground">Letters, digits and _ . -.</p>
           </template>
         </HelpSection>
-        <p v-if="s.other.length" class="muted small">Also set for {{ s.name }}: {{ s.other.join(', ') }} (in the text).</p>
+        <p v-if="s.other.length" class="text-sm text-muted-foreground">Also set for {{ s.name }}: {{ s.other.join(', ') }} (in the text).</p>
 
         <HelpSection title="Image">
-          <label class="field">
-            Image
-            <input v-model.trim="s.image" class="mono" spellcheck="false" :disabled="!!s.build" placeholder="for example: lscr.io/linuxserver/jellyfin:latest" />
-          </label>
-          <p v-if="s.build" class="muted small">Built from {{ s.build }}: change that in the text.</p>
+          <FormField label="Image">
+            <Input v-model.trim="s.image" class="font-mono" spellcheck="false" :disabled="!!s.build" placeholder="for example: lscr.io/linuxserver/jellyfin:latest" />
+          </FormField>
+          <p v-if="s.build" class="text-sm text-muted-foreground">Built from {{ s.build }}: change that in the text.</p>
           <ImageVersions v-else-if="s.image" :image="s.image" @set="(img) => (s.image = img)" />
           <template #help>
             <p>The app to run, as its documentation names it: name:version from Docker Hub or another registry.</p>
@@ -150,89 +157,89 @@ const suggestions = computed(() => ['./data', './config', ...(props.folders ?? [
         <ChoicePicker v-model="s.restart" :topic="RESTART" label="Restart" :name="`restart-${uid}-${i}`" />
 
         <HelpSection title="Ports">
-        <fieldset class="picker">
-          <legend>Ports</legend>
-          <div v-for="(p, j) in s.ports" :key="j" class="rowedit">
-            <input v-model.trim="p.host" class="rowedit__port" inputmode="numeric" placeholder="on the NAS" aria-label="Port on the NAS" />
-            <span class="muted" aria-hidden="true">→</span>
-            <input v-model.trim="p.container" class="rowedit__port" inputmode="numeric" placeholder="in the app" aria-label="Port in the app" />
-            <label class="check"><input v-model="p.udp" type="checkbox" /> UDP</label>
-            <button type="button" class="icon-btn" title="Remove" aria-label="Remove port" @click="s.ports.splice(j, 1)"><Icon name="cross" /></button>
-            <span v-if="portClash(s, i, j)" class="small bad-text">{{ portClash(s, i, j) }}</span>
-            <span v-if="portExtras(p).length" class="small muted">Also: <span class="mono">{{ portExtras(p).join(', ') }}</span></span>
+        <fieldset class="grid gap-2.5">
+          <legend class="mb-2 text-sm font-medium">Ports</legend>
+          <div v-for="(p, j) in s.ports" :key="j" class="flex flex-wrap items-center gap-2">
+            <Input v-model.trim="p.host" class="w-28" inputmode="numeric" placeholder="on the NAS" aria-label="Port on the NAS" />
+            <span class="text-muted-foreground" aria-hidden="true">→</span>
+            <Input v-model.trim="p.container" class="w-28" inputmode="numeric" placeholder="in the app" aria-label="Port in the app" />
+            <label class="flex items-center gap-2 text-sm"><Checkbox v-model="p.udp" /> UDP</label>
+            <Button variant="ghost" size="icon" type="button" title="Remove" aria-label="Remove port" @click="s.ports.splice(j, 1)"><X /></Button>
+            <span v-if="portClash(s, i, j)" class="basis-full text-sm text-bad">{{ portClash(s, i, j) }}</span>
+            <span v-if="portExtras(p).length" class="basis-full text-sm text-muted-foreground">Also: <span class="font-mono">{{ portExtras(p).join(', ') }}</span></span>
           </div>
-          <div v-if="s.keptPorts.length" class="muted small">
+          <div v-if="s.keptPorts.length" class="text-sm text-muted-foreground">
             Kept as written, change these in the text:
-            <ul class="kept">
-              <li v-for="(k, j) in s.keptPorts" :key="j" class="mono">{{ describe(k) }}</li>
+            <ul class="mt-1 grid list-disc gap-0.5 pl-5">
+              <li v-for="(k, j) in s.keptPorts" :key="j" class="font-mono">{{ describe(k) }}</li>
             </ul>
           </div>
-          <button type="button" class="compact" @click="s.ports.push({ host: '', container: '', udp: false })"><Icon name="plus" />Add port</button>
+          <Button variant="outline" size="sm" class="justify-self-start" type="button" @click="s.ports.push({ host: '', container: '', udp: false })"><Plus />Add port</Button>
         </fieldset>
           <template #help>
             <p>A port on the NAS, and the port the app listens on inside: its documentation says which. The app is then at http://this-nas:port.</p>
-            <p class="muted">Each port on the NAS can be used by one app only. 127.0.0.1:8080 publishes it on the NAS itself only, for a proxy in front.</p>
+            <p class="text-muted-foreground">Each port on the NAS can be used by one app only. 127.0.0.1:8080 publishes it on the NAS itself only, for a proxy in front.</p>
           </template>
         </HelpSection>
 
         <HelpSection title="Folders">
-        <fieldset class="picker">
-          <legend>Folders</legend>
-          <div v-for="(v, j) in s.volumes" :key="j" class="rowedit">
-            <input v-model.trim="v.host" class="rowedit__path mono" :list="`folders-${uid}`" placeholder="on the NAS" aria-label="Folder on the NAS" />
-            <span class="muted" aria-hidden="true">→</span>
-            <input v-model.trim="v.container" class="rowedit__path mono" placeholder="in the app, e.g. /config" aria-label="Folder in the app" />
-            <label class="check"><input v-model="v.ro" type="checkbox" /> read-only</label>
-            <button type="button" class="icon-btn" title="Remove" aria-label="Remove folder" @click="s.volumes.splice(j, 1)"><Icon name="cross" /></button>
-            <span v-if="!v.host && v.container" class="small muted">No folder on the NAS: Docker keeps this in a volume of its own.</span>
-            <span v-else-if="v.host && !isPath(v.host)" class="small muted">A Docker volume named {{ v.host }}, not a folder on the NAS.</span>
-            <span v-if="volumeExtras(v).length" class="small muted">Also: <span class="mono">{{ volumeExtras(v).join(', ') }}</span></span>
+        <fieldset class="grid gap-2.5">
+          <legend class="mb-2 text-sm font-medium">Folders</legend>
+          <div v-for="(v, j) in s.volumes" :key="j" class="flex flex-wrap items-center gap-2">
+            <Input v-model.trim="v.host" class="min-w-40 flex-1 font-mono" :list="`folders-${uid}`" placeholder="on the NAS" aria-label="Folder on the NAS" />
+            <span class="text-muted-foreground" aria-hidden="true">→</span>
+            <Input v-model.trim="v.container" class="min-w-40 flex-1 font-mono" placeholder="in the app, e.g. /config" aria-label="Folder in the app" />
+            <label class="flex items-center gap-2 text-sm"><Checkbox v-model="v.ro" /> read-only</label>
+            <Button variant="ghost" size="icon" type="button" title="Remove" aria-label="Remove folder" @click="s.volumes.splice(j, 1)"><X /></Button>
+            <span v-if="!v.host && v.container" class="basis-full text-sm text-muted-foreground">No folder on the NAS: Docker keeps this in a volume of its own.</span>
+            <span v-else-if="v.host && !isPath(v.host)" class="basis-full text-sm text-muted-foreground">A Docker volume named {{ v.host }}, not a folder on the NAS.</span>
+            <span v-if="volumeExtras(v).length" class="basis-full text-sm text-muted-foreground">Also: <span class="font-mono">{{ volumeExtras(v).join(', ') }}</span></span>
           </div>
-          <div v-if="s.keptVolumes.length" class="muted small">
+          <div v-if="s.keptVolumes.length" class="text-sm text-muted-foreground">
             Kept as written, change these in the text:
-            <ul class="kept">
-              <li v-for="(k, j) in s.keptVolumes" :key="j" class="mono">{{ describe(k) }}</li>
+            <ul class="mt-1 grid list-disc gap-0.5 pl-5">
+              <li v-for="(k, j) in s.keptVolumes" :key="j" class="font-mono">{{ describe(k) }}</li>
             </ul>
           </div>
-          <button type="button" class="compact" @click="s.volumes.push({ host: '', container: '', ro: false })"><Icon name="plus" />Add folder</button>
+          <Button variant="outline" size="sm" class="justify-self-start" type="button" @click="s.volumes.push({ host: '', container: '', ro: false })"><Plus />Add folder</Button>
         </fieldset>
           <template #help>
             <p>A folder on the NAS, and where the app sees it. ./name is a folder next to the compose file; the suggestions are your datasets.</p>
-            <p class="muted">What an app writes anywhere else is lost when its container is recreated, as Update does. Read-only keeps the app from changing what it only needs to read, such as your media.</p>
+            <p class="text-muted-foreground">What an app writes anywhere else is lost when its container is recreated, as Update does. Read-only keeps the app from changing what it only needs to read, such as your media.</p>
           </template>
         </HelpSection>
 
         <HelpSection title="Environment">
-        <fieldset class="picker">
-          <legend>Environment</legend>
-          <div v-for="(e, j) in s.env" :key="j" class="rowedit">
-            <input v-model.trim="e.key" class="rowedit__key mono" placeholder="NAME" aria-label="Variable" spellcheck="false" />
-            <span class="muted" aria-hidden="true">=</span>
-            <input v-model="e.value" class="rowedit__path mono" placeholder="value" aria-label="Value" spellcheck="false" />
-            <button type="button" class="icon-btn" title="Remove" aria-label="Remove variable" @click="s.env.splice(j, 1)"><Icon name="cross" /></button>
+        <fieldset class="grid gap-2.5">
+          <legend class="mb-2 text-sm font-medium">Environment</legend>
+          <div v-for="(e, j) in s.env" :key="j" class="flex flex-wrap items-center gap-2">
+            <Input v-model.trim="e.key" class="w-40 font-mono" placeholder="NAME" aria-label="Variable" spellcheck="false" />
+            <span class="text-muted-foreground" aria-hidden="true">=</span>
+            <Input v-model="e.value" class="min-w-40 flex-1 font-mono" placeholder="value" aria-label="Value" spellcheck="false" />
+            <Button variant="ghost" size="icon" type="button" title="Remove" aria-label="Remove variable" @click="s.env.splice(j, 1)"><X /></Button>
           </div>
-          <div class="form-row">
-            <button type="button" class="compact" @click="s.env.push({ key: '', value: '' })"><Icon name="plus" />Add variable</button>
-            <button v-if="zone && !s.env.some((e) => e.key === 'TZ')" type="button" class="ghost compact" @click="s.env.push({ key: 'TZ', value: zone })">
+          <div class="flex flex-wrap items-end gap-3">
+            <Button variant="outline" size="sm" type="button" @click="s.env.push({ key: '', value: '' })"><Plus />Add variable</Button>
+            <Button v-if="zone && !s.env.some((e) => e.key === 'TZ')" variant="ghost" size="sm" type="button" @click="s.env.push({ key: 'TZ', value: zone })">
               Add time zone ({{ zone }})
-            </button>
+            </Button>
           </div>
         </fieldset>
           <template #help>
             <p>Settings the app reads when it starts; its documentation lists them.</p>
-            <p class="muted">Many images take TZ for the time zone, and PUID and PGID for the user that owns the files they write.</p>
+            <p class="text-muted-foreground">Many images take TZ for the time zone, and PUID and PGID for the user that owns the files they write.</p>
           </template>
         </HelpSection>
       </section>
 
       <div>
-        <button type="button" class="compact" @click="addService"><Icon name="plus" />Add service</button>
+        <Button variant="outline" size="sm" type="button" @click="addService"><Plus />Add service</Button>
       </div>
       <datalist :id="`folders-${uid}`">
         <option v-for="f in suggestions" :key="f" :value="f" />
       </datalist>
     </HelpForm>
 
-    <textarea v-else v-model="text" class="code" spellcheck="false" aria-label="Compose file" />
+    <Textarea v-else v-model="text" class="min-h-[60vh] font-mono text-xs/relaxed" spellcheck="false" aria-label="Compose file" />
   </div>
 </template>

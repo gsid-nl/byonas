@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
 import { computed, onMounted, ref } from 'vue'
 import { getCerts, getDatasets, getNextcloud, installNextcloud, Unauthorized, type CertStatus, type Dataset } from './api'
 import EditDialog from './EditDialog.vue'
@@ -74,20 +80,19 @@ async function install() {
 
 <template>
   <EditDialog title="Add Nextcloud" subtitle="Your own cloud for files, calendars and contacts, on the NAS" @close="emit('close')">
-    <form class="modal__body" @submit.prevent="install">
-      <p v-if="!datasets && !error" class="muted">Reading the datasets…</p>
+    <form class="p-5" @submit.prevent="install">
+      <p v-if="!datasets && !error" class="text-muted-foreground">Reading the datasets…</p>
       <HelpForm v-else-if="datasets">
         <HelpSection title="Where">
-          <label class="field">
-            Dataset
-            <select v-model="form.parent" required>
+          <FormField label="Dataset">
+            <NativeSelect v-model="form.parent" required>
               <option v-for="d in filesystems" :key="d.name" :value="d.name">{{ d.name }} ({{ bytes(d.available) }} free)</option>
-            </select>
-          </label>
-          <p v-if="parent" class="muted small mono">{{ form.parent }}/nextcloud: html, data, db</p>
+            </NativeSelect>
+          </FormField>
+          <p v-if="parent" class="font-mono text-sm text-muted-foreground">{{ form.parent }}/nextcloud: html, data, db</p>
           <template #help>
             <p>
-              byonas makes a dataset <span class="mono">nextcloud</span> in the one you choose, with one inside it for Nextcloud's program files, one for
+              byonas makes a dataset <span class="font-mono">nextcloud</span> in the one you choose, with one inside it for Nextcloud's program files, one for
               everyone's files and one for its database (with a record size that suits a database).
             </p>
             <p>
@@ -98,18 +103,16 @@ async function install() {
         </HelpSection>
 
         <HelpSection title="Address">
-          <div class="form-row">
-            <label class="field grow">
-              Name
-              <input v-model.trim="form.host" class="mono" required placeholder="cloud.home.example.com" spellcheck="false" autocapitalize="off" />
-            </label>
-            <label class="field">
-              Port
-              <input v-model.number="form.port" type="number" min="1024" max="65535" required />
-            </label>
+          <div class="flex flex-wrap items-end gap-3">
+            <FormField class="min-w-48 flex-1" label="Name">
+              <Input v-model.trim="form.host" class="font-mono" required placeholder="cloud.home.example.com" spellcheck="false" autocapitalize="off" />
+            </FormField>
+            <FormField label="Port">
+              <Input v-model.number="form.port" type="number" min="1024" max="65535" required />
+            </FormField>
           </div>
-          <p class="muted small mono">{{ url }}</p>
-          <p v-if="portTaken" class="callout callout--warn">Port {{ form.port }} is published by {{ portTaken }} already.</p>
+          <p class="font-mono text-sm text-muted-foreground">{{ url }}</p>
+          <Notice v-if="portTaken" kind="warn">Port {{ form.port }} is published by {{ portTaken }} already.</Notice>
           <template #help>
             <p>
               Nextcloud gets a name and a port of its own: port 443 is byonas's. The name must lead to the NAS on your network: add it to your local DNS (or
@@ -132,19 +135,16 @@ async function install() {
         </HelpSection>
 
         <HelpSection title="Admin">
-          <label class="field">
-            User name
-            <input v-model.trim="form.user" class="mono" required pattern="[A-Za-z0-9][A-Za-z0-9_.@\-]*" maxlength="64" autocomplete="off" spellcheck="false" />
-          </label>
-          <div class="form-row">
-            <label class="field grow">
-              Password
-              <input v-model="form.password" type="password" required minlength="10" autocomplete="new-password" />
-            </label>
-            <label class="field grow">
-              Again
-              <input v-model="form.again" type="password" required minlength="10" autocomplete="new-password" />
-            </label>
+          <FormField label="User name">
+            <Input v-model.trim="form.user" class="font-mono" required pattern="[A-Za-z0-9][A-Za-z0-9_.@\-]*" maxlength="64" autocomplete="off" spellcheck="false" />
+          </FormField>
+          <div class="flex flex-wrap items-end gap-3">
+            <FormField class="min-w-48 flex-1" label="Password">
+              <Input v-model="form.password" type="password" required minlength="10" autocomplete="new-password" />
+            </FormField>
+            <FormField class="min-w-48 flex-1" label="Again">
+              <Input v-model="form.again" type="password" required minlength="10" autocomplete="new-password" />
+            </FormField>
           </div>
           <template #help>
             <p>
@@ -155,10 +155,10 @@ async function install() {
         </HelpSection>
 
         <HelpSection title="What happens">
-          <p class="muted small">Nextcloud, MariaDB, Redis and Caddy, as the app <span class="mono">nextcloud</span>.</p>
+          <p class="text-sm text-muted-foreground">Nextcloud, MariaDB, Redis and Caddy, as the app <span class="font-mono">nextcloud</span>.</p>
           <template #help>
             <p>
-              byonas writes a plain compose stack to <span class="mono">/opt/stacks/nextcloud</span> and starts it: Nextcloud, MariaDB for its database,
+              byonas writes a plain compose stack to <span class="font-mono">/opt/stacks/nextcloud</span> and starts it: Nextcloud, MariaDB for its database,
               Redis as its cache, a container for its background jobs and Caddy for HTTPS. Downloading the images takes a while; then Nextcloud installs
               itself, a few minutes more. The Nextcloud tab shows how it goes.
             </p>
@@ -166,13 +166,13 @@ async function install() {
           </template>
         </HelpSection>
 
-        <pre v-if="error" class="error console">{{ error }}</pre>
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="busy || !filesystems.length">{{ busy ? 'Setting up…' : 'Add Nextcloud' }}</button>
-          <button type="button" class="ghost" @click="emit('close')">Cancel</button>
+        <LogView v-if="error" class="text-bad">{{ error }}</LogView>
+        <div class="flex flex-wrap items-end gap-3">
+          <Button type="submit" :disabled="busy || !filesystems.length">{{ busy ? 'Setting up…' : 'Add Nextcloud' }}</Button>
+          <Button variant="ghost" type="button" @click="emit('close')">Cancel</Button>
         </div>
       </HelpForm>
-      <pre v-else class="error console">{{ error }}</pre>
+      <LogView v-else class="text-bad">{{ error }}</LogView>
     </form>
   </EditDialog>
 </template>

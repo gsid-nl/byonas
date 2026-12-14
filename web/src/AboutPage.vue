@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import Notice from './components/Notice.vue'
+import PageHead from './components/PageHead.vue'
 import { computed, onMounted, ref } from 'vue'
 import { getAbout, Unauthorized, type About } from './api'
 import BrandName from './BrandName.vue'
@@ -27,6 +30,18 @@ const release = computed(() => {
 })
 
 const REPO = 'https://github.com/gsid-nl/byonas'
+const LINK = 'font-medium text-primary underline-offset-4 hover:underline'
+
+const facts = computed(() => {
+  const a = about.value
+  if (!a) return []
+  return [
+    { label: 'Version', value: release.value.name, sub: release.value.build },
+    { label: 'System', value: a.os },
+    { label: 'Linux', value: a.kernel },
+    { label: 'OpenZFS', value: a.zfs },
+  ].filter((f) => f.value)
+})
 
 // The programs byonas drives; it adds a panel, they do the work.
 const BUILT_ON: { name: string; url: string; what: string }[] = [
@@ -48,70 +63,57 @@ const BUILT_ON: { name: string; url: string; what: string }[] = [
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>About</h1>
-      <p>Build Your Own NAS: a control panel for a NAS on plain Debian.</p>
-    </div>
-  </header>
-  <p v-if="error" class="callout callout--warn" role="alert">{{ error }}</p>
+  <PageHead title="About">
+    <p class="text-muted-foreground">Build Your Own NAS: a control panel for a NAS on plain Debian.</p>
+  </PageHead>
+  <Notice v-if="error" kind="warn">{{ error }}</Notice>
 
-  <section class="card about">
-    <div class="card__body about__intro">
+  <Card>
+    <CardContent class="grid gap-4">
       <BrandName large />
       <p>
         A NAS has one job: keep your data safe and available. byonas makes a self-built NAS good at that, and easy to run. Settings stay where Debian
         keeps them: take byonas away and you still have a normal Debian machine with normal ZFS pools.
       </p>
-      <dl v-if="about" class="facts">
-        <div class="fact">
-          <dt>Version</dt>
-          <dd>
-            {{ release.name }}
-            <span v-if="release.build" class="sub">{{ release.build }}</span>
-          </dd>
-        </div>
-        <div v-if="about.os" class="fact">
-          <dt>System</dt>
-          <dd>{{ about.os }}</dd>
-        </div>
-        <div v-if="about.kernel" class="fact">
-          <dt>Linux</dt>
-          <dd>{{ about.kernel }}</dd>
-        </div>
-        <div v-if="about.zfs" class="fact">
-          <dt>OpenZFS</dt>
-          <dd>{{ about.zfs }}</dd>
+      <dl v-if="about" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,12rem),1fr))] gap-3">
+        <div v-for="f in facts" :key="f.label" class="rounded-lg border bg-muted/40 px-4 py-3">
+          <dt class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{{ f.label }}</dt>
+          <dd class="mt-0.5 font-semibold break-words">{{ f.value }}</dd>
+          <dd v-if="f.sub" class="text-xs text-muted-foreground">{{ f.sub }}</dd>
         </div>
       </dl>
-    </div>
-  </section>
+    </CardContent>
+  </Card>
 
-  <section class="card about">
-    <header class="card__head"><h2>Made by GSID</h2></header>
-    <div class="card__body about__text">
+  <Card>
+    <CardHeader>
+      <CardTitle class="font-semibold">Made by GSID</CardTitle>
+    </CardHeader>
+    <CardContent class="grid gap-3">
       <p>
-        byonas is made by <a href="https://gsid.nl/en" target="_blank" rel="noopener">GSID</a>, and it runs our own NAS. Every step of building it is written
-        up on <a href="https://gsid.nl/en/blog/tag/byonas" target="_blank" rel="noopener">the GSID blog</a>.
+        byonas is made by <a :class="LINK" href="https://gsid.nl/en" target="_blank" rel="noopener">GSID</a>, and it runs our own NAS. Every step of
+        building it is written up on <a :class="LINK" href="https://gsid.nl/en/blog/tag/byonas" target="_blank" rel="noopener">the GSID blog</a>.
       </p>
       <p>
-        It is open source under the <a :href="`${REPO}/blob/main/LICENSE`" target="_blank" rel="noopener">Apache License 2.0</a>. The code is on
-        <a :href="REPO" target="_blank" rel="noopener">GitHub</a>; a bug or an idea goes in
-        <a :href="`${REPO}/issues`" target="_blank" rel="noopener">its issues</a>.
+        It is open source under the <a :class="LINK" :href="`${REPO}/blob/main/LICENSE`" target="_blank" rel="noopener">Apache License 2.0</a>. The code
+        is on <a :class="LINK" :href="REPO" target="_blank" rel="noopener">GitHub</a>; a bug or an idea goes in
+        <a :class="LINK" :href="`${REPO}/issues`" target="_blank" rel="noopener">its issues</a>.
       </p>
-    </div>
-  </section>
+    </CardContent>
+  </Card>
 
-  <section class="card about">
-    <header class="card__head"><h2>Built on</h2></header>
-    <div class="card__body">
-      <p class="muted">byonas is a panel; these open source projects do the work.</p>
-      <ul class="about__built">
-        <li v-for="b in BUILT_ON" :key="b.name">
-          <a :href="b.url" target="_blank" rel="noopener">{{ b.name }}</a>
-          <span class="muted">{{ b.what }}</span>
+  <Card>
+    <CardHeader>
+      <CardTitle class="font-semibold">Built on</CardTitle>
+      <CardDescription>byonas is a panel; these open source projects do the work.</CardDescription>
+    </CardHeader>
+    <CardContent>
+      <ul class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-x-6 gap-y-2">
+        <li v-for="b in BUILT_ON" :key="b.name" class="grid">
+          <a :class="LINK" :href="b.url" target="_blank" rel="noopener">{{ b.name }}</a>
+          <span class="text-sm text-muted-foreground">{{ b.what }}</span>
         </li>
       </ul>
-    </div>
-  </section>
+    </CardContent>
+  </Card>
 </template>

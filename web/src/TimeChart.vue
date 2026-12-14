@@ -170,17 +170,17 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <figure ref="box" class="tchart">
-    <figcaption class="tchart__head">
-      <span class="tchart__title">{{ label }}</span>
+  <figure ref="box" class="m-0 min-w-0">
+    <figcaption class="mb-1 flex items-center justify-between gap-4">
+      <span class="text-sm text-muted-foreground">{{ label }}</span>
     </figcaption>
-    <ul v-if="legend && series.length > 1" class="tchart__legend">
-      <li v-for="s in series" :key="s.name"><span class="tchart__key" :style="{ background: s.color }" />{{ s.name }}</li>
+    <ul v-if="legend && series.length > 1" class="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <li v-for="s in series" :key="s.name" class="flex items-center gap-1.5"><span class="h-0.5 w-3 rounded-full" :style="{ background: s.color }" />{{ s.name }}</li>
     </ul>
-    <p v-if="n < 2" class="muted small">Collecting: the history starts when byonasd starts, and fills as it runs.</p>
+    <p v-if="n < 2" class="text-sm text-muted-foreground">Collecting: the history starts when byonasd starts, and fills as it runs.</p>
     <div
       v-else
-      class="tchart__plot"
+      class="relative rounded-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
       tabindex="0"
       :aria-label="`${summary}. Arrow keys move through time.`"
       @pointermove="move"
@@ -188,11 +188,11 @@ const summary = computed(() => {
       @blur="at = null"
       @keydown="key"
     >
-      <svg :width="width" :height="height + M.top + M.bottom" role="img" :aria-label="summary">
-        <g class="tchart__grid">
+      <svg :width="width" :height="height + M.top + M.bottom" class="block overflow-visible" role="img" :aria-label="summary">
+        <g class="stroke-border [shape-rendering:crispEdges]">
           <line v-for="t in ticks" :key="t" :x1="M.left" :x2="width - M.right" :y1="y(t)" :y2="y(t)" />
         </g>
-        <g class="tchart__ticks">
+        <g class="fill-muted-foreground text-[0.72rem] tabular-nums">
           <text v-for="t in ticks" :key="t" :x="M.left - 8" :y="y(t)" text-anchor="end" dominant-baseline="middle">{{ format(t) }}</text>
           <text v-for="l in xLabels" :key="l.i" :x="x(l.i)" :y="base + 16" :text-anchor="l.anchor">{{ l.text }}</text>
         </g>
@@ -201,17 +201,26 @@ const summary = computed(() => {
           <path :d="p.line" fill="none" :stroke="p.color" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
         </g>
         <g v-if="end">
-          <circle :cx="x(end.i)" :cy="y(end.v)" r="4" :fill="series[0].color" class="tchart__dot" />
-          <text :x="x(end.i) + 10" :y="y(end.v)" dominant-baseline="middle" class="tchart__end">{{ format(end.v) }}</text>
+          <circle :cx="x(end.i)" :cy="y(end.v)" r="4" :fill="series[0].color" class="stroke-card stroke-2" />
+          <text :x="x(end.i) + 10" :y="y(end.v)" dominant-baseline="middle" class="fill-foreground text-[0.72rem] font-semibold tabular-nums">{{
+            format(end.v)
+          }}</text>
         </g>
-        <line v-if="tip" class="tchart__cross" :x1="tip.left" :x2="tip.left" :y1="M.top" :y2="base" />
+        <line v-if="tip" class="stroke-muted-foreground/50 [shape-rendering:crispEdges]" :x1="tip.left" :x2="tip.left" :y1="M.top" :y2="base" />
       </svg>
-      <div v-if="tip" :class="['tchart__tip', { 'tchart__tip--flip': tip.flip }]" :style="{ left: `${tip.left}px` }">
-        <div class="muted small">{{ tip.time }}</div>
-        <div v-for="r in tip.rows" :key="r.name" class="tchart__row">
-          <span class="tchart__key" :style="{ background: r.color }" />
+      <div
+        v-if="tip"
+        :class="[
+          'pointer-events-none absolute top-0 z-10 ml-3 min-w-36 rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md',
+          { '-translate-x-[calc(100%+24px)]': tip.flip },
+        ]"
+        :style="{ left: `${tip.left}px` }"
+      >
+        <div class="text-muted-foreground">{{ tip.time }}</div>
+        <div v-for="r in tip.rows" :key="r.name" class="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+          <span class="h-0.5 w-3 rounded-full" :style="{ background: r.color }" />
           <strong>{{ r.value }}</strong>
-          <span class="muted">{{ r.name }}</span>
+          <span class="text-muted-foreground">{{ r.name }}</span>
         </div>
       </div>
     </div>

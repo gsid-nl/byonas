@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import { Download, File as FileIcon, Folder } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   getBackupSnapshots,
@@ -12,7 +20,6 @@ import {
   type SnapshotListing,
 } from './api'
 import EditDialog from './EditDialog.vue'
-import Icon from './Icon.vue'
 import { bytes } from './format'
 
 // Getting files back from a machine's backups. byonasd reads the backups on
@@ -152,132 +159,112 @@ async function doRestore() {
 
 const when = (s: BackupSnapshot) => new Date(s.time).toLocaleString()
 const restorable = (e: SnapshotEntry) => e.type === 'dir' || e.type === 'file'
+
+// On a phone each entry is a block: name and buttons on top, size and date under it.
+const ROW = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:px-3 max-md:py-2.5 max-md:[&>td]:p-0!'
 </script>
 
 <template>
   <EditDialog :title="`Get files back from ${machine}`" subtitle="From its backups on the NAS, also while the machine is off" @close="emit('close')">
-    <div class="modal__body">
-      <label v-if="snaps.length" class="field">
-        Backup
-        <select v-model="snap">
+    <div class="grid gap-4 p-5">
+      <FormField v-if="snaps.length" label="Backup">
+        <NativeSelect v-model="snap">
           <option v-for="s in snaps" :key="s.id" :value="s.id">
             {{ when(s) }}<template v-if="s.summary">, {{ s.summary.files.toLocaleString() }} files, {{ bytes(s.summary.bytes) }}</template>
           </option>
-        </select>
-      </label>
+        </NativeSelect>
+      </FormField>
 
-      <nav v-if="listing" class="crumbs" aria-label="Folder">
+      <nav v-if="listing" class="flex flex-wrap items-center gap-x-1.5 gap-y-2" aria-label="Folder">
         <template v-for="(c, i) in crumbs" :key="c.path">
-          <span v-if="i > 1" class="muted" aria-hidden="true">/</span>
-          <button type="button" class="linklike mono" :disabled="c.path === path || loading" @click="open(c.path)">{{ c.name }}</button>
+          <span v-if="i > 1" class="text-muted-foreground" aria-hidden="true">/</span>
+          <Button variant="link" class="h-auto p-0 font-mono" type="button" :disabled="c.path === path || loading" @click="open(c.path)">{{ c.name }}</Button>
         </template>
-        <span class="crumbs__actions">
-          <button type="button" class="ghost compact" :disabled="loading" @click="download(path, true)"><Icon name="download" />This folder as zip</button>
-          <button v-if="canRestore" type="button" class="ghost compact" :disabled="loading" @click="startRestore(path)">Restore this folder…</button>
+        <span class="ml-auto flex flex-wrap gap-1">
+          <Button variant="ghost" size="sm" type="button" :disabled="loading" @click="download(path, true)"><Download />This folder as zip</Button>
+          <Button v-if="canRestore" variant="ghost" size="sm" type="button" :disabled="loading" @click="startRestore(path)">Restore this folder…</Button>
         </span>
       </nav>
 
-      <p v-if="error" class="error">{{ error }}</p>
+      <Notice v-if="error" kind="bad">{{ error }}</Notice>
 
-      <form v-if="restoring" class="restore callout stack" @submit.prevent="doRestore">
+      <form v-if="restoring" class="grid gap-4 rounded-lg border bg-muted/40 p-4" @submit.prevent="doRestore">
         <p>
-          Put <span class="mono">{{ restoring.path }}</span> back on {{ machine }}, as it was in the backup of
+          Put <span class="font-mono break-all">{{ restoring.path }}</span> back on {{ machine }}, as it was in the backup of
           {{ current ? when(current) : '' }}.
         </p>
-        <label class="field">
-          Into the new folder
-          <input v-model.trim="restoring.target" class="mono" required spellcheck="false" />
-        </label>
-        <p class="muted small">
-          It lands in <span class="mono">{{ landsIn }}</span>. The folder must not exist yet, so nothing on {{ machine }} is
-          overwritten: move the files where you want them afterwards.
+        <FormField label="Into the new folder">
+          <Input v-model.trim="restoring.target" class="font-mono" required spellcheck="false" />
+        </FormField>
+        <p class="text-sm text-muted-foreground">
+          It lands in <span class="font-mono break-all">{{ landsIn }}</span>. The folder must not exist yet, so nothing on {{ machine }} is overwritten: move
+          the files where you want them afterwards.
         </p>
-        <p v-if="restoreNote" class="callout callout--warn small">{{ restoreNote }}</p>
-        <pre v-if="restoring.error" class="error console">{{ restoring.error }}</pre>
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="restoring.busy || !restoring.target">
+        <Notice v-if="restoreNote" kind="warn">{{ restoreNote }}</Notice>
+        <LogView v-if="restoring.error" class="text-bad">{{ restoring.error }}</LogView>
+        <div class="flex flex-wrap items-end gap-3">
+          <Button type="submit" :disabled="restoring.busy || !restoring.target">
             {{ restoring.busy ? 'Asking the agent…' : `Restore on ${machine}` }}
-          </button>
-          <button type="button" class="ghost" @click="restoring = null">Cancel</button>
+          </Button>
+          <Button variant="ghost" type="button" @click="restoring = null">Cancel</Button>
         </div>
       </form>
 
-      <div v-if="listing" class="table-wrap files">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Size</th>
-              <th scope="col">Changed</th>
-              <th scope="col"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="path !== '/'">
-              <th scope="row" colspan="4">
-                <button type="button" class="linklike" :disabled="loading" @click="open(parent(path))"><Icon name="folder" />..</button>
-              </th>
-            </tr>
-            <tr v-for="e in listing.entries" :key="e.path">
-              <th scope="row">
-                <button v-if="e.type === 'dir'" type="button" class="linklike" :disabled="loading" @click="open(e.path)">
-                  <Icon name="folder" />{{ e.name }}
-                </button>
-                <span v-else :class="{ muted: !restorable(e) }"><Icon name="file" />{{ e.name }}</span>
-              </th>
-              <td class="nowrap">{{ e.type === 'file' ? bytes(e.size) : '' }}</td>
-              <td class="nowrap muted">{{ new Date(e.mtime).toLocaleString() }}</td>
-              <td class="row-actions nowrap">
-                <template v-if="restorable(e)">
-                  <button type="button" class="ghost compact" :title="e.type === 'dir' ? 'Download as a zip file' : 'Download'" @click="download(e.path, e.type === 'dir')">
-                    <Icon name="download" />{{ e.type === 'dir' ? 'Zip' : 'Download' }}
-                  </button>
-                  <button v-if="canRestore" type="button" class="ghost compact" @click="startRestore(e.path)">Restore…</button>
-                </template>
-              </td>
-            </tr>
-            <tr v-if="!listing.entries.length">
-              <td colspan="4" class="muted">This folder is empty in this backup.</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="listing.more" class="muted small">This folder has more entries than byonas shows: download it as zip to get all of them.</p>
+      <div v-if="listing" class="grid gap-2">
+        <div class="max-h-[55vh] overflow-auto rounded-lg border">
+          <Table class="max-md:block">
+            <TableHeader class="max-md:hidden">
+              <TableRow>
+                <TableHead class="w-full">Name</TableHead>
+                <TableHead>Size</TableHead>
+                <TableHead>Changed</TableHead>
+                <TableHead><span class="sr-only">Actions</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody class="max-md:block">
+              <TableRow v-if="path !== '/'" class="max-md:block">
+                <TableCell colspan="4" class="max-md:block">
+                  <Button variant="link" class="h-auto p-0" type="button" :disabled="loading" @click="open(parent(path))"><Folder />..</Button>
+                </TableCell>
+              </TableRow>
+              <TableRow v-for="e in listing.entries" :key="e.path" :class="ROW">
+                <TableCell class="whitespace-normal">
+                  <Button v-if="e.type === 'dir'" variant="link" class="h-auto p-0 text-left whitespace-normal" type="button" :disabled="loading" @click="open(e.path)">
+                    <Folder />{{ e.name }}
+                  </Button>
+                  <span v-else :class="['inline-flex items-start gap-2 break-all', { 'text-muted-foreground': !restorable(e) }]"
+                    ><FileIcon class="mt-0.5 size-4 shrink-0" />{{ e.name }}</span
+                  >
+                </TableCell>
+                <TableCell class="text-muted-foreground max-md:col-span-2 max-md:text-xs md:whitespace-nowrap md:text-foreground">
+                  {{ e.type === 'file' ? bytes(e.size) : '' }}<span class="md:hidden"> {{ new Date(e.mtime).toLocaleString() }}</span>
+                </TableCell>
+                <TableCell class="whitespace-nowrap text-muted-foreground max-md:hidden">{{ new Date(e.mtime).toLocaleString() }}</TableCell>
+                <TableCell class="max-md:col-start-2 max-md:row-start-1">
+                  <div v-if="restorable(e)" class="flex justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      :title="e.type === 'dir' ? 'Download as a zip file' : 'Download'"
+                      @click="download(e.path, e.type === 'dir')"
+                    >
+                      <Download /><span class="max-sm:sr-only">{{ e.type === 'dir' ? 'Zip' : 'Download' }}</span>
+                    </Button>
+                    <Button v-if="canRestore" variant="ghost" size="sm" type="button" @click="startRestore(e.path)">Restore…</Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+              <TableRow v-if="!listing.entries.length" class="max-md:block">
+                <TableCell colspan="4" class="text-muted-foreground max-md:block">This folder is empty in this backup.</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+        <p v-if="listing.more" class="text-sm text-muted-foreground">This folder has more entries than byonas shows: download it as zip to get all of them.</p>
       </div>
-      <p v-else-if="loading" class="muted">Reading the backup…</p>
-      <p v-if="!canRestore && restoreNote" class="muted small">{{ restoreNote }}</p>
+      <p v-else-if="loading" class="text-muted-foreground">Reading the backup…</p>
+      <p v-if="!canRestore && restoreNote" class="text-sm text-muted-foreground">{{ restoreNote }}</p>
     </div>
   </EditDialog>
 </template>
-
-<style scoped>
-.crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.crumbs__actions {
-  display: flex;
-  gap: 0.25rem;
-  margin-left: auto;
-}
-
-.files {
-  max-height: 55vh;
-  overflow: auto;
-}
-
-.files th[scope='row'] {
-  font-weight: 400;
-}
-
-.files .icon {
-  margin-right: 0.4rem;
-  vertical-align: -0.15em;
-}
-
-.nowrap {
-  white-space: nowrap;
-}
-</style>

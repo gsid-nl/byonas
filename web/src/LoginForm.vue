@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import FormField from './components/FormField.vue'
+import { Card, CardContent } from '@/components/ui/card'
+import Notice from './components/Notice.vue'
 import { onMounted, ref } from 'vue'
 import { login, passkeyLoginBegin, passkeyLoginFinish, passkeysAvailable } from './api'
 import { cancelled, usePasskey } from './webauthn'
@@ -59,31 +64,31 @@ async function withPasskey() {
 </script>
 
 <template>
-  <main class="login">
-    <ThemeSwitch class="login__theme" />
-    <div class="login__panel">
-      <h1 class="login__brand"><BrandName large /></h1>
-      <div class="card">
-        <div class="card__body">
+  <main class="grid min-h-dvh place-items-center px-4 py-8">
+    <ThemeSwitch class="fixed top-4 right-4" />
+    <div class="grid w-full max-w-sm gap-7">
+      <h1 class="text-center"><BrandName large /></h1>
+      <Card>
+        <CardContent class="grid gap-5">
           <template v-if="passkeys">
-            <button type="button" class="primary" :disabled="busy" @click="withPasskey">Log in with a passkey</button>
-            <p class="or">or with your password</p>
+            <Button type="button" class="w-full" :disabled="busy" @click="withPasskey">Log in with a passkey</Button>
+            <p class="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+              or with your password
+            </p>
           </template>
-          <form @submit.prevent="submit">
-            <label class="field">
-              User name
-              <input v-model="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
-            </label>
-            <label class="field">
-              Password
-              <input v-model="password" name="password" type="password" autocomplete="current-password" required />
-            </label>
-            <button type="submit" :class="{ primary: !passkeys }" :disabled="busy">{{ busy ? 'Checking…' : 'Log in' }}</button>
+          <form class="grid gap-4" @submit.prevent="submit">
+            <FormField label="User name">
+              <Input v-model="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+            </FormField>
+            <FormField label="Password">
+              <Input v-model="password" name="password" type="password" autocomplete="current-password" required />
+            </FormField>
+            <Button :variant="passkeys ? 'outline' : 'default'" type="submit" class="w-full" :disabled="busy">{{ busy ? 'Checking…' : 'Log in' }}</Button>
           </form>
-          <p v-if="error" class="error" role="alert">{{ error }}</p>
-        </div>
-      </div>
-      <p class="login__hint">Use the Linux account of a member of the admin group (sudo).</p>
+          <Notice v-if="error" kind="bad">{{ error }}</Notice>
+        </CardContent>
+      </Card>
+      <p class="text-center text-sm text-muted-foreground">Use the Linux account of a member of the admin group (sudo).</p>
     </div>
   </main>
 </template>

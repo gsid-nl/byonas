@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import FormField from './components/FormField.vue'
+import Notice from './components/Notice.vue'
+import PageHead from './components/PageHead.vue'
+import StateBadge from './components/StateBadge.vue'
 import { ref } from 'vue'
 import { getProfile, getSmb, setLoginPassword, setProfileName, setSmbPassword, Unauthorized, type Profile, type SmbUser } from './api'
 import { useLive } from './live'
@@ -30,6 +37,7 @@ async function load() {
 useLive(load, 30_000)
 
 const ADMIN = ['sudo', 'wheel', 'admin']
+const DT = 'text-xs font-semibold tracking-wider text-muted-foreground uppercase'
 
 const pwOpen = ref(false)
 const pw = ref({ a: '', b: '' })
@@ -119,120 +127,113 @@ async function saveLogin() {
 </script>
 
 <template>
-  <header class="page__head">
-    <div>
-      <h1>Profile</h1>
-      <p>The account you are logged in with.</p>
-    </div>
-  </header>
+  <PageHead title="Profile">
+    <p class="text-muted-foreground">The account you are logged in with.</p>
+  </PageHead>
 
-  <p v-if="error" class="callout callout--warn" role="alert">{{ error }}</p>
+  <Notice v-if="error" kind="warn">{{ error }}</Notice>
 
   <template v-if="profile">
-    <section class="card">
-      <header class="card__head"><h2>Account</h2></header>
-      <div class="card__body">
-        <dl class="facts">
-          <div class="fact">
-            <dt>Name</dt>
-            <dd>{{ profile.name || '–' }}</dd>
+    <Card>
+      <CardHeader>
+        <CardTitle class="font-semibold">Account</CardTitle>
+      </CardHeader>
+      <CardContent class="grid gap-4">
+        <dl class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,12rem),1fr))] gap-3">
+          <div class="rounded-lg border bg-muted/40 px-4 py-3">
+            <dt :class="DT">Name</dt>
+            <dd class="mt-0.5 font-semibold break-words">{{ profile.name || '–' }}</dd>
           </div>
-          <div class="fact">
-            <dt>User name</dt>
-            <dd>{{ profile.user }}</dd>
+          <div class="rounded-lg border bg-muted/40 px-4 py-3">
+            <dt :class="DT">User name</dt>
+            <dd class="mt-0.5 font-semibold break-words">{{ profile.user }}</dd>
           </div>
-          <div v-if="profile.home" class="fact">
-            <dt>Home folder</dt>
-            <dd>{{ profile.home }}</dd>
+          <div v-if="profile.home" class="rounded-lg border bg-muted/40 px-4 py-3">
+            <dt :class="DT">Home folder</dt>
+            <dd class="mt-0.5 font-semibold break-all">{{ profile.home }}</dd>
           </div>
-          <div class="fact">
-            <dt>Groups</dt>
-            <dd>
-              <span v-for="g in profile.groups" :key="g" :class="['badge', { info: ADMIN.includes(g) }]">{{ g }}</span>
+          <div class="rounded-lg border bg-muted/40 px-4 py-3">
+            <dt :class="DT">Groups</dt>
+            <dd class="mt-1 flex flex-wrap gap-1.5">
+              <StateBadge v-for="g in profile.groups" :key="g" :kind="ADMIN.includes(g) ? 'info' : ''">{{ g }}</StateBadge>
             </dd>
           </div>
         </dl>
-        <form v-if="nameOpen" class="form-row" @submit.prevent="saveName">
-          <label class="field">
-            Name
-            <input v-model="nameValue" maxlength="100" autocomplete="name" />
-          </label>
-          <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : 'Save' }}</button>
-          <button type="button" class="ghost" @click="nameOpen = false">Cancel</button>
+        <form v-if="nameOpen" class="flex flex-wrap items-end gap-3" @submit.prevent="saveName">
+          <FormField label="Name">
+            <Input v-model="nameValue" maxlength="100" autocomplete="name" />
+          </FormField>
+          <Button type="submit" :disabled="busy">{{ busy ? 'Saving…' : 'Save' }}</Button>
+          <Button variant="ghost" type="button" @click="nameOpen = false">Cancel</Button>
         </form>
-        <p v-if="nameError" class="error small">{{ nameError }}</p>
-        <div v-if="!nameOpen" class="form-row">
-          <button type="button" class="ghost compact" @click="startName">Change name</button>
+        <p v-if="nameError" class="text-sm text-bad">{{ nameError }}</p>
+        <div v-if="!nameOpen">
+          <Button variant="outline" size="sm" type="button" @click="startName">Change name</Button>
         </div>
-      </div>
-    </section>
+      </CardContent>
+    </Card>
 
-    <section class="card">
-      <header class="card__head">
-        <h2>Login password</h2>
-        <div class="actions">
-          <button v-if="!loginOpen" type="button" class="ghost compact" @click="(loginOpen = true), (loginDone = false), (loginError = '')">
+    <Card>
+      <CardHeader>
+        <CardTitle class="font-semibold">Login password</CardTitle>
+        <CardAction>
+          <Button v-if="!loginOpen" variant="outline" size="sm" type="button" @click="(loginOpen = true), (loginDone = false), (loginError = '')">
             Change password
-          </button>
-        </div>
-      </header>
-      <div class="card__body">
-        <p v-if="loginDone" class="callout callout--ok" role="status">The login password is changed. It counts for byonas and for SSH.</p>
-        <p v-else class="muted">The password you log in with here and over SSH. Passkeys keep working.</p>
-        <form v-if="loginOpen" class="form-stack" @submit.prevent="saveLogin">
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent class="grid gap-4">
+        <Notice v-if="loginDone" kind="ok">The login password is changed. It counts for byonas and for SSH.</Notice>
+        <p v-else class="text-muted-foreground">The password you log in with here and over SSH. Passkeys keep working.</p>
+        <form v-if="loginOpen" class="grid gap-5" @submit.prevent="saveLogin">
           <input :value="profile.user" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" />
-          <label class="field">
-            Current password
-            <input v-model="login.current" type="password" autocomplete="current-password" required />
-          </label>
-          <div class="form-row">
-            <label class="field">
-              New password
-              <input v-model="login.a" type="password" autocomplete="new-password" minlength="8" required />
-            </label>
-            <label class="field">
-              Again
-              <input v-model="login.b" type="password" autocomplete="new-password" minlength="8" required />
-            </label>
+          <FormField label="Current password">
+            <Input v-model="login.current" type="password" autocomplete="current-password" required />
+          </FormField>
+          <div class="flex flex-wrap items-end gap-3">
+            <FormField label="New password">
+              <Input v-model="login.a" type="password" autocomplete="new-password" minlength="8" required />
+            </FormField>
+            <FormField label="Again">
+              <Input v-model="login.b" type="password" autocomplete="new-password" minlength="8" required />
+            </FormField>
           </div>
-          <p v-if="loginError" class="error small">{{ loginError }}</p>
-          <div class="form-row">
-            <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : 'Change password' }}</button>
-            <button type="button" class="ghost" @click="loginOpen = false">Cancel</button>
+          <p v-if="loginError" class="text-sm text-bad">{{ loginError }}</p>
+          <div class="flex flex-wrap items-end gap-3">
+            <Button type="submit" :disabled="busy">{{ busy ? 'Saving…' : 'Change password' }}</Button>
+            <Button variant="ghost" type="button" @click="loginOpen = false">Cancel</Button>
           </div>
         </form>
-      </div>
-    </section>
+      </CardContent>
+    </Card>
 
-    <section v-if="smb?.installed" class="card">
-      <header class="card__head">
-        <h2>Samba password</h2>
-        <div class="actions">
-          <button v-if="!pwOpen" type="button" class="ghost compact" @click="(pwOpen = true), (pwDone = false)">
+    <Card v-if="smb?.installed">
+      <CardHeader>
+        <CardTitle class="font-semibold">Samba password</CardTitle>
+        <CardAction>
+          <Button v-if="!pwOpen" variant="outline" size="sm" type="button" @click="(pwOpen = true), (pwDone = false)">
             {{ smb.me?.samba ? 'Change password' : 'Set password' }}
-          </button>
-        </div>
-      </header>
-      <div class="card__body">
-        <p v-if="pwDone" class="callout callout--ok" role="status">The Samba password is saved.</p>
-        <p v-else-if="smb.me?.samba && !smb.me.disabled" class="muted">This account has a Samba password, so it can open the SMB shares it is allowed on.</p>
-        <p v-else class="muted">This account has no Samba password yet, so it cannot open SMB shares.</p>
-        <form v-if="pwOpen" class="form-row" @submit.prevent="savePassword">
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent class="grid gap-4">
+        <Notice v-if="pwDone" kind="ok">The Samba password is saved.</Notice>
+        <p v-else-if="smb.me?.samba && !smb.me.disabled" class="text-muted-foreground">This account has a Samba password, so it can open the SMB shares it is allowed on.</p>
+        <p v-else class="text-muted-foreground">This account has no Samba password yet, so it cannot open SMB shares.</p>
+        <form v-if="pwOpen" class="flex flex-wrap items-end gap-3" @submit.prevent="savePassword">
           <input :value="profile.user" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" />
-          <label class="field">
-            New Samba password
-            <input v-model="pw.a" type="password" autocomplete="new-password" minlength="8" required />
-          </label>
-          <label class="field">
-            Again
-            <input v-model="pw.b" type="password" autocomplete="new-password" minlength="8" required />
-          </label>
-          <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : 'Save' }}</button>
-          <button type="button" class="ghost" @click="pwOpen = false">Cancel</button>
+          <FormField label="New Samba password">
+            <Input v-model="pw.a" type="password" autocomplete="new-password" minlength="8" required />
+          </FormField>
+          <FormField label="Again">
+            <Input v-model="pw.b" type="password" autocomplete="new-password" minlength="8" required />
+          </FormField>
+          <Button type="submit" :disabled="busy">{{ busy ? 'Saving…' : 'Save' }}</Button>
+          <Button variant="ghost" type="button" @click="pwOpen = false">Cancel</Button>
         </form>
-        <p v-if="pwError" class="error small">{{ pwError }}</p>
-      </div>
-    </section>
+        <p v-if="pwError" class="text-sm text-bad">{{ pwError }}</p>
+      </CardContent>
+    </Card>
   </template>
-  <p v-else-if="!error" class="muted">Reading your account…</p>
+  <p v-else-if="!error" class="text-muted-foreground">Reading your account…</p>
 </template>

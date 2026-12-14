@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import Notice from './components/Notice.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { getImageVersions, type ImageVersions } from './api'
 
@@ -67,40 +69,40 @@ async function pick(v: ImageVersions, tag: string) {
 </script>
 
 <template>
-  <div class="versions small">
-    <p v-if="loading" class="muted">Asking the registry about this image…</p>
-    <p v-else-if="error" class="muted">The registry could not be asked: {{ error }}</p>
+  <div class="grid gap-2 text-sm">
+    <p v-if="loading" class="text-muted-foreground">Asking the registry about this image…</p>
+    <p v-else-if="error" class="text-muted-foreground">The registry could not be asked: {{ error }}</p>
     <template v-else-if="info">
       <p v-if="info.digest">
-        Pinned: version <span class="mono">{{ tagName(info) }}</span> at digest <span class="mono" :title="info.digest">{{ short(info.digest) }}</span>.
+        Pinned: version <span class="font-mono">{{ tagName(info) }}</span> at digest <span class="font-mono" :title="info.digest">{{ short(info.digest) }}</span>.
         The digest names one exact image, so it never changes by itself.
       </p>
       <p v-else>
-        Version <span class="mono">{{ tagName(info) }}</span>, not pinned: Update pulls whatever {{ tagName(info) }} points to then.
+        Version <span class="font-mono">{{ tagName(info) }}</span>, not pinned: Update pulls whatever {{ tagName(info) }} points to then.
       </p>
 
-      <p v-if="info.current_error" class="muted">The registry did not say what {{ tagName(info) }} points to now: {{ info.current_error }}</p>
-      <div v-else-if="info.digest && info.current && info.current !== info.digest" class="callout callout--warn">
-        <p>{{ tagName(info) }} now points to a newer image (<span class="mono" :title="info.current">{{ short(info.current) }}</span>) than the one pinned.</p>
-        <div class="form-row">
-          <button type="button" class="compact" @click="emit('set', `${withTag(info, tagName(info))}@${info.current}`)">Pin to the newer image</button>
-          <button type="button" class="ghost compact" @click="emit('set', withTag(info, tagName(info)))">Drop the pin, follow {{ tagName(info) }}</button>
+      <p v-if="info.current_error" class="text-muted-foreground">The registry did not say what {{ tagName(info) }} points to now: {{ info.current_error }}</p>
+      <Notice v-else-if="info.digest && info.current && info.current !== info.digest" kind="warn">
+        <p>{{ tagName(info) }} now points to a newer image (<span class="font-mono" :title="info.current">{{ short(info.current) }}</span>) than the one pinned.</p>
+        <div class="flex flex-wrap items-end gap-3">
+          <Button variant="outline" size="sm" type="button" @click="emit('set', `${withTag(info, tagName(info))}@${info.current}`)">Pin to the newer image</Button>
+          <Button variant="ghost" size="sm" type="button" @click="emit('set', withTag(info, tagName(info)))">Drop the pin, follow {{ tagName(info) }}</Button>
         </div>
-      </div>
-      <p v-else-if="info.digest && info.current" class="muted">That is still the image {{ tagName(info) }} points to.</p>
+      </Notice>
+      <p v-else-if="info.digest && info.current" class="text-muted-foreground">That is still the image {{ tagName(info) }} points to.</p>
       <p v-else-if="info.current">
-        <button type="button" class="linklike" @click="emit('set', `${withTag(info, tagName(info))}@${info.current}`)">Pin it to the image it is now</button>
-        <span class="muted"> (<span class="mono">{{ short(info.current) }}</span>), so nothing changes until you change it here.</span>
+        <Button variant="link" class="h-auto p-0" type="button" @click="emit('set', `${withTag(info, tagName(info))}@${info.current}`)">Pin it to the image it is now</Button>
+        <span class="text-muted-foreground"> (<span class="font-mono">{{ short(info.current) }}</span>), so nothing changes until you change it here.</span>
       </p>
 
-      <p v-if="info.tags_error" class="muted">The registry did not list its versions: {{ info.tags_error }}</p>
-      <div v-else-if="info.newer.length" class="versions__newer">
+      <p v-if="info.tags_error" class="text-muted-foreground">The registry did not list its versions: {{ info.tags_error }}</p>
+      <div v-else-if="info.newer.length" class="flex flex-wrap items-center gap-2">
         <span>Newer versions:</span>
-        <button v-for="t in info.newer" :key="t" type="button" class="compact mono" :disabled="!!picking" @click="pick(info, t)">
+        <Button variant="outline" size="sm" class="font-mono" v-for="t in info.newer" :key="t" type="button" :disabled="!!picking" @click="pick(info, t)">
           {{ picking === t ? '…' : t }}
-        </button>
+        </Button>
       </div>
-      <p v-else-if="info.tag && /^v?\d/.test(info.tag)" class="muted">No newer version than {{ info.tag }} at the registry.</p>
+      <p v-else-if="info.tag && /^v?\d/.test(info.tag)" class="text-muted-foreground">No newer version than {{ info.tag }} at the registry.</p>
     </template>
   </div>
 </template>

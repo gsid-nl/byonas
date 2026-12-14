@@ -1,22 +1,63 @@
 /*
  * Tailwind v4 + shadcn-vue, as in ezinvoice, with byonas's own colours.
  *
- * byonas moves from its own stylesheet (style.css) to Tailwind page by page.
- * Until the last page has moved, style.css sits in its own layer, legacy,
- * between Tailwind's reset (base) and its utilities: old pages keep their
- * look, and a utility on a new component always wins from an old rule.
+ * Everything is neutral grey; colour appears only where it means something:
+ *   --accent      the brand ("byo"), the main action, the active tab, focus
+ *                 and usage bars;
+ *   ok/warn/bad   state: healthy, needs attention, broken.
+ * Each colour is defined once below, with its light and its dark value
+ * (light-dark()). The scheme follows the system unless the user picks one
+ * (data-theme on <html>, see theme.ts). To try another accent, change
+ * --accent, --accent-soft and --on-accent only.
  *
- * The colours stay where style.css defines them, once with a light and a
- * dark value (light-dark()). Tailwind's colour names point at them inline,
- * so names that mean something else in byonas (--muted is a text colour
- * there, --accent the brand) are not redefined.
+ * Tailwind's colour names point at these inline, so names that mean
+ * something else in byonas (--muted is a text colour here, --accent the
+ * brand) are not redefined.
  */
-@layer theme, base, legacy, components, utilities;
-
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn-vue/tailwind.css';
-@import './style.css' layer(legacy);
+
+:root {
+  color-scheme: light dark;
+
+  --accent: light-dark(#4f46e5, #8b93ff);
+  --accent-soft: light-dark(#eef0ff, #1d2040);
+  --on-accent: light-dark(#ffffff, #0e1014);
+
+  --bg: light-dark(#f4f5f7, #0e1014);
+  --surface: light-dark(#ffffff, #161920);
+  --surface-2: light-dark(#f7f8fa, #1c2028);
+  --border: light-dark(#e3e6eb, #272c35);
+  --border-strong: light-dark(#cdd2da, #3a404b);
+  --text: light-dark(#15181d, #e8ebef);
+  --muted: light-dark(#5e6672, #959eab);
+
+  --ok: light-dark(#15803d, #4ade80);
+  --ok-bg: light-dark(#ecfbf1, #112619);
+  --warn: light-dark(#b45309, #fbbf24);
+  --warn-bg: light-dark(#fff6e5, #2a2110);
+  --bad: light-dark(#c0262d, #f87171);
+  --bad-bg: light-dark(#fdf0f0, #2c1416);
+
+  /* Chart series, in the order the palette check passed for both themes
+     (adjacent pairs apart for colour-blind readers; light-mode orange and
+     aqua are under 3:1 on white, so every chart has its figures beside
+     it). */
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
+  --series-3: light-dark(#00b894, #00a888);
+
+  --radius: 0.5rem;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
 
 /* dark: follows the system unless data-theme on <html> says otherwise (theme.ts). */
 @custom-variant dark {
@@ -80,5 +121,11 @@
   button:not(:disabled),
   [role='button']:not(:disabled) {
     cursor: pointer;
+  }
+
+  /* Keyboard focus on plain links and buttons; shadcn's own parts draw a ring instead. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 }

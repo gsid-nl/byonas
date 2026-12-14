@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import LogView from './components/LogView.vue'
+import FormField from './components/FormField.vue'
+import Notice from './components/Notice.vue'
+import EditDialog from './EditDialog.vue'
 import { computed, onMounted, ref } from 'vue'
 import { createStack, getCompose, saveCompose, Unauthorized } from './api'
 import { access } from './compose'
 import ComposeEditor from './ComposeEditor.vue'
-import Icon from './Icon.vue'
 
 // The compose file of an app in a dialog: a new app, or the one of an app
 // that exists. docker compose checks the file before it is saved.
@@ -11,7 +16,6 @@ import Icon from './Icon.vue'
 const props = defineProps<{ name?: string; dir?: string; template: string; usedPorts: Record<string, string>; folders: string[]; running?: boolean }>()
 const emit = defineEmits<{ close: []; saved: [name: string]; apply: [name: string]; unauthorized: [] }>()
 
-const dialog = ref<HTMLDialogElement | null>(null)
 const appName = ref('')
 const file = ref('')
 const content = ref(props.name ? '' : props.template)
@@ -29,7 +33,6 @@ function fail(e: unknown) {
 }
 
 onMounted(async () => {
-  dialog.value?.showModal()
   if (!props.name) return
   try {
     const c = await getCompose(props.name)
@@ -52,7 +55,7 @@ async function save() {
     } else {
       await createStack(appName.value.trim(), content.value)
       emit('saved', appName.value.trim())
-      dialog.value?.close()
+      emit('close')
     }
   } catch (e) {
     fail(e)
@@ -63,47 +66,40 @@ async function save() {
 
 function apply() {
   emit('apply', props.name!)
-  dialog.value?.close()
+  emit('close')
 }
 </script>
 
 <template>
-  <dialog ref="dialog" class="modal modal--wide" aria-labelledby="compose-title" @close="emit('close')">
-    <header class="modal__head">
-      <div>
-        <h2 id="compose-title">{{ name ? name : 'New app' }}</h2>
-        <p v-if="name && file" class="muted small mono">{{ dir }}/{{ file }}</p>
-        <p v-else-if="!name" class="muted small">A folder in /opt/stacks with a compose.yaml; it also works with plain docker compose.</p>
-      </div>
-      <button type="button" class="ghost compact" aria-label="Close" @click="dialog?.close()"><Icon name="cross" /></button>
-    </header>
-    <form class="modal__body" @submit.prevent="save">
-      <label v-if="!name" class="field">
-        Name (also the folder in /opt/stacks)
-        <input v-model="appName" required pattern="[a-z0-9][a-z0-9_\-]*" maxlength="63" placeholder="for example: jellyfin" spellcheck="false" />
-      </label>
+  <EditDialog :title="name ? name : 'New app'" @close="emit('close')">
+    <template v-if="name && file" #subtitle><span class="font-mono">{{ dir }}/{{ file }}</span></template>
+    <template v-else-if="!name" #subtitle>A folder in /opt/stacks with a compose.yaml; it also works with plain docker compose.</template>
+    <form class="grid gap-4 p-5" @submit.prevent="save">
+      <FormField v-if="!name" label="Name (also the folder in /opt/stacks)">
+        <Input v-model="appName" required pattern="[a-z0-9][a-z0-9_\-]*" maxlength="63" placeholder="for example: jellyfin" spellcheck="false" />
+      </FormField>
       <ComposeEditor v-if="loaded" v-model="content" :used-ports="usedPorts" :folders="folders" @update:model-value="saved = false" />
-      <p v-else-if="!error" class="muted">Reading the compose file…</p>
-      <div v-if="reach.length" :class="['callout', 'callout--stack', full ? 'callout--bad' : 'callout--warn']">
+      <p v-else-if="!error" class="text-muted-foreground">Reading the compose file…</p>
+      <Notice v-if="reach.length" :kind="full ? 'bad' : 'warn'">
         <p v-if="full">
           <strong>This app can take over the NAS.</strong> With the settings below it can do anything root can: read every file, change the system, start other
           containers. Only keep them for an app you trust that needs them.
         </p>
         <p v-else><strong>This app reaches beyond its own containers.</strong></p>
-        <ul class="access">
+        <ul class="grid list-disc gap-0.5 pl-5">
           <li v-for="a in reach" :key="a.service + a.what">{{ a.service }} {{ a.what }}</li>
         </ul>
-      </div>
-      <pre v-if="error" class="error console">{{ error }}</pre>
-      <p v-if="saved" class="callout callout--ok">
+      </Notice>
+      <LogView v-if="error" class="text-bad">{{ error }}</LogView>
+      <Notice v-if="saved" kind="ok">
         Saved.<template v-if="running"> Running containers keep the old settings until the app is started again.</template>
-        <button type="button" class="compact" @click="apply">{{ running ? 'Apply now' : 'Start it' }}</button>
-      </p>
-      <div class="form-row">
-        <button type="submit" class="primary" :disabled="busy || !loaded">{{ busy ? 'Checking…' : name ? 'Save' : 'Create' }}</button>
-        <button type="button" class="ghost" @click="dialog?.close()">{{ saved ? 'Close' : 'Cancel' }}</button>
-        <span class="muted small">docker compose checks the file first; a file it rejects is not saved.</span>
+        <div><Button variant="outline" size="sm" type="button" @click="apply">{{ running ? 'Apply now' : 'Start it' }}</Button></div>
+      </Notice>
+      <div class="flex flex-wrap items-end gap-3">
+        <Button type="submit" :disabled="busy || !loaded">{{ busy ? 'Checking…' : name ? 'Save' : 'Create' }}</Button>
+        <Button variant="ghost" type="button" @click="emit('close')">{{ saved ? 'Close' : 'Cancel' }}</Button>
+        <span class="text-sm text-muted-foreground">docker compose checks the file first; a file it rejects is not saved.</span>
       </div>
     </form>
-  </dialog>
+  </EditDialog>
 </template>

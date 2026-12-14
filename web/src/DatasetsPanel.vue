@@ -309,7 +309,7 @@ const num = 'text-right whitespace-nowrap tabular-nums'
           <TableRow class="cursor-pointer" :data-state="open === d.name ? 'selected' : undefined" @click="toggle(d)">
             <TableCell>
               <div :style="{ marginLeft: `${depth(d.name) * 1.25}rem` }">
-                <button type="button" data-slot="tree" class="inline-flex items-center gap-1.5 text-left" :title="d.name" :aria-expanded="open === d.name">
+                <button type="button" class="inline-flex items-center gap-1.5 text-left" :title="d.name" :aria-expanded="open === d.name">
                   <ChevronRight :class="['size-4 shrink-0 text-muted-foreground transition-transform', { 'rotate-90': open === d.name }]" aria-hidden="true" />
                   <span class="font-mono font-semibold break-all">{{ depth(d.name) ? leaf(d.name) : d.name }}</span>
                 </button>

@@ -42,7 +42,7 @@ const label = computed(() => `What is ${props.title.toLowerCase()}?`)
     <button
       v-if="ctx && slots.help"
       type="button"
-      data-slot="help-toggle"
+     
       class="absolute -top-0.5 right-0 z-10 grid size-5.5 place-items-center rounded-full border bg-card text-xs font-bold text-muted-foreground hover:border-primary hover:text-primary aria-expanded:border-primary aria-expanded:text-primary"
       :aria-expanded="shown"
       :aria-label="label"

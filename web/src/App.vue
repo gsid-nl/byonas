@@ -15,13 +15,13 @@ import CloudPage from './CloudPage.vue'
 import AlertsPage from './AlertsPage.vue'
 import SystemPage from './SystemPage.vue'
 import BrandName from './BrandName.vue'
-import Icon from './Icon.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
 import NotesMenu from './NotesMenu.vue'
 import UserMenu from './UserMenu.vue'
 import AppNav from './AppNav.vue'
 import { SECTIONS } from './sections'
-import { Menu } from '@lucide/vue'
+import { CircleX, Menu } from '@lucide/vue'
+import Notice from './components/Notice.vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { go, route } from './nav'
@@ -96,12 +96,12 @@ const READ_ONLY =
 </script>
 
 <template>
-  <p v-if="netNote" :class="['callout', netBad ? 'callout--warn' : 'callout--ok', 'net-note']" role="status">{{ netNote }}</p>
-  <main v-if="error" class="page">
-    <section class="status status--bad" role="alert">
-      <Icon name="cross" class="status__icon" />
-      <div>
-        <h2>byonas cannot reach its server</h2>
+  <Notice v-if="netNote" :kind="netBad ? 'warn' : 'ok'" class="mx-4 mt-4 sm:mx-auto sm:max-w-2xl" role="status">{{ netNote }}</Notice>
+  <main v-if="error" class="flex flex-col gap-6 px-4 pt-7 pb-12 sm:px-6 lg:px-8">
+    <section class="flex gap-4 rounded-xl border border-bad/40 bg-bad-bg p-5" role="alert">
+      <CircleX class="size-8 shrink-0 text-bad" aria-hidden="true" />
+      <div class="grid gap-1">
+        <h2 class="text-xl font-bold tracking-tight text-bad">byonas cannot reach its server</h2>
         <p>{{ error }}</p>
       </div>
     </section>
@@ -151,7 +151,7 @@ const READ_ONLY =
       </div>
     </header>
 
-    <main class="page min-w-0 flex-1">
+    <main class="flex flex-col gap-6 px-4 pt-7 pb-12 sm:px-6 lg:px-8 min-w-0 flex-1">
       <OverviewPage v-if="page === 'overview'" @unauthorized="user = null" />
       <StoragePage v-else-if="page === 'storage'" @unauthorized="user = null" />
       <DisksPage v-else-if="page === 'disks'" @unauthorized="user = null" />

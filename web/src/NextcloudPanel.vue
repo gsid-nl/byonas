@@ -12,7 +12,13 @@ import {
   type StackAction,
 } from './api'
 import { ago, moment } from './format'
-import Icon from './Icon.vue'
+import { Download, Play, Plus, RotateCw, Square } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { NativeSelect } from '@/components/ui/native-select'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
+import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import { useLive } from './live'
 import NextcloudDialog from './NextcloudDialog.vue'
 import NextcloudFolders from './NextcloudFolders.vue'
@@ -44,7 +50,7 @@ const JOB_WORDS: Record<string, [string, string]> = {
   update: ['Updating', 'Updated'],
 }
 
-const state = computed(() => {
+const state = computed((): { text: string; cls: StateKind } => {
   const s = stack.value
   if (!s) return { text: '', cls: '' }
   if (jobRunning.value) return { text: `${JOB_WORDS[s.job!.action]?.[0] ?? 'Working'}…`, cls: 'info' }
@@ -132,56 +138,48 @@ const cronLate = (h: NonNullable<NextcloudStatus['health']>) => !h.last_cron || 
 </script>
 
 <template>
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <Notice v-if="error" kind="bad">{{ error }}</Notice>
 
-  <section v-if="stacks && !stack" class="card">
-    <header class="card__head">
-      <div>
-        <h2>Your own cloud</h2>
-        <p class="muted small">
-          Nextcloud on the NAS: your files, photos, calendars and contacts in the browser and in its apps for phones and
-          computers, without someone else's cloud. byonas sets it up in a few questions and keeps its certificate, updates and
-          backups going.
-        </p>
-      </div>
-      <div class="actions">
-        <button type="button" @click="adding = true"><Icon name="plus" />Add Nextcloud</button>
-      </div>
-    </header>
-  </section>
+  <Card v-if="stacks && !stack">
+    <CardHeader>
+      <CardTitle class="font-semibold">Your own cloud</CardTitle>
+      <CardDescription>
+        Nextcloud on the NAS: your files, photos, calendars and contacts in the browser and in its apps for phones and computers, without someone else's cloud.
+        byonas sets it up in a few questions and keeps its certificate, updates and backups going.
+      </CardDescription>
+      <CardAction>
+        <Button @click="adding = true"><Plus />Add Nextcloud</Button>
+      </CardAction>
+    </CardHeader>
+  </Card>
 
-  <section v-else-if="stack && cloud && !cloud.set" class="card">
-    <header class="card__head">
-      <div>
-        <h2>Nextcloud</h2>
-        <p class="muted small">
-          There is an app <span class="mono">nextcloud</span> in /opt/stacks that byonas did not set up. It stays on the Apps page,
-          as it is.
-        </p>
-      </div>
-    </header>
-  </section>
+  <Card v-else-if="stack && cloud && !cloud.set">
+    <CardHeader>
+      <CardTitle class="font-semibold">Nextcloud</CardTitle>
+      <CardDescription>
+        There is an app <span class="font-mono">nextcloud</span> in /opt/stacks that byonas did not set up. It stays on the Apps page, as it is.
+      </CardDescription>
+    </CardHeader>
+  </Card>
 
-  <section v-else-if="stack && cloud" class="card">
-    <header class="card__head">
-      <div>
-        <h2>
-          Nextcloud <span :class="['badge', state.cls]">{{ state.text }}</span>
-        </h2>
-        <p class="muted small">
-          At <a :href="url" target="_blank" rel="noopener">{{ url }}</a
-          ><template v-if="cloud.health?.version">, version {{ cloud.health.version }}</template>. The compose stack is in
-          <span class="mono">/opt/stacks/nextcloud</span>.
-        </p>
-      </div>
-      <div class="actions">
-        <button v-if="stack.state !== 'running'" type="button" :disabled="busy || jobRunning" @click="act('up')"><Icon name="play" />Start</button>
-        <button v-else type="button" :disabled="busy || jobRunning" @click="act('stop')"><Icon name="stop" />Stop</button>
-        <button type="button" :disabled="busy || jobRunning" @click="act('update')"><Icon name="download" />Update</button>
-      </div>
-    </header>
+  <Card v-else-if="stack && cloud">
+    <CardHeader class="border-b">
+      <CardTitle class="flex flex-wrap items-center gap-2.5 font-semibold">
+        Nextcloud <StateBadge v-if="state.text" :kind="state.cls">{{ state.text }}</StateBadge>
+      </CardTitle>
+      <CardDescription>
+        At <a :href="url" target="_blank" rel="noopener" class="break-all text-primary underline">{{ url }}</a
+        ><template v-if="cloud.health?.version">, version {{ cloud.health.version }}</template>. The compose stack is in
+        <span class="font-mono">/opt/stacks/nextcloud</span>.
+      </CardDescription>
+      <CardAction class="flex flex-wrap justify-end gap-2">
+        <Button v-if="stack.state !== 'running'" variant="outline" size="sm" :disabled="busy || jobRunning" @click="act('up')"><Play />Start</Button>
+        <Button v-else variant="outline" size="sm" :disabled="busy || jobRunning" @click="act('stop')"><Square />Stop</Button>
+        <Button variant="outline" size="sm" :disabled="busy || jobRunning" @click="act('update')"><Download />Update</Button>
+      </CardAction>
+    </CardHeader>
 
-    <div class="card__body cloud-info">
+    <CardContent class="grid gap-3">
       <p v-if="!cloud.installed && stack.state !== 'down'">Nextcloud is installing itself: that takes a few minutes after the first start.</p>
       <p v-else-if="!cloud.installed">Start it: Nextcloud installs itself at its first start.</p>
 
@@ -195,81 +193,73 @@ const cronLate = (h: NonNullable<NextcloudStatus['health']>) => !h.last_cron || 
         >.
       </p>
       <p v-else-if="cloud.cert">
-        Its certificate is self-signed: browsers and the Nextcloud apps warn about it. With Let's Encrypt set up (System), byonas
-        certifies its name too.
+        Its certificate is self-signed: browsers and the Nextcloud apps warn about it. With Let's Encrypt set up (System), byonas certifies its name too.
       </p>
       <p v-else>
-        Its certificate is self-signed: Let's Encrypt only certifies names in a public domain, so browsers and the Nextcloud apps
-        warn about it.
+        Its certificate is self-signed: Let's Encrypt only certifies names in a public domain, so browsers and the Nextcloud apps warn about it.
       </p>
 
       <template v-if="cloud.installed && cloud.health?.running">
-        <p v-if="cloud.health.error" class="bad-text">Nextcloud does not answer: {{ cloud.health.error }}</p>
+        <Notice v-if="cloud.health.error" kind="bad">Nextcloud does not answer: {{ cloud.health.error }}</Notice>
         <template v-else>
           <p v-if="cloud.health.last_cron && !cronLate(cloud.health)">Its background jobs ran {{ ago(cloud.health.last_cron) }}.</p>
-          <p v-else class="bad-text">
-            Its background jobs {{ cloud.health.last_cron ? `last ran ${ago(cloud.health.last_cron)}` : 'have never run' }}: look
-            at the cron container in the logs below.
-          </p>
-          <p v-if="cloud.health.maintenance" class="bad-text">
+          <Notice v-else kind="bad">
+            Its background jobs {{ cloud.health.last_cron ? `last ran ${ago(cloud.health.last_cron)}` : 'have never run' }}: look at the cron container in the
+            logs below.
+          </Notice>
+          <Notice v-if="cloud.health.maintenance" kind="bad">
             It is in maintenance mode: nobody can use it until it is switched off, unless an update is still busy.
-          </p>
-          <p v-if="cloud.health.needs_upgrade" class="bad-text">
-            It waits for its database upgrade: the update did not finish. The logs below say why.
-          </p>
+          </Notice>
+          <Notice v-if="cloud.health.needs_upgrade" kind="bad">It waits for its database upgrade: the update did not finish. The logs below say why.</Notice>
         </template>
       </template>
 
       <p>
-        Update pulls the newest Nextcloud {{ cloud.major }}. Before every update byonas dumps the database and takes a snapshot
-        of the Nextcloud datasets; the last 3 of each stay.
+        Update pulls the newest Nextcloud {{ cloud.major }}. Before every update byonas dumps the database and takes a snapshot of the Nextcloud datasets; the
+        last 3 of each stay.
       </p>
       <p v-if="cloud.next_major">
-        Nextcloud {{ cloud.next_major }} is out. Updating to it goes one version at a time: first the dump and the snapshot, then
-        Nextcloud upgrades itself as it starts, which takes a few minutes. Apps you added inside Nextcloud may not support it yet.
+        Nextcloud {{ cloud.next_major }} is out. Updating to it goes one version at a time: first the dump and the snapshot, then Nextcloud upgrades itself as it
+        starts, which takes a few minutes. Apps you added inside Nextcloud may not support it yet.
       </p>
 
-      <div class="cloud-actions">
-        <button v-if="cloud.installed && running" type="button" class="compact" @click="folders = true">NAS folders in Nextcloud</button>
-        <button
-          v-if="cloud.next_major && cloud.installed && running"
-          type="button"
-          class="compact"
-          :disabled="busy || jobRunning"
-          @click="stepMajor"
-        >
+      <div v-if="(cloud.installed && running) || cloud.next_major" class="flex flex-wrap gap-2">
+        <Button v-if="cloud.installed && running" variant="outline" size="sm" @click="folders = true">NAS folders in Nextcloud</Button>
+        <Button v-if="cloud.next_major && cloud.installed && running" variant="outline" size="sm" :disabled="busy || jobRunning" @click="stepMajor">
           Update to Nextcloud {{ cloud.next_major }}
-        </button>
+        </Button>
       </div>
 
       <template v-if="stack.job">
-        <details v-if="stack.job.ended" :class="['job', { 'job--failed': !stack.job.ok }]" :open="!stack.job.ok">
-          <summary>
-            <span v-if="stack.job.ok">{{ JOB_WORDS[stack.job.action]?.[1] ?? stack.job.action }} {{ ago(stack.job.ended) }}.</span>
-            <span v-else>{{ JOB_WORDS[stack.job.action]?.[0] ?? stack.job.action }} failed {{ ago(stack.job.ended) }}.</span>
+        <details v-if="stack.job.ended" :open="!stack.job.ok">
+          <summary :class="['cursor-pointer text-sm font-medium', { 'text-bad': !stack.job.ok }]">
+            <template v-if="stack.job.ok">{{ JOB_WORDS[stack.job.action]?.[1] ?? stack.job.action }} {{ ago(stack.job.ended) }}.</template>
+            <template v-else>{{ JOB_WORDS[stack.job.action]?.[0] ?? stack.job.action }} failed {{ ago(stack.job.ended) }}.</template>
           </summary>
-          <pre class="console">{{ stack.job.output }}</pre>
+          <LogView class="mt-2">{{ stack.job.output }}</LogView>
         </details>
-        <div v-else class="job">
-          <p>{{ JOB_WORDS[stack.job.action]?.[0] ?? stack.job.action }}…</p>
-          <pre class="console">{{ stack.job.output }}</pre>
+        <div v-else class="grid gap-2">
+          <p class="text-sm font-medium">{{ JOB_WORDS[stack.job.action]?.[0] ?? stack.job.action }}…</p>
+          <LogView>{{ stack.job.output }}</LogView>
         </div>
       </template>
 
-      <details v-if="stack.containers.length" class="job" @toggle="toggleLogs">
-        <summary>Logs</summary>
-        <div class="form-row">
-          <select v-model.number="logs.lines" aria-label="Lines" @change="loadLogs">
-            <option :value="100">last 100 lines</option>
-            <option :value="300">last 300 lines</option>
-            <option :value="1000">last 1000 lines</option>
-          </select>
-          <button type="button" class="compact" :disabled="logs.loading" @click="loadLogs"><Icon name="refresh" />Refresh</button>
+      <details v-if="stack.containers.length" @toggle="toggleLogs">
+        <summary class="cursor-pointer text-sm font-medium">Logs</summary>
+        <div class="mt-2 grid gap-2">
+          <div class="flex flex-wrap gap-2">
+            <NativeSelect v-model.number="logs.lines" size="sm" aria-label="Lines" @change="loadLogs">
+              <option :value="100">last 100 lines</option>
+              <option :value="300">last 300 lines</option>
+              <option :value="1000">last 1000 lines</option>
+            </NativeSelect>
+            <Button variant="outline" size="sm" :disabled="logs.loading" @click="loadLogs"><RotateCw />Refresh</Button>
+          </div>
+          <LogView>{{ logs.output }}</LogView>
         </div>
-        <pre class="console">{{ logs.output }}</pre>
       </details>
-    </div>
-  </section>
+    </CardContent>
+  </Card>
 
   <NextcloudFolders v-if="folders" @close="folders = false" @changed="load" @unauthorized="emit('unauthorized')" />
   <NextcloudDialog v-if="adding" :used-ports="usedPorts()" @close="adding = false" @installed="installed" @unauthorized="emit('unauthorized')" />

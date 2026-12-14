@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { Download } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import LogView from './components/LogView.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getPackageJob, installPackage, type AptJob } from './api'
-import Icon from './Icon.vue'
 
 // One click instead of "apt install X": byonasd installs one package of its
 // own fixed list in the background, and this follows apt until it is done.
@@ -69,16 +71,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="install">
-    <div class="form-row">
-      <button type="button" class="primary compact" :disabled="busy" @click="start">
-        <Icon name="download" />{{ busy ? `Installing ${label ?? name}…` : `Install ${label ?? name}` }}
-      </button>
-      <span class="muted small">apt installs it in the background; this page goes on once it is there.</span>
+  <div class="grid gap-2">
+    <div class="flex flex-wrap items-end gap-3">
+      <Button size="sm" type="button" :disabled="busy" @click="start">
+        <Download />{{ busy ? `Installing ${label ?? name}…` : `Install ${label ?? name}` }}
+      </Button>
+      <span class="text-sm text-muted-foreground">apt installs it in the background; this page goes on once it is there.</span>
     </div>
-    <p v-if="error" class="error small" role="alert">{{ error }}</p>
-    <p v-if="job && !job.running && !job.ok" class="bad-text small">apt could not install {{ label ?? name }}:</p>
-    <pre v-if="job && (job.running || !job.ok)" class="console">{{ tail(job.output) || 'Starting apt…' }}</pre>
-    <p class="muted small">Or on the NAS, as root: <code>apt install <slot /></code></p>
+    <p v-if="error" class="text-sm text-bad" role="alert">{{ error }}</p>
+    <p v-if="job && !job.running && !job.ok" class="text-sm text-bad">apt could not install {{ label ?? name }}:</p>
+    <LogView v-if="job && (job.running || !job.ok)">{{ tail(job.output) || 'Starting apt…' }}</LogView>
+    <p class="text-sm text-muted-foreground">Or on the NAS, as root: <code class="font-mono text-xs">apt install <slot /></code></p>
   </div>
 </template>

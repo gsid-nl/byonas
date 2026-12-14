@@ -33,7 +33,7 @@ function key(e: KeyboardEvent, i: number) {
       :key="t.id"
       type="button"
       role="tab"
-      data-slot="subtab"
+     
       class="inline-flex shrink-0 items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold whitespace-nowrap text-muted-foreground hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
       :aria-selected="current === t.id"
       :tabindex="current === t.id ? 0 : -1"

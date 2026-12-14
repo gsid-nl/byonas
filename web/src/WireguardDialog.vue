@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Checkbox } from '@/components/ui/checkbox'
+import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
+import Notice from './components/Notice.vue'
+import EditDialog from './EditDialog.vue'
+import { computed, reactive, ref } from 'vue'
 import { importWireguard, setWireguard, Unauthorized, type WgTunnel } from './api'
 import { WG_ROUTES } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
-import Icon from './Icon.vue'
 
 // A WireGuard tunnel in a dialog: a new one filled in, a wg-quick file
 // imported, or one that exists changed. The private keys never come here:
@@ -14,8 +21,6 @@ import Icon from './Icon.vue'
 const props = defineProps<{ tunnel: WgTunnel | null; mode: 'new' | 'import' | 'edit'; names: string[]; resolvconf: boolean }>()
 const emit = defineEmits<{ close: []; saved: [name: string]; unauthorized: [] }>()
 
-const dialog = ref<HTMLDialogElement | null>(null)
-onMounted(() => dialog.value?.showModal())
 
 const t = props.tunnel
 const ALL = ['0.0.0.0/0', '::/0']
@@ -82,7 +87,7 @@ async function save() {
       })
     }
     emit('saved', form.name)
-    dialog.value?.close()
+    emit('close')
   } catch (e) {
     if (e instanceof Unauthorized) emit('unauthorized')
     else error.value = (e as Error).message
@@ -93,31 +98,23 @@ async function save() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="modal" aria-labelledby="wg-title" @close="emit('close')">
-    <header class="modal__head">
-      <div>
-        <h2 id="wg-title" :class="{ mono: mode === 'edit' }">{{ title }}</h2>
-        <p v-if="t?.file" class="muted small">In <span class="mono">{{ t.file }}</span>, brought up by wg-quick@{{ t.name }}.</p>
-      </div>
-      <button type="button" class="ghost compact" aria-label="Close" @click="dialog?.close()"><Icon name="cross" /></button>
-    </header>
+  <EditDialog :title="title" :mono="mode === 'edit'" @close="emit('close')">
+    <template v-if="t?.file" #subtitle>In <span class="font-mono">{{ t.file }}</span>, brought up by wg-quick@{{ t.name }}.</template>
 
-    <div v-if="t?.public_key" class="modal__body wg-key">
-      <p class="small">
-        Public key of this NAS, for the other end:
-        <span class="mono">{{ t.public_key }}</span>
-        <button type="button" class="ghost compact" @click="copyKey">{{ copied ? 'Copied' : 'Copy' }}</button>
-      </p>
+    <div v-if="t?.public_key" class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/40 px-5 py-3 text-sm">
+      Public key of this NAS, for the other end:
+      <span class="font-mono break-all">{{ t.public_key }}</span>
+      <Button variant="outline" size="sm" type="button" @click="copyKey">{{ copied ? 'Copied' : 'Copy' }}</Button>
     </div>
 
-    <div v-if="mode === 'edit' && !t?.editable" class="modal__body">
-      <p class="callout callout--warn">byonas leaves this tunnel alone: {{ t?.why }}.</p>
-      <div class="form-row">
-        <button type="button" @click="dialog?.close()">Close</button>
+    <div v-if="mode === 'edit' && !t?.editable" class="grid gap-4 p-5">
+      <Notice kind="warn">byonas leaves this tunnel alone: {{ t?.why }}.</Notice>
+      <div class="flex flex-wrap items-end gap-3">
+        <Button variant="outline" type="button" @click="emit('close')">Close</Button>
       </div>
     </div>
 
-    <form v-else class="modal__body" @submit.prevent="save">
+    <form v-else class="grid gap-4 p-5" @submit.prevent="save">
       <HelpForm>
         <template #intro>
           <p v-if="mode === 'import'">
@@ -130,10 +127,9 @@ async function save() {
           <p v-else>Changing a tunnel that is on restarts it. Unless this page still gets an answer afterwards, the old settings come back by themselves.</p>
         </template>
         <HelpSection title="Name">
-          <label class="field">
-            Name
-            <input v-model="form.name" class="mono" required pattern="[A-Za-z0-9_.\-]{1,15}" spellcheck="false" :disabled="mode === 'edit'" />
-          </label>
+          <FormField label="Name">
+            <Input v-model="form.name" class="font-mono" required pattern="[A-Za-z0-9_.\-]{1,15}" spellcheck="false" :disabled="mode === 'edit'" />
+          </FormField>
           <template #help>
             <p>The name of the tunnel's interface and of its file, such as wg0. At most 15 letters, digits, _ . or -.</p>
           </template>
@@ -141,14 +137,12 @@ async function save() {
 
         <template v-if="mode === 'import'">
           <HelpSection title="File">
-            <label class="field">
-              WireGuard file <span class="muted">(.conf)</span>
-              <input type="file" accept=".conf,text/plain" @change="pick" />
-            </label>
-            <label class="field">
-              Or paste it
-              <textarea v-model="form.conf" class="mono" rows="10" required spellcheck="false" placeholder="[Interface]&#10;PrivateKey = …&#10;Address = 10.8.0.2/32&#10;&#10;[Peer]&#10;…" />
-            </label>
+            <FormField label="WireGuard file (.conf)">
+              <Input type="file" accept=".conf,text/plain" @change="pick" />
+            </FormField>
+            <FormField label="Or paste it">
+              <Textarea v-model="form.conf" class="font-mono" rows="10" required spellcheck="false" placeholder="[Interface]&#10;PrivateKey = …&#10;Address = 10.8.0.2/32&#10;&#10;[Peer]&#10;…" />
+            </FormField>
             <template #help>
               <p>VPN providers offer such a file for a device, often as a download per server. It holds a private key: keep it to yourself.</p>
             </template>
@@ -157,81 +151,72 @@ async function save() {
 
         <template v-else>
           <HelpSection title="This NAS in the tunnel">
-            <div class="form-row">
-              <label class="field">
-                Addresses
-                <input v-model="form.address" class="mono" required placeholder="10.8.0.2/32" spellcheck="false" />
-              </label>
-              <label class="field">
-                DNS servers <span class="muted">(optional)</span>
-                <input v-model="form.dns" class="mono" placeholder="10.8.0.1" spellcheck="false" :disabled="!resolvconf && !form.dns" />
-              </label>
+            <div class="flex flex-wrap items-end gap-3">
+              <FormField label="Addresses">
+                <Input v-model="form.address" class="font-mono" required placeholder="10.8.0.2/32" spellcheck="false" />
+              </FormField>
+              <FormField label="DNS servers (optional)">
+                <Input v-model="form.dns" class="font-mono" placeholder="10.8.0.1" spellcheck="false" :disabled="!resolvconf && !form.dns" />
+              </FormField>
             </div>
-            <p v-if="!resolvconf" class="muted small">DNS servers for the tunnel need resolvconf, which wg-quick uses: install systemd-resolved or openresolv.</p>
-            <div class="form-row">
-              <label class="field">
-                Private key <span class="muted">(optional)</span>
-                <input v-model="form.privateKey" class="mono" type="password" autocomplete="off" :placeholder="mode === 'new' ? 'byonas makes one' : 'kept'" />
-              </label>
-              <label class="field">
-                MTU <span class="muted">(optional)</span>
-                <input v-model="form.mtu" inputmode="numeric" pattern="[0-9]*" placeholder="1420" />
-              </label>
+            <p v-if="!resolvconf" class="text-sm text-muted-foreground">DNS servers for the tunnel need resolvconf, which wg-quick uses: install systemd-resolved or openresolv.</p>
+            <div class="flex flex-wrap items-end gap-3">
+              <FormField label="Private key (optional)">
+                <Input v-model="form.privateKey" class="font-mono" type="password" autocomplete="off" :placeholder="mode === 'new' ? 'byonas makes one' : 'kept'" />
+              </FormField>
+              <FormField label="MTU (optional)">
+                <Input v-model="form.mtu" inputmode="numeric" pattern="[0-9]*" placeholder="1420" />
+              </FormField>
             </div>
             <template #help>
               <p>The addresses the other end gave this NAS inside the tunnel, separated by spaces; often one /32.</p>
               <p>DNS servers: those of the other end, when names should be looked up there too, as with a VPN provider.</p>
-              <p class="muted">Leave the private key empty: a new tunnel gets one made on the NAS, a tunnel that exists keeps its own. Paste one only to move a tunnel from another machine.</p>
+              <p class="text-muted-foreground">Leave the private key empty: a new tunnel gets one made on the NAS, a tunnel that exists keeps its own. Paste one only to move a tunnel from another machine.</p>
             </template>
           </HelpSection>
 
           <HelpSection title="The other end">
-            <div class="form-row">
-              <label class="field">
-                Public key
-                <input v-model="form.peerKey" class="mono" required spellcheck="false" placeholder="44 characters, ending in =" />
-              </label>
-              <label class="field">
-                Endpoint
-                <input v-model="form.endpoint" class="mono" required spellcheck="false" placeholder="vpn.example.com:51820" />
-              </label>
+            <div class="flex flex-wrap items-end gap-3">
+              <FormField label="Public key">
+                <Input v-model="form.peerKey" class="font-mono" required spellcheck="false" placeholder="44 characters, ending in =" />
+              </FormField>
+              <FormField label="Endpoint">
+                <Input v-model="form.endpoint" class="font-mono" required spellcheck="false" placeholder="vpn.example.com:51820" />
+              </FormField>
             </div>
-            <div class="form-row">
-              <label class="field">
-                Keepalive <span class="muted">(seconds, optional)</span>
-                <input v-model="form.keepalive" inputmode="numeric" pattern="[0-9]*" placeholder="25" />
-              </label>
-              <label class="field">
-                Preshared key <span class="muted">(optional)</span>
-                <input v-model="form.psk" class="mono" type="password" autocomplete="off" :placeholder="t?.peer?.preshared ? 'kept' : ''" :disabled="form.dropPsk" />
-              </label>
+            <div class="flex flex-wrap items-end gap-3">
+              <FormField label="Keepalive (seconds, optional)">
+                <Input v-model="form.keepalive" inputmode="numeric" pattern="[0-9]*" placeholder="25" />
+              </FormField>
+              <FormField label="Preshared key (optional)">
+                <Input v-model="form.psk" class="font-mono" type="password" autocomplete="off" :placeholder="t?.peer?.preshared ? 'kept' : ''" :disabled="form.dropPsk" />
+              </FormField>
             </div>
-            <label v-if="t?.peer?.preshared" class="check small"><input v-model="form.dropPsk" type="checkbox" /> Remove the preshared key</label>
+            <label v-if="t?.peer?.preshared" class="flex items-center gap-2 text-xs"><Checkbox v-model="form.dropPsk" /> Remove the preshared key</label>
             <template #help>
               <p>The public key and endpoint (host or address with its port) of the server or machine this NAS connects to.</p>
               <p>Keepalive sends a small packet every so many seconds, so a router on the way keeps the tunnel open. 25 is the usual value.</p>
-              <p class="muted">A preshared key is an extra secret some setups add; leave it empty if the other end gave none.</p>
+              <p class="text-muted-foreground">A preshared key is an extra secret some setups add; leave it empty if the other end gave none.</p>
             </template>
           </HelpSection>
 
           <ChoicePicker v-model="form.routes" :topic="WG_ROUTES" label="Through the tunnel" name="wg-routes" />
           <HelpSection v-if="form.routes === 'some'" title="Networks">
-            <label class="field">
-              Networks <span class="muted">(separated by spaces)</span>
-              <input v-model="form.networks" class="mono" required placeholder="10.8.0.0/24 192.168.20.0/24" spellcheck="false" />
-            </label>
+            <FormField label="Networks (separated by spaces)">
+              <Input v-model="form.networks" class="font-mono" required placeholder="10.8.0.0/24 192.168.20.0/24" spellcheck="false" />
+            </FormField>
             <template #help>
               <p>The networks at the other end, such as its home network. Not your own network here: that would cut the NAS off from it.</p>
             </template>
           </HelpSection>
         </template>
 
-        <pre v-if="error" class="error console">{{ error }}</pre>
-        <div class="form-row">
-          <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : mode === 'import' ? 'Import' : 'Save' }}</button>
-          <button type="button" class="ghost" @click="dialog?.close()">Cancel</button>
+        <LogView v-if="error" class="text-bad">{{ error }}</LogView>
+        <div class="flex flex-wrap items-end gap-3">
+          <Button type="submit" :disabled="busy">{{ busy ? 'Saving…' : mode === 'import' ? 'Import' : 'Save' }}</Button>
+          <Button variant="ghost" type="button" @click="emit('close')">Cancel</Button>
         </div>
       </HelpForm>
     </form>
-  </dialog>
+  </EditDialog>
 </template>

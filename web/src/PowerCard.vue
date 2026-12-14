@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import Notice from './components/Notice.vue'
 import { ref } from 'vue'
 import { getPower, setPower, Unauthorized, type PowerStatus } from './api'
 import { POWER_BUTTON } from './choices'
@@ -45,14 +47,14 @@ const saving = Object.fromEntries(POWER_BUTTON.choices.map((c) => [c.value, 'Sav
 </script>
 
 <template>
-  <section class="card">
-    <header class="card__head">
-      <h2>Power button</h2>
-    </header>
-    <div class="card__body form-stack">
-      <p class="muted">{{ POWER_BUTTON.intro }}</p>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <p v-if="!status && !error" class="muted">Asking logind…</p>
+  <Card>
+    <CardHeader>
+      <CardTitle class="font-semibold">Power button</CardTitle>
+      <CardDescription>{{ POWER_BUTTON.intro }}</CardDescription>
+    </CardHeader>
+    <CardContent class="grid gap-4">
+      <Notice v-if="error" kind="bad">{{ error }}</Notice>
+      <p v-if="!status && !error" class="text-muted-foreground">Asking logind…</p>
       <template v-if="status">
         <ChoicePicker
           :model-value="status.action"
@@ -62,11 +64,11 @@ const saving = Object.fromEntries(POWER_BUTTON.choices.map((c) => [c.value, 'Sav
           :disabled="busy ? saving : undefined"
           @update:model-value="choose"
         />
-        <p v-if="!known(status.action)" class="callout callout--warn">
-          Now a press does <code>{{ status.action }}</code>, set outside byonas in logind's config. Picking one of the above replaces that.
-        </p>
-        <p class="muted small">{{ POWER_BUTTON.note }}</p>
+        <Notice v-if="!known(status.action)" kind="warn">
+          Now a press does <code class="font-mono text-xs">{{ status.action }}</code>, set outside byonas in logind's config. Picking one of the above replaces that.
+        </Notice>
+        <p class="text-sm text-muted-foreground">{{ POWER_BUTTON.note }}</p>
       </template>
-    </div>
-  </section>
+    </CardContent>
+  </Card>
 </template>
