@@ -3,8 +3,9 @@ realtime synchroniseren met de NAS"). Decision that day: a sync of byonas's own 
 Syncthing and not rclone bisync. Commits 1333c96 (plan), a23c6c6 (NAS side), 372c8e5 (agent rounds),
 38e7547 (watchers), and the page after that. Numbers are from the dev VM: about 2.3 s for a change
 to reach the other side, a 61-path delete held until allowed. First person singular, English,
-about 1900 words. Check the opening (the Google Drive comparison) and the ending: they say nothing
-about Guido's own use of the sync yet, add that once it runs on a real machine.
+about 1900 words. The opening follows the card: Linux has no Google Drive app, so laptop to NAS
+(this sync) and NAS to Google Drive (cloud sync). The ending says nothing about Guido's own use yet:
+add that once it runs on a real machine.
 
 Screenshot to add: 06-folder-sync.png (Backups, the Folder sync card with the test sync on the dev
 VM), taken when the page is final.
@@ -13,7 +14,7 @@ VM), taken when the page is final.
 
 # Build Your Own NAS: keeping a folder in sync with the NAS
 
-Backups answer one question: can I get my files back? There's a second question they don't answer: are my files the same everywhere? That's what Google Drive and Dropbox do so well: a folder on the laptop that's always the same as the one in the cloud, and you forget it's there. With a NAS in the house, that folder can just as well live on the NAS. So byonas can now keep a folder on a machine the same as a folder on the NAS, both ways, within a few seconds of a change.
+Google Drive has an app for Windows and macOS that keeps a folder on your computer the same as your Drive. It has never had one for Linux. byonas already syncs the NAS with Google Drive, Dropbox or OneDrive (that was in the post about backups and cloud sync), so the missing piece was the step between a Linux machine and the NAS. That's what byonas does now: it keeps a folder on a machine the same as a folder on the NAS, both ways, within a few seconds of a change. Point the cloud sync at the same folder on the NAS, and the laptop's folder ends up in Google Drive.
 
 ## Why not Syncthing
 

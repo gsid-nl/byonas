@@ -120,7 +120,8 @@ small agent on each machine.
   in byonas, a NAS that cannot be reached stops the round), the watchers (done 2026-12-14:
   inotify on both sides, changes settle for 2 s (at most 10 s) before a round; byonasd
   streams NAS changes to byonas-web over `foldersync.watch`, which wakes the held check-in; a
-  full round every hour, every minute when either side cannot be watched), the page.
+  full round every hour, every minute when either side cannot be watched), the page (done
+  2026-12-14: a Folder sync card on Backups).
 
 ## Architecture
 
