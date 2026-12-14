@@ -1080,6 +1080,42 @@ export interface AgentInfo {
   // The restore that runs or ran last, and one the agent did not pick up yet.
   restore?: RestoreRun
   restore_pending?: RestoreRequest
+  // How its synced folders go, as the agent says.
+  syncs?: SyncState[]
+}
+
+// A folder on a machine kept the same as a folder on the NAS by the agent.
+export interface FolderSync {
+  id: string
+  machine: string
+  local: string
+  folder: string
+  paused?: boolean
+  // When a large delete was allowed.
+  allow?: string
+  // byonas sees changes in the NAS folder as they happen.
+  watched?: boolean
+}
+
+export interface SyncState {
+  id: string
+  running?: string
+  last?: string
+  error?: string
+  // The last round did not delete this many paths and waits for Allow.
+  deletes?: number
+  stopped?: string
+  // Since the agent started.
+  uploaded?: number
+  downloaded?: number
+  deleted_here?: number
+  deleted_there?: number
+  conflicts?: number
+  changed?: string
+  watching?: boolean
+  // The last round's.
+  skipped?: number
+  problems?: string[]
 }
 
 // Putting a file or folder of a backup back on its machine, by the agent,
@@ -1176,6 +1212,11 @@ export const addBackupMachine = (name: string) => request<BackupAdded>('POST', '
 export const createPairing = (name: string) => request<Pairing>('POST', '/api/backup/pairings', { name })
 export const runBackupNow = (name: string) => request<void>('POST', `/api/backup/machines/${encodeURIComponent(name)}/run`, {})
 export const stopBackup = (name: string) => request<void>('POST', `/api/backup/machines/${encodeURIComponent(name)}/stop`, {})
+export const getFolderSyncs = () => request<FolderSync[]>('GET', '/api/foldersync')
+export const addFolderSync = (s: { machine: string; local: string; folder: string }) => request<FolderSync>('POST', '/api/foldersync', s)
+export const removeFolderSync = (id: string) => request<void>('DELETE', `/api/foldersync/${encodeURIComponent(id)}`, {})
+export const pauseFolderSync = (id: string, paused: boolean) => request<void>('PUT', `/api/foldersync/${encodeURIComponent(id)}/paused`, { paused })
+export const allowFolderSync = (id: string) => request<void>('POST', `/api/foldersync/${encodeURIComponent(id)}/allow`, {})
 export const agentFolder = (name: string, path: string) =>
   request<AgentFolder>('POST', `/api/backup/machines/${encodeURIComponent(name)}/folders`, { path })
 export const setBackupSettings = (name: string, s: AgentSettings) =>

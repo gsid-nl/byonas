@@ -9,9 +9,10 @@ import { agentFolder, Unauthorized } from './api'
 // Its agent lists each folder when it is opened. A ticked folder is backed
 // up with everything in it; unticking a folder inside one makes it an
 // exclude (its full path). Folders skipped by a name pattern, such as
-// node_modules, show as skipped.
+// node_modules, show as skipped. With single, one folder is picked instead
+// (paths holds it), and excludes are not used.
 
-const props = defineProps<{ machine: string; os: string; paths: string[]; excludes: string[] }>()
+const props = defineProps<{ machine: string; os: string; paths: string[]; excludes: string[]; single?: boolean }>()
 const emit = defineEmits<{ 'update:paths': [string[]]; 'update:excludes': [string[]]; unauthorized: [] }>()
 
 const windows = props.os === 'windows'
@@ -76,6 +77,10 @@ function partial(path: string): boolean {
 }
 
 function toggle(path: string) {
+  if (props.single) {
+    emit('update:paths', [path])
+    return
+  }
   const st = state(path)
   if (st === 'skipped') return
   let paths = [...props.paths]
@@ -193,7 +198,16 @@ onMounted(async () => {
           <ChevronRight :class="['transition-transform', { 'rotate-90': n.open }]" />
         </Button>
         <label :class="['inline-flex min-w-0 cursor-pointer items-center gap-2', { 'text-muted-foreground': state(n.path) === 'skipped' }]">
+          <input
+            v-if="single"
+            type="radio"
+            class="size-4 accent-primary"
+            :name="`folder-${machine}`"
+            :checked="paths[0] === n.path"
+            @change="toggle(n.path)"
+          />
           <Checkbox
+            v-else
             :model-value="partial(n.path) ? 'indeterminate' : state(n.path) === 'on'"
             :disabled="state(n.path) === 'skipped'"
             @update:model-value="toggle(n.path)"

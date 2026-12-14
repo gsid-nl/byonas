@@ -121,6 +121,21 @@ var systemDirs = []string{"/etc", "/root", "/boot", "/usr", "/bin", "/sbin", "/l
 
 // checkFolder says why a folder on the NAS cannot be synced.
 func checkFolder(dir string) error {
+	if err := checkName(dir); err != nil {
+		return err
+	}
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return rpc.BadRequest("%s: %v", dir, errors.Unwrap(err))
+	}
+	if !st.IsDir() {
+		return rpc.BadRequest("%s is not a folder", dir)
+	}
+	return nil
+}
+
+// checkName says why a path on the NAS cannot be a synced folder.
+func checkName(dir string) error {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return rpc.BadRequest("%q is not a full, clean path", dir)
 	}
@@ -131,13 +146,6 @@ func checkFolder(dir string) error {
 		if dir == d || strings.HasPrefix(dir, d+"/") {
 			return rpc.BadRequest("%s is a system folder", dir)
 		}
-	}
-	st, err := os.Lstat(dir)
-	if err != nil {
-		return rpc.BadRequest("%s: %v", dir, errors.Unwrap(err))
-	}
-	if !st.IsDir() {
-		return rpc.BadRequest("%s is not a folder", dir)
 	}
 	return nil
 }
@@ -152,7 +160,17 @@ func (s *Store) Add(x Sync) (Sync, error) {
 	if x.Machine == "" || !filepath.IsAbs(x.Local) && !isWindowsAbs(x.Local) {
 		return Sync{}, rpc.BadRequest("name the machine and the full path of its folder")
 	}
-	if err := checkFolder(x.Folder); err != nil {
+	// A folder that is not there yet is made, in a folder that is.
+	create := false
+	if _, err := os.Lstat(x.Folder); errors.Is(err, fs.ErrNotExist) {
+		if err := checkName(x.Folder); err != nil {
+			return Sync{}, err
+		}
+		if st, err := os.Lstat(filepath.Dir(x.Folder)); err != nil || !st.IsDir() {
+			return Sync{}, rpc.BadRequest("%s is not a folder on the NAS", filepath.Dir(x.Folder))
+		}
+		create = true
+	} else if err := checkFolder(x.Folder); err != nil {
 		return Sync{}, err
 	}
 	s.mu.Lock()
@@ -167,6 +185,20 @@ func (s *Store) Add(x Sync) (Sync, error) {
 		}
 		if o.Machine == x.Machine && within(o.Local, x.Local) {
 			return Sync{}, rpc.BadRequest("%s on %s overlaps %s, which is synced already", x.Local, x.Machine, o.Local)
+		}
+	}
+	if create {
+		r, err := os.OpenRoot(filepath.Dir(x.Folder))
+		if err != nil {
+			return Sync{}, err
+		}
+		err = r.Mkdir(filepath.Base(x.Folder), 0o755)
+		if err == nil {
+			owner(r, filepath.Base(x.Folder))
+		}
+		r.Close()
+		if err != nil {
+			return Sync{}, fmt.Errorf("making %s: %w", x.Folder, err)
 		}
 	}
 	var id [6]byte

@@ -250,7 +250,6 @@ func (r *syncRunner) round(ctx context.Context, log *slog.Logger, remote folders
 	a.mu.Lock()
 	end := a.now()
 	s := &r.state
-	old := *s
 	s.Running, s.Last = nil, &end
 	s.Uploaded += res.Uploaded
 	s.Downloaded += res.Downloaded
@@ -272,7 +271,6 @@ func (r *syncRunner) round(ctx context.Context, log *slog.Logger, remote folders
 	if allow {
 		r.used = taken
 	}
-	tell := done > 0 || s.Error != old.Error || s.Deletes != old.Deletes || s.Skipped != old.Skipped || old.Last == nil
 	a.mu.Unlock()
 
 	switch {
@@ -284,9 +282,9 @@ func (r *syncRunner) round(ctx context.Context, log *slog.Logger, remote folders
 		log.Info("folder sync round", "uploaded", res.Uploaded, "downloaded", res.Downloaded,
 			"deleted_here", res.DeletedHere, "deleted_there", res.DeletedThere, "conflicts", res.Conflicts, "skipped", res.Skipped)
 	}
-	if tell {
-		a.wakeUp() // byonas hears of it with the next check-in, at once
-	}
+	// The check-in that runs said the round runs: byonas hears it ended
+	// at once.
+	a.wakeUp()
 }
 
 func loadArchive(file string) (map[string]foldersync.Pair, error) {

@@ -161,3 +161,23 @@ func TestCleanTrash(t *testing.T) {
 		t.Errorf("trash after cleaning: %v", names)
 	}
 }
+
+// TestAddMakesFolder: a NAS folder that is not there yet is made when its
+// parent is; one deeper down is refused.
+func TestAddMakesFolder(t *testing.T) {
+	s, folder := testStore(t)
+	old := systemDirs
+	systemDirs = nil // the test runs in /tmp
+	defer func() { systemDirs = old }()
+	parent := filepath.Dir(folder)
+	x, err := s.Add(Sync{Machine: "pc", Local: "/home/a/Music", Folder: filepath.Join(parent, "music")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(x.Folder); err != nil || !st.IsDir() {
+		t.Errorf("not made: %v", err)
+	}
+	if _, err := s.Add(Sync{Machine: "pc", Local: "/home/a/Films", Folder: filepath.Join(parent, "a", "films")}); code(err) != rpc.CodeBadRequest {
+		t.Errorf("a folder in a missing folder: %v", err)
+	}
+}

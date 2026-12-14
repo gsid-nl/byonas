@@ -37,6 +37,7 @@ import PageHead from './components/PageHead.vue'
 import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import EditDialog from './EditDialog.vue'
 import FolderPicker from './FolderPicker.vue'
+import FolderSyncCard from './FolderSyncCard.vue'
 import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import InstallButton from './InstallButton.vue'
@@ -494,6 +495,8 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
         Waiting for {{ p.name }} to pair: code <span class="font-mono">{{ p.code }}</span>, valid until {{ new Date(p.expires).toLocaleTimeString() }}.
       </p>
     </Card>
+
+    <FolderSyncCard :agents="status.agents" @unauthorized="emit('unauthorized')" />
   </template>
 
   <OffsiteCard @unauthorized="emit('unauthorized')" />

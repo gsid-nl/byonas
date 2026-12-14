@@ -30,6 +30,9 @@ on the site; the language can still be changed in the CeeMS editor.
 5. Build Your Own NAS: installing byonas, on a new machine or the one you have (draft:
    05-installing-byonas.md, live as byonas-installing), Debian 13 with ZFS on a new machine, or
    an existing Debian 13 or TrueNAS SCALE machine with its pools and apps
+6. Build Your Own NAS: keeping a folder in sync with the NAS (draft: 06-folder-sync.md), byonas's
+   own two-way sync in the agent: three-way compare with an archive, trash and delete guard,
+   inotify on both sides, the Folder sync card
 
 Topic posts, still to write:
 
