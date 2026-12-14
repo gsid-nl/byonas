@@ -7,7 +7,8 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 - **Storage**: ZFS pools, datasets and automatic snapshots; disks with their SMART health.
 - **Shares**: NFS and SMB, accounts for housemates, Time Machine for Macs.
-- **Apps**: Docker Compose stacks in `/opt/stacks`, with update checks per container.
+- **Apps**: Docker Compose stacks in `/opt/stacks`, with update checks per container, and
+  Nextcloud as your own cloud in a few questions.
 - **Backups**: the other machines in the house back up to the NAS with restic, through a small
   agent; files come back from the browser.
 - **Off-site copy**: the NAS itself, encrypted, to an SFTP server or a cloud account every day,

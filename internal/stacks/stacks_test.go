@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -297,5 +298,24 @@ func TestUnixOrZero(t *testing.T) {
 	}
 	if got := unixOrZero(time.Date(2026, 12, 11, 18, 49, 24, 98071537, time.UTC)); got != 1797014964 {
 		t.Errorf("2026-12-11T18:49:24Z = %d", got)
+	}
+}
+
+func TestRestartRunning(t *testing.T) {
+	m, f := manager(t)
+	if err := m.RestartRunning(context.Background(), "hello", "proxy"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"hello: ps --status running --quiet proxy", "hello: restart proxy"}; !slices.Equal(f.calls, want) {
+		t.Errorf("running: %v", f.calls)
+	}
+	// A stopped service prints no container: left alone.
+	var calls []string
+	m.compose = func(_ context.Context, _ string, _ io.Writer, args ...string) error {
+		calls = append(calls, strings.Join(args, " "))
+		return nil
+	}
+	if err := m.RestartRunning(context.Background(), "hello", "proxy"); err != nil || len(calls) != 1 {
+		t.Errorf("stopped: %v %v", calls, err)
 	}
 }

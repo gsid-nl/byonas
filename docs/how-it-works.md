@@ -69,6 +69,31 @@ Docker (`GET /distribution/<image>/json`, with Docker's own registry logins) for
 image name points to, every 6 hours while someone looks at the apps or on "Check for updates", and
 compares it with the image the container runs. Nothing is pulled until Update is pressed.
 
+## Nextcloud
+
+"Add Nextcloud" on the Apps page asks three things: the dataset its files go in, its name and port,
+and its first admin. byonasd then makes the dataset `nextcloud` in it, with `html` (the program
+files), `data` (everyone's files) and `db` (MariaDB, record size 16K), owned by the image's
+www-data where Nextcloud writes. When the dataset has no snapshot schedule, `nextcloud` gets one
+(hourly for a day, daily for two weeks, weekly for two months, monthly for half a year).
+
+It writes a plain compose stack to `/opt/stacks/nextcloud`: the official `nextcloud` image pinned
+to a major version (Nextcloud goes up one major at a time), MariaDB, Redis, a container for the
+background jobs (`/cron.sh`) and Caddy for HTTPS. No Nextcloud AIO: that manages itself through the
+Docker socket, outside its compose file. Port 443 is byonas's, so Caddy listens on a port of its own
+(8443 unless that is taken); to reach Nextcloud from outside, forward 443 on the router to that port,
+which opens Nextcloud and never the panel. The passwords of the database and Redis are random, in
+`.env` (root only). The admin password goes to the image as a compose secret, and byonasd empties
+that file as soon as `config.php` says Nextcloud has installed itself. A hook the image runs after
+its install switches background jobs to cron, sets the maintenance window to the night and turns on
+External storage.
+
+The certificate is in `certs/`. It starts self-signed; when Let's Encrypt is set up for the NAS,
+byonasd asks for one for Nextcloud's name too, with the same account and DNS provider, renews it 30
+days before it ends, and restarts the proxy (only when it runs) to load it. A name Let's Encrypt
+cannot certify, such as `cloud.lan`, keeps the self-signed one. After the install it is an app like
+any other: byonas keeps the certificate going and changes nothing else.
+
 ## NFS shares
 
 NFS shares live in `/etc/exports`, as without byonas. byonas changes only the line of the share you

@@ -2437,3 +2437,15 @@ td.empty {
 .about a:hover {
   text-decoration: underline;
 }
+
+/* A field in a row that takes the room the others leave. */
+.form-row .field.grow {
+  flex: 2 1 14rem;
+  max-width: none;
+}
+
+/* Nextcloud's address and certificate, in its app's detail. */
+.cloud-info a {
+  color: var(--accent);
+  font-weight: 600;
+}

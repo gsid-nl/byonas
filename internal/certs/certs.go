@@ -10,6 +10,7 @@
 package certs
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -62,6 +63,17 @@ type stored struct {
 	// Last is the last attempt without its log, so a restart of byonasd
 	// does not try again at once (Let's Encrypt limits failed attempts).
 	Last *Attempt `json:"last,omitempty"`
+	// Apps are certificates for apps' own names, such as Nextcloud's.
+	Apps []AppCert `json:"apps,omitempty"`
+}
+
+// AppCert is a certificate for an app's own name: the same account and DNS
+// provider as the NAS's own, its files in the app's folder (fullchain.pem,
+// and privkey.pem for root only), where the app's proxy reads them.
+type AppCert struct {
+	Host string   `json:"host"`
+	Dir  string   `json:"dir"`
+	Last *Attempt `json:"last,omitempty"`
 }
 
 // Status is what certs.status returns.
@@ -88,10 +100,11 @@ type Status struct {
 
 // CertInfo describes the certificate in Dir.
 type CertInfo struct {
-	Names     []string `json:"names"`
-	Issuer    string   `json:"issuer"`
-	NotBefore int64    `json:"not_before"`
-	NotAfter  int64    `json:"not_after"`
+	Names      []string `json:"names"`
+	Issuer     string   `json:"issuer"`
+	SelfSigned bool     `json:"self_signed,omitempty"`
+	NotBefore  int64    `json:"not_before"`
+	NotAfter   int64    `json:"not_after"`
 }
 
 // Attempt is the last request for a certificate.
@@ -109,9 +122,14 @@ type Manager struct {
 	Group string // may read the private key: byonas-web's
 	Log   *slog.Logger
 
+	// Saved is called with an app certificate's folder after a new
+	// certificate was written there, so the app can load it.
+	Saved func(dir string)
+
 	mu      sync.Mutex
 	running bool
 	last    *Attempt
+	appLast map[string]*Attempt // by folder, while byonasd runs
 	// looked: the last lookup of the host, kept a minute; the overview
 	// asks every few seconds.
 	looked struct {
@@ -128,7 +146,7 @@ type Manager struct {
 
 // NewManager returns the Manager of this machine's certificate.
 func NewManager(log *slog.Logger) *Manager {
-	return &Manager{File: "/etc/byonas/acme.json", Dir: "/etc/byonas/acme", Group: "byonas", Log: log, now: time.Now,
+	return &Manager{File: "/etc/byonas/acme.json", Dir: "/etc/byonas/acme", Group: "byonas", Log: log, now: time.Now, appLast: map[string]*Attempt{},
 		newDNS: func(c Config) (dns, error) {
 			if c.Provider != "cloudns" {
 				return nil, fmt.Errorf("unknown DNS provider %q", c.Provider)
@@ -167,8 +185,11 @@ func (m *Manager) write(s stored) error {
 }
 
 // cert reads the certificate in Dir.
-func (m *Manager) cert() *CertInfo {
-	b, err := os.ReadFile(filepath.Join(m.Dir, "fullchain.pem"))
+func (m *Manager) cert() *CertInfo { return readCert(m.Dir) }
+
+// readCert reads the certificate in dir, nil when there is none.
+func readCert(dir string) *CertInfo {
+	b, err := os.ReadFile(filepath.Join(dir, "fullchain.pem"))
 	if err != nil {
 		return nil
 	}
@@ -184,7 +205,8 @@ func (m *Manager) cert() *CertInfo {
 	if len(c.Issuer.Organization) > 0 {
 		issuer = c.Issuer.Organization[0] + " " + issuer
 	}
-	return &CertInfo{Names: c.DNSNames, Issuer: issuer, NotBefore: c.NotBefore.Unix(), NotAfter: c.NotAfter.Unix()}
+	return &CertInfo{Names: c.DNSNames, Issuer: issuer, NotBefore: c.NotBefore.Unix(), NotAfter: c.NotAfter.Unix(),
+		SelfSigned: bytes.Equal(c.RawIssuer, c.RawSubject)}
 }
 
 // due says when the next attempt is, given the config and the certificate.
@@ -276,16 +298,24 @@ type SetArgs = Config
 
 var hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 
+// CheckHost says why Let's Encrypt cannot certify host, nil when it can.
+func CheckHost(host string) error {
+	if !hostName.MatchString(host) || len(host) > 253 {
+		return rpc.BadRequest("%q is not a host name, such as nas.example.com", host)
+	}
+	for _, tld := range []string{".local", ".lan", ".home.arpa", ".internal", ".localdomain", ".test", ".invalid"} {
+		if strings.HasSuffix(host, tld) {
+			return rpc.BadRequest("Let's Encrypt only certifies names in a public domain, not %s: use a name under a domain you own, such as nas.home.example.com", tld)
+		}
+	}
+	return nil
+}
+
 // Set stores the configuration.
 func (m *Manager) Set(a SetArgs) error {
 	a.Host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(a.Host), "."))
-	if !hostName.MatchString(a.Host) || len(a.Host) > 253 {
-		return rpc.BadRequest("%q is not a host name, such as nas.example.com", a.Host)
-	}
-	for _, tld := range []string{".local", ".lan", ".home.arpa", ".internal", ".localdomain", ".test", ".invalid"} {
-		if strings.HasSuffix(a.Host, tld) {
-			return rpc.BadRequest("Let's Encrypt only certifies names in a public domain, not %s: use a name under a domain you own, such as nas.home.example.com", tld)
-		}
+	if err := CheckHost(a.Host); err != nil {
+		return err
 	}
 	if a.Email != "" && (!strings.Contains(a.Email, "@") || strings.ContainsAny(a.Email, " \n<>")) {
 		return rpc.BadRequest("%q is not a mail address", a.Email)
@@ -346,15 +376,20 @@ func (m *Manager) Renew() error {
 	if m.running {
 		return nil
 	}
-	m.start(s)
+	m.start(s, s.Host, "")
 	return nil
 }
 
-// start runs an attempt in the background; m.mu is held.
-func (m *Manager) start(s stored) {
+// start runs an attempt in the background, for the NAS's own name (dir "")
+// or an app's; m.mu is held.
+func (m *Manager) start(s stored, host, dir string) {
 	m.running = true
 	a := &Attempt{At: m.now().Unix(), Log: []string{}}
-	m.last = a
+	if dir == "" {
+		m.last = a
+	} else {
+		m.appLast[dir] = a
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
@@ -364,20 +399,35 @@ func (m *Manager) start(s stored) {
 			a.Log = append(a.Log, line)
 			m.mu.Unlock()
 		}
-		err := m.issue(ctx, s, logf)
+		save, where := m.save, m.Dir
+		if dir != "" {
+			save, where = func(chain, key []byte) error { return saveApp(dir, chain, key) }, dir
+		}
+		err := m.issue(ctx, s, host, save, logf)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.running = false
 		if err != nil {
 			a.Message = err.Error()
-			m.Log.Warn("certificate request failed", "host", s.Host, "err", err)
+			m.Log.Warn("certificate request failed", "host", host, "err", err)
 		} else {
-			a.OK, a.Message = true, "certificate for "+s.Host+" saved in "+m.Dir
-			m.Log.Info("certificate saved", "host", s.Host)
+			a.OK, a.Message = true, "certificate for "+host+" saved in "+where
+			m.Log.Info("certificate saved", "host", host, "dir", where)
 		}
 		if cur, err := m.read(); err == nil {
-			cur.Last = &Attempt{At: a.At, OK: a.OK, Message: a.Message}
+			last := &Attempt{At: a.At, OK: a.OK, Message: a.Message}
+			if dir == "" {
+				cur.Last = last
+			}
+			for i := range cur.Apps {
+				if cur.Apps[i].Dir == dir {
+					cur.Apps[i].Last = last
+				}
+			}
 			m.write(cur)
+		}
+		if err == nil && dir != "" && m.Saved != nil {
+			go m.Saved(dir)
 		}
 	}()
 }
@@ -394,7 +444,17 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 			if at := m.due(s, m.cert()); !at.IsZero() && !m.now().Before(at) {
 				m.Log.Info("certificate due", "host", s.Host)
-				m.start(s)
+				m.start(s, s.Host, "")
+			}
+			// One attempt at a time: the next app waits for the next hour.
+			for _, a := range s.Apps {
+				if m.running {
+					break
+				}
+				if at := m.appDue(s, a); !at.IsZero() && !m.now().Before(at) {
+					m.Log.Info("certificate due", "host", a.Host, "dir", a.Dir)
+					m.start(s, a.Host, a.Dir)
+				}
 			}
 		}
 		m.mu.Unlock()
@@ -406,8 +466,8 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 
-// issue gets a certificate for s.Host and writes it to Dir.
-func (m *Manager) issue(ctx context.Context, s stored, logf func(string, ...any)) error {
+// issue gets a certificate for host and hands it to save.
+func (m *Manager) issue(ctx context.Context, s stored, host string, save func(chain, key []byte) error, logf func(string, ...any)) error {
 	provider, err := m.newDNS(s.Config)
 	if err != nil {
 		return err
@@ -424,8 +484,8 @@ func (m *Manager) issue(ctx context.Context, s stored, logf func(string, ...any)
 	if _, err := client.Register(ctx, acct, acme.AcceptTOS); err != nil && !errors.Is(err, acme.ErrAccountAlreadyExists) {
 		return fmt.Errorf("registering with Let's Encrypt: %v", err)
 	}
-	logf("asking %s for %s", client.DirectoryURL, s.Host)
-	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(s.Host))
+	logf("asking %s for %s", client.DirectoryURL, host)
+	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(host))
 	if err != nil {
 		return fmt.Errorf("ordering: %v", err)
 	}
@@ -471,7 +531,7 @@ func (m *Manager) issue(ctx context.Context, s stored, logf func(string, ...any)
 	if err != nil {
 		return err
 	}
-	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{DNSNames: []string{s.Host}}, certKey)
+	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{DNSNames: []string{host}}, certKey)
 	if err != nil {
 		return err
 	}
@@ -487,7 +547,7 @@ func (m *Manager) issue(ctx context.Context, s stored, logf func(string, ...any)
 	if err != nil {
 		return err
 	}
-	if err := m.save(chain, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})); err != nil {
+	if err := save(chain, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})); err != nil {
 		return err
 	}
 	logf("certificate saved, valid for 90 days")

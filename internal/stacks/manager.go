@@ -206,6 +206,30 @@ func (m *Manager) Start(name, action string) error {
 	return nil
 }
 
+// RestartRunning restarts one service of a stack when it runs, so it reads
+// its files again; a stopped service stays stopped.
+func (m *Manager) RestartRunning(ctx context.Context, name, service string) error {
+	dir, err := m.managed(name)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	ps := newTail(4 << 10)
+	if err := m.compose(ctx, dir, ps, "ps", "--status", "running", "--quiet", service); err != nil {
+		return failed(err, ps)
+	}
+	if strings.TrimSpace(ps.String()) == "" {
+		return nil
+	}
+	out := newTail(16 << 10)
+	if err := m.compose(ctx, dir, out, "restart", service); err != nil {
+		return failed(err, out)
+	}
+	m.Log.Info("service restarted", "stack", name, "service", service)
+	return nil
+}
+
 // Logs returns the last lines the stack's containers wrote.
 func (m *Manager) Logs(ctx context.Context, name string, lines int) (string, error) {
 	dir, err := m.managed(name)

@@ -29,6 +29,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/mounts"
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
+	"github.com/gsid-nl/byonas/internal/nextcloud"
 	"github.com/gsid-nl/byonas/internal/offsite"
 	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/overview"
@@ -157,7 +158,7 @@ var reads = []string{
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
 	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery",
-	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions",
+	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions", "nextcloud.status",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
 	// at the DNS provider, nothing of the system.
 	"certs.status", "certs.set", "certs.renew",
@@ -215,7 +216,6 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("certs.status", acme.HandleStatus)
 	srv.Handle("certs.set", acme.HandleSet)
 	srv.Handle("certs.renew", acme.HandleRenew)
-	go acme.Run(context.Background())
 	wg := wireguard.NewManager(log)
 	srv.Handle("wireguard.list", wg.HandleList)
 	srv.Handle("wireguard.set", wg.HandleSet)
@@ -291,6 +291,11 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("stacks.versions", apps.HandleVersions)
 	srv.Handle("stacks.save", apps.HandleSave)
 	srv.Handle("stacks.create", apps.HandleCreate)
+	cloud := nextcloud.NewManager(log, apps, acme)
+	acme.Saved = cloud.CertSaved
+	go acme.Run(context.Background()) // after Saved is set: it calls it
+	srv.Handle("nextcloud.install", cloud.HandleInstall)
+	srv.Handle("nextcloud.status", cloud.HandleStatus)
 	diskActions := disks.NewActions(log)
 	srv.Handle("disks.list", diskActions.HandleList)
 	srv.Handle("disks.test", diskActions.HandleTest)

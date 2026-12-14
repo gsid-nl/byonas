@@ -1266,3 +1266,34 @@ export interface About {
 }
 
 export const getAbout = () => request<About>('GET', '/api/about')
+
+export interface AppCertStatus {
+  host: string
+  cert?: { names: string[]; issuer: string; not_before: number; not_after: number; self_signed?: boolean }
+  last?: { at: number; ok: boolean; message: string }
+  provider: boolean
+  running: boolean
+  next?: number
+}
+
+export interface NextcloudStatus {
+  set: boolean
+  host?: string
+  port?: number
+  installed: boolean
+  cert?: AppCertStatus
+  images: Record<string, string>
+  major: number
+  free_port?: number
+}
+
+export interface NextcloudInstall {
+  parent: string
+  host: string
+  port: number
+  admin_user: string
+  admin_password: string
+}
+
+export const getNextcloud = () => request<NextcloudStatus>('GET', '/api/nextcloud')
+export const installNextcloud = (a: NextcloudInstall) => request<void>('POST', '/api/nextcloud', a)

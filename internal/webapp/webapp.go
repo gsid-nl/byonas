@@ -20,6 +20,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/netconf"
+	"github.com/gsid-nl/byonas/internal/nextcloud"
 	"github.com/gsid-nl/byonas/internal/offsite"
 	"github.com/gsid-nl/byonas/internal/openvpn"
 	"github.com/gsid-nl/byonas/internal/overview"
@@ -248,6 +249,8 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("DELETE /api/smb/groups/{group}", a.requireSession(act(a, "smb.group.delete",
 		func(v *smb.GroupArgs, r *http.Request) { v.Name = r.PathValue("group") })))
 	mux.HandleFunc("GET /api/about", a.requireSession(a.about))
+	mux.HandleFunc("GET /api/nextcloud", a.requireSession(a.nextcloud))
+	mux.HandleFunc("POST /api/nextcloud", a.requireSession(act[nextcloud.InstallArgs](a, "nextcloud.install", nil)))
 	mux.HandleFunc("GET /api/stacks", a.requireSession(a.stacks))
 	mux.HandleFunc("POST /api/stacks", a.requireSession(act[stacks.ComposeArgs](a, "stacks.create", nil)))
 	mux.HandleFunc("POST /api/stacks/check", a.requireSession(act[struct{}](a, "stacks.check", nil)))

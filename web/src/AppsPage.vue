@@ -3,11 +3,13 @@ import { computed, ref, watch } from 'vue'
 import {
   checkUpdates,
   getDatasets,
+  getNextcloud,
   getStackLogs,
   getStacks,
   stackAction,
   Unauthorized,
   type Container,
+  type NextcloudStatus,
   type Stack,
   type StackAction,
   type UpdateState,
@@ -15,6 +17,7 @@ import {
 import { ago, bytes, duration, moment } from './format'
 import Icon from './Icon.vue'
 import ComposeDialog from './ComposeDialog.vue'
+import NextcloudDialog from './NextcloudDialog.vue'
 import { useLive } from './live'
 
 // Apps are Docker Compose stacks: one folder per app in /opt/stacks, as
@@ -156,8 +159,10 @@ function since(s: Stack): { text: string; title: string } | undefined {
   return undefined
 }
 
+// The container a stack's row speaks for: the service named after the
+// stack, else the one people reach (its proxy may be another).
 function main(s: Stack): Container | undefined {
-  return s.containers.find((c) => c.endpoints.length || c.ports.length) ?? s.containers[0]
+  return s.containers.find((c) => c.service === s.name) ?? s.containers.find((c) => c.endpoints.length || c.ports.length) ?? s.containers[0]
 }
 
 const memory = (cs: Container[]) => cs.reduce((n, c) => n + (c.memory ?? 0), 0)
@@ -249,13 +254,27 @@ function fail(e: unknown, target = error) {
   else target.value = (e as Error).message
 }
 
+// Nextcloud as byonas set it up: its address and certificate.
+const cloud = ref<NextcloudStatus | null>(null)
+const addingCloud = ref(false)
+const hasCloud = computed(() => !!stacks.value?.some((s) => s.name === 'nextcloud' && s.managed))
+const cloudURL = computed(() => (cloud.value?.host ? `https://${cloud.value.host}${cloud.value.port ? ':' + cloud.value.port : ''}` : ''))
+
 async function load() {
   try {
     stacks.value = await getStacks()
+    cloud.value = hasCloud.value ? await getNextcloud() : null
     error.value = ''
   } catch (e) {
     fail(e)
   }
+}
+
+async function cloudInstalled() {
+  addingCloud.value = false
+  await load()
+  const s = stacks.value?.find((x) => x.name === 'nextcloud' && x.managed)
+  if (s) open.value = key(s)
 }
 // Every 2 seconds while a job runs, else every 5.
 useLive(load, () => (stacks.value?.some(jobRunning) ? 2_000 : 5_000))
@@ -342,6 +361,7 @@ function applyNow(name: string) {
       <p>Docker Compose stacks, one folder per app in /opt/stacks. byonas adds no files of its own: each folder also works with plain docker compose.</p>
     </div>
     <div class="actions">
+      <button v-if="stacks && !hasCloud" type="button" @click="addingCloud = true"><Icon name="plus" />Add Nextcloud</button>
       <button type="button" @click="edit(null)"><Icon name="plus" />New app</button>
     </div>
   </header>
@@ -470,6 +490,20 @@ function applyNow(name: string) {
                     <ul v-if="s.problems.length" class="callout callout--warn problems">
                       <li v-for="p in s.problems" :key="p">{{ p }}</li>
                     </ul>
+                    <div v-if="s.name === 'nextcloud' && s.managed && cloud?.set" class="callout callout--stack cloud-info">
+                      <p>
+                        <strong>Nextcloud</strong> is at <a :href="cloudURL" target="_blank" rel="noopener">{{ cloudURL }}</a
+                        ><template v-if="!cloud.installed && s.state !== 'down'">, once it has installed itself: that takes a few minutes after the start</template
+                        ><template v-else-if="!cloud.installed">. Start the app: Nextcloud installs itself at its first start</template>.
+                      </p>
+                      <p v-if="cloud.cert?.cert && !cloud.cert.cert.self_signed">Its certificate is from {{ cloud.cert.cert.issuer }}, until {{ moment(cloud.cert.cert.not_after) }}; byonas renews it.</p>
+                      <p v-else-if="cloud.cert?.running">byonas is asking Let's Encrypt for its certificate; until then it has a self-signed one.</p>
+                      <p v-else-if="cloud.cert?.last && !cloud.cert.last.ok">
+                        Its certificate is self-signed: Let's Encrypt said "{{ cloud.cert.last.message }}"<template v-if="cloud.cert.next">; byonas tries again {{ moment(cloud.cert.next) }}</template>.
+                      </p>
+                      <p v-else-if="cloud.cert">Its certificate is self-signed: browsers and the Nextcloud apps warn about it. With Let's Encrypt set up (System), byonas certifies its name too.</p>
+                      <p v-else>Its certificate is self-signed: Let's Encrypt only certifies names in a public domain, so browsers and the Nextcloud apps warn about it.</p>
+                    </div>
                     <div v-if="s.access?.length" :class="['callout', 'callout--stack', s.access.some((a) => a.full) ? 'callout--bad' : 'callout--warn']">
                       <p v-if="s.access.some((a) => a.full)"><strong>This app can take over the NAS:</strong> its compose file gives it what root has.</p>
                       <p v-else><strong>This app reaches beyond its own containers.</strong></p>
@@ -538,6 +572,8 @@ function applyNow(name: string) {
     <p v-else-if="stacks" class="empty">No apps yet. A folder in /opt/stacks with a compose.yaml is an app.</p>
     <p v-else-if="!error" class="empty">Reading the apps…</p>
   </section>
+
+  <NextcloudDialog v-if="addingCloud" :used-ports="usedPorts()" @close="addingCloud = false" @installed="cloudInstalled" @unauthorized="emit('unauthorized')" />
 
   <ComposeDialog
     v-if="editing"
