@@ -156,6 +156,7 @@ func newHandler(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options
 	mux.HandleFunc("POST /api/foldersync", a.requireSession(a.folderSyncAdd))
 	mux.HandleFunc("DELETE /api/foldersync/{id}", a.requireSession(a.folderSyncRemove))
 	mux.HandleFunc("PUT /api/foldersync/{id}/paused", a.requireSession(a.folderSyncPause))
+	mux.HandleFunc("POST /api/foldersync/{id}/allow", a.requireSession(a.folderSyncAllow))
 	mux.HandleFunc("PUT /api/backup", a.requireSession(act[backup.SetupArgs](a, "backup.setup", nil)))
 	mux.HandleFunc("POST /api/backup/machines", a.requireSession(a.backupAdd))
 	mux.HandleFunc("DELETE /api/backup/machines/{name}", a.requireSession(a.backupRemove))

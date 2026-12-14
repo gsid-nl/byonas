@@ -158,7 +158,7 @@ func (a *app) syncsFor(r *http.Request, name string) []agentproto.Sync {
 	}
 	out := []agentproto.Sync{}
 	for _, x := range list {
-		out = append(out, agentproto.Sync{ID: x.ID, Local: x.Local, Paused: x.Paused})
+		out = append(out, agentproto.Sync{ID: x.ID, Local: x.Local, Paused: x.Paused, Allow: x.Allow})
 	}
 	return out
 }
@@ -202,6 +202,19 @@ func (a *app) folderSyncPause(w http.ResponseWriter, r *http.Request) {
 	}
 	machine := a.syncMachine(r, r.PathValue("id"))
 	if a.call(w, r, "foldersync.pause", foldersync.PauseArgs{ID: r.PathValue("id"), Paused: args.Paused}, nil) {
+		a.agents.poke(machine)
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// folderSyncAllow lets a sync delete the many files its last round
+// stopped for.
+func (a *app) folderSyncAllow(w http.ResponseWriter, r *http.Request) {
+	if !readBody(w, r, &struct{}{}) {
+		return
+	}
+	machine := a.syncMachine(r, r.PathValue("id"))
+	if a.call(w, r, "foldersync.allow", foldersync.IDArgs{ID: r.PathValue("id")}, nil) {
 		a.agents.poke(machine)
 		w.WriteHeader(http.StatusNoContent)
 	}

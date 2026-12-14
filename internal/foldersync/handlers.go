@@ -93,6 +93,13 @@ func (s *Store) Handlers() map[string]rpc.Handler {
 			}
 			return struct{}{}, s.SetPaused(a.ID, a.Paused)
 		},
+		"foldersync.allow": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			a, err := decode[IDArgs](raw)
+			if err != nil {
+				return nil, err
+			}
+			return struct{}{}, s.SetAllow(a.ID)
+		},
 		"foldersync.list": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			a, err := decode[FolderArgs](raw)
 			if err != nil {

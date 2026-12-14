@@ -255,7 +255,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	folders := foldersync.NewStore(log)
 	fh := folders.Handlers()
 	for _, name := range []string{"foldersync.syncs", "foldersync.add", "foldersync.remove", "foldersync.pause",
-		"foldersync.list", "foldersync.hash", "foldersync.mkdir", "foldersync.delete"} {
+		"foldersync.allow", "foldersync.list", "foldersync.hash", "foldersync.mkdir", "foldersync.delete"} {
 		srv.Handle(name, fh[name])
 	}
 	srv.HandleStream("foldersync.get", folders.HandleGet)

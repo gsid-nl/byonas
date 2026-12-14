@@ -57,6 +57,7 @@ type Config struct {
 type Dirs struct {
 	Config string // agent.json, nas.pem
 	Cache  string // restic's cache
+	State  string // what folder sync keeps between rounds
 }
 
 // SystemDirs are the folders of the agent as a system service.
@@ -67,11 +68,13 @@ func SystemDirs() Dirs {
 		if base == "" {
 			base = `C:\ProgramData`
 		}
-		return Dirs{Config: filepath.Join(base, "byonas-agent"), Cache: filepath.Join(base, "byonas-agent", "cache")}
+		return Dirs{Config: filepath.Join(base, "byonas-agent"), Cache: filepath.Join(base, "byonas-agent", "cache"),
+			State: filepath.Join(base, "byonas-agent", "state")}
 	case "darwin":
-		return Dirs{Config: "/Library/Application Support/byonas-agent", Cache: "/Library/Caches/byonas-agent"}
+		return Dirs{Config: "/Library/Application Support/byonas-agent", Cache: "/Library/Caches/byonas-agent",
+			State: "/Library/Application Support/byonas-agent/state"}
 	default:
-		return Dirs{Config: "/etc/byonas-agent", Cache: "/var/cache/byonas-agent"}
+		return Dirs{Config: "/etc/byonas-agent", Cache: "/var/cache/byonas-agent", State: "/var/lib/byonas-agent"}
 	}
 }
 
@@ -144,6 +147,11 @@ func pinned(fingerprint string) func([][]byte, [][]*x509.Certificate) error {
 }
 
 func post(ctx context.Context, c *http.Client, url, token string, in, out any) error {
+	return postLimit(ctx, c, url, token, in, out, 1<<20)
+}
+
+// postLimit is post with an answer of up to limit bytes.
+func postLimit(ctx context.Context, c *http.Client, url, token string, in, out any, limit int64) error {
 	body, err := json.Marshal(in)
 	if err != nil {
 		return err
@@ -161,26 +169,36 @@ func post(ctx context.Context, c *http.Client, url, token string, in, out any) e
 		return err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(data, &e) == nil && e.Error != "" {
-			return &HTTPError{Status: resp.StatusCode, Message: e.Error}
-		}
-		return &HTTPError{Status: resp.StatusCode, Message: resp.Status}
+		return httpError(resp, data)
 	}
 	return json.Unmarshal(data, out)
+}
+
+// httpError is byonas-web's refusal in resp, data its body.
+func httpError(resp *http.Response, data []byte) error {
+	var e struct {
+		Error string `json:"error"`
+		Code  string `json:"code"`
+	}
+	if json.Unmarshal(data, &e) == nil && e.Error != "" {
+		return &HTTPError{Status: resp.StatusCode, Message: e.Error, Code: e.Code}
+	}
+	return &HTTPError{Status: resp.StatusCode, Message: resp.Status}
 }
 
 // HTTPError is byonas-web saying no.
 type HTTPError struct {
 	Status  int
 	Message string
+	Code    string // for programs: foldersync.CodeChanged
 }
 
 func (e *HTTPError) Error() string { return e.Message }
@@ -223,10 +241,12 @@ type Agent struct {
 	stopped bool
 	// restore is the restore that runs, or the last one.
 	restore *agentproto.RestoreRun
+	// syncs are the synced folders that run, by ID.
+	syncs map[string]*syncRunner
 }
 
 // Features are what this agent tells byonas it can do.
-var Features = []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop, agentproto.FeatureRestore}
+var Features = []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop, agentproto.FeatureRestore, agentproto.FeatureSync}
 
 // New returns an agent for the config in d.
 func New(log *slog.Logger, d Dirs, restic string) (*Agent, error) {
@@ -333,6 +353,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		if resp.Stop {
 			a.Stop()
 		}
+		if resp.Syncs != nil {
+			a.reconcileSyncs(ctx, resp.Syncs)
+		}
 		a.mu.Lock()
 		start := a.running == nil && (resp.RunNow || due(a.now(), a.cfg.Settings, a.cfg.LastGood, a.cfg.Last))
 		restore := resp.Restore != nil && (a.restore == nil || (a.restore.End != nil && a.restore.ID != resp.Restore.ID))
@@ -379,6 +402,7 @@ func (a *Agent) checkin(ctx context.Context, waitSeconds int, folders []agentpro
 		r := *a.restore
 		req.Restore = &r
 	}
+	req.Syncs = a.syncStates()
 	url, token, fp := a.cfg.URL, a.cfg.Token, a.cfg.Fingerprint
 	a.mu.Unlock()
 	var resp agentproto.CheckinResponse

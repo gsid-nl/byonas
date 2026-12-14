@@ -124,6 +124,8 @@ type CheckinRequest struct {
 	// Restore is the restore that runs, else the last one since the
 	// agent started; nil before the first.
 	Restore *RestoreRun `json:"restore,omitempty"`
+	// Syncs is how each synced folder goes.
+	Syncs []SyncState `json:"syncs,omitempty"`
 }
 
 // What an agent can do, in CheckinRequest.Features.
@@ -205,8 +207,10 @@ type CheckinResponse struct {
 	// Restore: put files back from a backup. byonas hands it out until
 	// the agent reports a RestoreRun with its ID.
 	Restore *Restore `json:"restore,omitempty"`
-	// Syncs are the folders this machine keeps in sync with the NAS.
-	Syncs []Sync `json:"syncs,omitempty"`
+	// Syncs are the folders this machine keeps in sync with the NAS: nil
+	// when byonas does not say (an older byonas, or byonasd not
+	// answering), empty for none.
+	Syncs []Sync `json:"syncs"`
 }
 
 // Sync is a folder on the machine kept the same as a folder on the NAS.
@@ -214,6 +218,37 @@ type Sync struct {
 	ID     string `json:"id"`
 	Local  string `json:"local"`
 	Paused bool   `json:"paused,omitempty"`
+	// Allow is when the person said yes to a large delete. A round that
+	// stopped for one goes on once Allow is newer than its stop.
+	Allow *time.Time `json:"allow,omitempty"`
+}
+
+// SyncState is how a synced folder goes on the machine.
+type SyncState struct {
+	ID string `json:"id"`
+	// Running is the start of the round that runs now.
+	Running *time.Time `json:"running,omitempty"`
+	// Last is the end of the last round, nil before the first.
+	Last *time.Time `json:"last,omitempty"`
+	// Error is why the last round failed as a whole.
+	Error string `json:"error,omitempty"`
+	// Deletes: the last round did not delete this many files and
+	// folders, and waits for the person to allow it.
+	Deletes int `json:"deletes,omitempty"`
+	// Stopped is when the round stopped for Deletes.
+	Stopped *time.Time `json:"stopped,omitempty"`
+	// What the rounds did since the agent started.
+	Uploaded     int `json:"uploaded,omitempty"`
+	Downloaded   int `json:"downloaded,omitempty"`
+	DeletedHere  int `json:"deleted_here,omitempty"`
+	DeletedThere int `json:"deleted_there,omitempty"`
+	Conflicts    int `json:"conflicts,omitempty"`
+	// Changed is when a round last copied or deleted something.
+	Changed *time.Time `json:"changed,omitempty"`
+	// Skipped and Problems are the last round's: files it left for the
+	// next round, and what went wrong with single files.
+	Skipped  int      `json:"skipped,omitempty"`
+	Problems []string `json:"problems,omitempty"`
 }
 
 // Restore asks the agent to put a file or folder of a backup back, in a

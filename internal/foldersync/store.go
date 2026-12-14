@@ -35,6 +35,9 @@ type Sync struct {
 	Local   string `json:"local"`  // the folder on the machine
 	Folder  string `json:"folder"` // the folder on the NAS
 	Paused  bool   `json:"paused,omitempty"`
+	// Allow is when the person said yes to a large delete (see
+	// TooManyDeletes): a round that stopped for one before then goes on.
+	Allow *time.Time `json:"allow,omitempty"`
 }
 
 // Names byonas uses in a synced folder on the NAS.
@@ -205,6 +208,23 @@ func (s *Store) SetPaused(id string, paused bool) error {
 	return s.write(list)
 }
 
+// SetAllow lets the next round of a sync delete what it stopped for.
+func (s *Store) SetAllow(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, err := s.read()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(list, func(x Sync) bool { return x.ID == id })
+	if i < 0 {
+		return rpc.BadRequest("there is no folder sync %s", id)
+	}
+	now := s.now()
+	list[i].Allow = &now
+	return s.write(list)
+}
+
 // root opens the synced folder of a machine's sync.
 func (s *Store) root(machine, id string) (*os.Root, Sync, error) {
 	list, err := s.Syncs(machine)
@@ -257,9 +277,15 @@ func (s *Store) List(machine, id string) (map[string]Entry, error) {
 		return nil, err
 	}
 	defer r.Close()
+	return walk(r, s.now().Add(-24*time.Hour))
+}
+
+// walk lists a synced folder: its files and folders, not byonas's own
+// names, links or devices. Temporary files older than stale are removed:
+// an upload or download that broke off left them.
+func walk(r *os.Root, stale time.Time) (map[string]Entry, error) {
 	out := map[string]Entry{}
-	stale := s.now().Add(-24 * time.Hour)
-	err = fs.WalkDir(r.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(r.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -533,20 +559,28 @@ func (s *Store) CleanTrash() {
 	if err != nil {
 		return
 	}
-	cut := s.now().AddDate(0, 0, -TrashDays).Format("2006-01-02")
 	for _, x := range list {
-		r, err := os.OpenRoot(x.Folder)
-		if err != nil {
-			continue
+		if err := CleanTrash(x.Folder, s.now()); err != nil {
+			s.Log.Warn("folder sync trash", "folder", x.Folder, "err", err)
 		}
-		days, _ := fs.ReadDir(r.FS(), TrashDir)
-		for _, d := range days {
-			if _, err := time.Parse("2006-01-02", d.Name()); err == nil && d.Name() < cut {
-				if err := r.RemoveAll(path.Join(TrashDir, d.Name())); err != nil {
-					s.Log.Warn("folder sync trash", "folder", x.Folder, "err", err)
-				}
-			}
-		}
-		r.Close()
 	}
+}
+
+// CleanTrash empties the days in a synced folder's trash that are older
+// than TrashDays; on the NAS and on the machine alike.
+func CleanTrash(dir string, now time.Time) error {
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	cut := now.AddDate(0, 0, -TrashDays).Format("2006-01-02")
+	days, _ := fs.ReadDir(r.FS(), TrashDir)
+	var errs []error
+	for _, d := range days {
+		if _, err := time.Parse("2006-01-02", d.Name()); err == nil && d.Name() < cut {
+			errs = append(errs, r.RemoveAll(path.Join(TrashDir, d.Name())))
+		}
+	}
+	return errors.Join(errs...)
 }
