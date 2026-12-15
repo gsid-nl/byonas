@@ -54,6 +54,9 @@ for a in amd64 arm64; do
 		go build -trimpath -ldflags "-s -w -X $vpkg.Version=$VERSION" \
 		-o "$root/usr/share/byonas/agent/byonas-agent-linux-$a" ./cmd/byonas-agent
 done
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+	go build -trimpath -ldflags "-s -w -X $vpkg.Version=$VERSION" \
+	-o "$root/usr/share/byonas/agent/byonas-agent-windows-amd64.exe" ./cmd/byonas-agent
 
 install -m 0644 packaging/systemd/byonasd.service packaging/systemd/byonas-web.service \
 	packaging/systemd/byonas-snapshots.service packaging/systemd/byonas-snapshots.timer \

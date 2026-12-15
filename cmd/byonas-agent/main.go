@@ -15,10 +15,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 
@@ -56,6 +54,9 @@ func main() {
 		_, err = pair(ctx, dirs, os.Args[2:])
 	case "run":
 		err = run(ctx, log, dirs)
+		if errors.Is(err, agent.ErrRestart) {
+			err = restart()
+		}
 	case "backup":
 		err = backupOnce(ctx, log, dirs)
 	case "status":
@@ -100,7 +101,16 @@ func pair(ctx context.Context, dirs agent.Dirs, args []string) (*agent.Config, e
 }
 
 func run(ctx context.Context, log *slog.Logger, dirs agent.Dirs) error {
-	restic, err := agent.FindRestic()
+	if ok, err := runService(log, dirs); ok {
+		return err
+	}
+	return runAgent(ctx, log, dirs)
+}
+
+// runAgent runs the agent until ctx ends; ErrRestart when it updated
+// itself, which a service hands back to its service manager.
+func runAgent(ctx context.Context, log *slog.Logger, dirs agent.Dirs) error {
+	restic, err := agent.Restic(ctx, exeDir())
 	if err != nil {
 		return err
 	}
@@ -109,15 +119,24 @@ func run(ctx context.Context, log *slog.Logger, dirs agent.Dirs) error {
 		return err
 	}
 	log.Info("byonas-agent started", "version", agent.Version, "restic", restic)
-	err = a.Run(ctx)
-	if errors.Is(err, agent.ErrRestart) {
-		return restart()
+	return a.Run(ctx)
+}
+
+// exeDir is the folder of this program, where the agent keeps its restic
+// on systems without a restic package.
+func exeDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "."
 	}
-	return err
+	if p, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = p
+	}
+	return filepath.Dir(exe)
 }
 
 func backupOnce(ctx context.Context, log *slog.Logger, dirs agent.Dirs) error {
-	restic, err := agent.FindRestic()
+	restic, err := agent.Restic(ctx, exeDir())
 	if err != nil {
 		return err
 	}
@@ -149,68 +168,6 @@ func status(w io.Writer, dirs agent.Dirs) error {
 	return nil
 }
 
-// unit is the systemd service: low CPU and disk priority, so a backup does
-// not get in the way of working on the machine. It runs as root, to read
-// every user's files.
-const unit = `[Unit]
-Description=byonas agent: backups of this machine to the NAS
-Documentation=https://github.com/gsid-nl/byonas
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-ExecStart=/usr/local/bin/byonas-agent run
-Restart=on-failure
-RestartSec=30
-Nice=19
-IOSchedulingClass=idle
-CPUWeight=20
-IOWeight=10
-
-[Install]
-WantedBy=multi-user.target
-`
-
-const unitFile = "/etc/systemd/system/byonas-agent.service"
-
-func install(ctx context.Context, dirs agent.Dirs, args []string) error {
-	if runtime.GOOS != "linux" {
-		return fmt.Errorf("installing as a service works on Linux for now; on %s, run byonas-agent pair and byonas-agent run", runtime.GOOS)
-	}
-	if os.Geteuid() != 0 {
-		return errors.New("install as root (sudo), so the agent can read every user's files")
-	}
-	if _, err := agent.FindRestic(); err != nil {
-		return err
-	}
-	if _, err := agent.Load(dirs); err != nil {
-		if _, err := pair(ctx, dirs, args); err != nil {
-			return err
-		}
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if self != "/usr/local/bin/byonas-agent" {
-		if err := copyFile(self, "/usr/local/bin/byonas-agent"); err != nil {
-			return err
-		}
-	}
-	if err := os.WriteFile(unitFile, []byte(unit), 0o644); err != nil {
-		return err
-	}
-	// restart, not start: when the agent is already running this is an
-	// update, and the old binary has to go.
-	for _, c := range [][]string{{"daemon-reload"}, {"enable", "byonas-agent.service"}, {"restart", "byonas-agent.service"}} {
-		if out, err := exec.CommandContext(ctx, "systemctl", c...).CombinedOutput(); err != nil {
-			return fmt.Errorf("systemctl %v: %s", c, out)
-		}
-	}
-	fmt.Println("byonas-agent runs as a service now (systemctl status byonas-agent). The first backup starts within a minute.")
-	return nil
-}
-
 func copyFile(from, to string) error {
 	b, err := os.ReadFile(from)
 	if err != nil {
@@ -221,17 +178,4 @@ func copyFile(from, to string) error {
 		return err
 	}
 	return os.Rename(tmp, to)
-}
-
-func uninstall(ctx context.Context) error {
-	if runtime.GOOS != "linux" {
-		return fmt.Errorf("on %s there is no service to remove yet", runtime.GOOS)
-	}
-	exec.CommandContext(ctx, "systemctl", "disable", "--now", "byonas-agent.service").Run()
-	if err := os.Remove(unitFile); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	exec.CommandContext(ctx, "systemctl", "daemon-reload").Run()
-	fmt.Println("The service is removed. The config stays in", agent.SystemDirs().Config, "and the backups stay on the NAS.")
-	return nil
 }

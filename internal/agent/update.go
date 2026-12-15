@@ -21,9 +21,11 @@ import (
 // The agent updates itself: when byonas serves a newer agent, the agent
 // fetches it from byonas over the pinned connection, checks its size and
 // sha256 against the check-in's answer, checks that it runs and is that
-// version, and puts it in its own place. Run then ends with ErrRestart, and
-// the program starts the new version in the same process (Restart), so the
-// service manager notices nothing. It waits while a backup or restore runs.
+// version, and puts it in its own place. Run then ends with ErrRestart. On
+// Linux and macOS the program starts the new version in the same process,
+// so the service manager notices nothing; on Windows the service ends with
+// an error and the service manager starts it again. It waits while a
+// backup or restore runs.
 
 // ErrRestart: Run ended because the new version of the agent is in place.
 var ErrRestart = errors.New("restart into the new version of the agent")
@@ -75,7 +77,7 @@ func (a *Agent) replace(ctx context.Context, u agentproto.Update, exe string) er
 	}
 
 	// Next to the program, so the rename stays on one file system.
-	f, err := os.CreateTemp(filepath.Dir(exe), ".byonas-agent-new-*")
+	f, err := os.CreateTemp(filepath.Dir(exe), ".byonas-agent-new-*"+filepath.Ext(exe))
 	if err != nil {
 		return err
 	}
@@ -105,11 +107,20 @@ func (a *Agent) replace(ctx context.Context, u agentproto.Update, exe string) er
 		return err
 	}
 	// The version before stays next to it, to go back by hand.
-	if runtime.GOOS != "windows" {
-		os.Remove(exe + ".old")
-		if err := os.Link(exe, exe+".old"); err != nil {
-			a.Log.Warn("cannot keep the old agent", "err", err)
+	os.Remove(exe + ".old")
+	if runtime.GOOS == "windows" {
+		// Windows does not replace a running program, but renames it.
+		if err := os.Rename(exe, exe+".old"); err != nil {
+			return err
 		}
+		if err := os.Rename(tmp, exe); err != nil {
+			os.Rename(exe+".old", exe)
+			return err
+		}
+		return nil
+	}
+	if err := os.Link(exe, exe+".old"); err != nil {
+		a.Log.Warn("cannot keep the old agent", "err", err)
 	}
 	return os.Rename(tmp, exe)
 }

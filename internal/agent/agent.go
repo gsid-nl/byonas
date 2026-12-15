@@ -102,6 +102,9 @@ func (c *Config) Save(d Dirs) error {
 	if err := os.MkdirAll(d.Config, 0o700); err != nil {
 		return err
 	}
+	if err := secureDir(d.Config); err != nil {
+		return fmt.Errorf("keeping others out of %s: %w", d.Config, err)
+	}
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
@@ -249,15 +252,11 @@ type Agent struct {
 }
 
 // Features are what this agent tells byonas it can do.
-// Folder sync is for Linux machines in v1; the agent updates itself where
-// it can start the new version in its own process (not on Windows).
+// Folder sync is for Linux machines in v1.
 var Features = func() []string {
-	f := []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop, agentproto.FeatureRestore}
+	f := []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop, agentproto.FeatureRestore, agentproto.FeatureUpdate}
 	if runtime.GOOS == "linux" {
 		f = append(f, agentproto.FeatureSync)
-	}
-	if runtime.GOOS != "windows" {
-		f = append(f, agentproto.FeatureUpdate)
 	}
 	return f
 }()

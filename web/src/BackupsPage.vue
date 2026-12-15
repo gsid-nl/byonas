@@ -11,6 +11,7 @@ import {
   setupBackup,
   stopBackup,
   Unauthorized,
+  type AgentDownload,
   type AgentInfo,
   type AgentProgress,
   type BackupAdded,
@@ -63,7 +64,8 @@ const setupError = ref('')
 const adding = ref<{ name: string; how: 'agent' | 'manual'; error: string } | null>(null)
 const added = ref<BackupAdded | null>(null)
 const pairing = ref<Pairing | null>(null)
-const arch = ref('amd64')
+// The system and processor of the machine an agent is for, as os/arch.
+const platform = ref('linux/amd64')
 // The settings form: folders and excludes one per line.
 const editing = ref<{ name: string; paths: string; excludes: string; every: number; limit: number; tree: boolean; error: string } | null>(null)
 const removing = ref<{ machine: BackupMachine; data: boolean; error: string } | null>(null)
@@ -267,40 +269,50 @@ function restoreText(r: RestoreRun): string {
   return `Restoring ${r.path} into ${r.target}: ${Math.floor(p.percent)}%, ${bytes(p.bytes_done)} of ${bytes(p.total_bytes)}`
 }
 
-// The machine whose agent is too old to update itself, for the commands
-// that put the new one in its place.
-const updating = ref<string | null>(null)
-
-// The commands that fetch and check the new agent, and put it in the place
-// of the old one: install keeps the pairing of a paired machine.
-const updateCommands = computed(() => {
-  const s = status.value
-  const d = s?.downloads.find((x) => x.os === 'linux' && x.arch === arch.value)
-  if (!s || !d) return ''
-  const url = window.location.origin
+// agentCommands fetch the agent for platform from this NAS, check its
+// sha256 and run it with args: a shell on Linux, PowerShell as
+// Administrator on Windows.
+function agentCommands(downloads: AgentDownload[], url: string, selfSigned: boolean, args: string): string {
+  const [os, arch] = platform.value.split('/')
+  const d = downloads.find((x) => x.os === os && x.arch === arch)
+  if (!d) return ''
+  const k = selfSigned ? 'k' : ''
+  if (os === 'windows') {
+    return [
+      `curl.exe -fsS${k} ${url}/agent/${d.file} -o byonas-agent.exe`,
+      `if ((Get-FileHash .\\byonas-agent.exe).Hash -ne '${d.sha256}') { throw 'This is not the agent this NAS offers' }`,
+      `.\\byonas-agent.exe ${args}`,
+    ].join('\n')
+  }
   return [
-    `curl -fsS${s.self_signed ? 'k' : ''} ${url}/agent/${d.file} -o byonas-agent`,
+    `curl -fsS${k} ${url}/agent/${d.file} -o byonas-agent`,
     `echo "${d.sha256}  byonas-agent" | sha256sum -c`,
     'chmod +x byonas-agent',
-    'sudo ./byonas-agent install',
+    `sudo ./byonas-agent ${args}`,
   ].join('\n')
+}
+
+// The machine whose agent is too old to update itself, for the commands
+// that put the new one in its place: install keeps the pairing.
+const updating = ref<string | null>(null)
+const updateCommands = computed(() => {
+  const s = status.value
+  return s ? agentCommands(s.downloads, window.location.origin, !!s.self_signed, 'install') : ''
 })
 
-// The commands that fetch, check and install the agent on a Linux machine.
+function startUpdate(name: string) {
+  updating.value = name
+  platform.value = agent(name)?.os === 'windows' ? 'windows/amd64' : 'linux/amd64'
+}
+
+// The commands that fetch, check and install the agent on a new machine;
+// on Linux restic comes from apt, on Windows the agent fetches it.
 const installCommands = computed(() => {
   const p = pairing.value
   if (!p) return ''
-  const d = p.downloads.find((x) => x.os === 'linux' && x.arch === arch.value)
-  if (!d) return ''
-  const insecure = p.fingerprint ? 'k' : ''
   const pin = p.fingerprint ? ` -fingerprint ${p.fingerprint}` : ''
-  return [
-    'sudo apt install restic',
-    `curl -fsS${insecure} ${p.url}/agent/${d.file} -o byonas-agent`,
-    `echo "${d.sha256}  byonas-agent" | sha256sum -c`,
-    'chmod +x byonas-agent',
-    `sudo ./byonas-agent install -url ${p.url} -code ${p.code}${pin}`,
-  ].join('\n')
+  const c = agentCommands(p.downloads, p.url, !!p.fingerprint, `install -url ${p.url} -code ${p.code}${pin}`)
+  return c && platform.value.startsWith('linux/') ? 'sudo apt install restic\n' + c : c
 })
 
 // What a machine needs, as restic's own environment variables.
@@ -439,11 +451,11 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
               <span v-if="agent(m.name)" :class="cn(sub, agentState(agent(m.name)!).cls)">{{ agentState(agent(m.name)!).text }}</span>
               <span v-if="agent(m.name)" :class="cn(sub, agentVersion(agent(m.name)!).cls)">{{ agentVersion(agent(m.name)!).text }}</span>
               <Button
-                v-if="agent(m.name)?.outdated && !agent(m.name)!.features.includes('update') && agent(m.name)!.os === 'linux'"
+                v-if="agent(m.name)?.outdated && !agent(m.name)!.features.includes('update') && ['linux', 'windows'].includes(agent(m.name)!.os)"
                 variant="outline"
                 size="sm"
                 class="mt-1"
-                @click="updating = m.name"
+                @click="startUpdate(m.name)"
               >
                 Update agent
               </Button>
@@ -586,21 +598,22 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
 
   <EditDialog v-if="updating" :title="`Update the agent on ${updating}`" subtitle="Once by hand: after this the agent updates itself" @close="updating = null">
     <div class="grid gap-4 p-5">
-      <p>On {{ updating }}, in a terminal:</p>
-      <FormField label="Processor">
-        <NativeSelect v-model="arch" class="w-full sm:w-fit">
-          <option value="amd64">Intel or AMD (x86-64)</option>
-          <option value="arm64">ARM (64-bit, such as a Raspberry Pi 4 or 5)</option>
+      <p>On {{ updating }}, {{ platform.startsWith('windows/') ? 'in PowerShell as Administrator' : 'in a terminal' }}:</p>
+      <FormField label="System">
+        <NativeSelect v-model="platform" class="w-full sm:w-fit">
+          <option value="linux/amd64">Linux, Intel or AMD (x86-64)</option>
+          <option value="linux/arm64">Linux, ARM (64-bit, such as a Raspberry Pi 4 or 5)</option>
+          <option value="windows/amd64">Windows 10 or 11, Intel or AMD</option>
         </NativeSelect>
       </FormField>
       <LogView v-if="updateCommands">{{ updateCommands }}</LogView>
-      <Notice v-else kind="warn">This byonas has no agent for that processor.</Notice>
+      <Notice v-else kind="warn">This byonas has no agent for that system.</Notice>
       <div>
         <Button variant="outline" size="sm" :disabled="!updateCommands" @click="copy(updateCommands)"><Copy />Copy</Button>
       </div>
       <p class="text-sm text-muted-foreground">
-        sha256sum checks that the download is the agent this NAS offers. install sees the machine is paired already: it puts the new agent in
-        /usr/local/bin and restarts the service, with its settings and backups as they are.
+        The checksum shows the download is the agent this NAS offers. install sees the machine is paired already: it puts the new agent in its
+        place and restarts the service, with its settings and backups as they are.
       </p>
     </div>
   </EditDialog>
@@ -612,23 +625,24 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
     @close="pairing = null"
   >
     <div class="grid gap-4 p-5">
-      <p>On {{ pairing.name }}, a Linux machine, in a terminal:</p>
-      <FormField label="Processor">
-        <NativeSelect v-model="arch" class="w-full sm:w-fit">
-          <option value="amd64">Intel or AMD (x86-64)</option>
-          <option value="arm64">ARM (64-bit, such as a Raspberry Pi 4 or 5)</option>
+      <p>On {{ pairing.name }}, {{ platform.startsWith('windows/') ? 'in PowerShell as Administrator' : 'in a terminal' }}:</p>
+      <FormField label="System">
+        <NativeSelect v-model="platform" class="w-full sm:w-fit">
+          <option value="linux/amd64">Linux, Intel or AMD (x86-64)</option>
+          <option value="linux/arm64">Linux, ARM (64-bit, such as a Raspberry Pi 4 or 5)</option>
+          <option value="windows/amd64">Windows 10 or 11, Intel or AMD</option>
         </NativeSelect>
       </FormField>
       <LogView v-if="installCommands">{{ installCommands }}</LogView>
-      <Notice v-else kind="warn">This byonas has no agent for that processor.</Notice>
+      <Notice v-else kind="warn">This byonas has no agent for that system.</Notice>
       <div>
         <Button variant="outline" size="sm" :disabled="!installCommands" @click="copy(installCommands)"><Copy />Copy</Button>
       </div>
       <p class="text-sm text-muted-foreground">
-        sha256sum checks that the download is the agent this NAS offers<template v-if="pairing.fingerprint"
+        The checksum shows the download is the agent this NAS offers<template v-if="pairing.fingerprint"
           >, and the agent pins the NAS's self-signed certificate by its fingerprint</template
         >. The agent pairs, installs itself as the service byonas-agent with low priority, and starts the first backup within a minute. The machine then
-        shows up here.
+        shows up here. On Windows the agent fetches restic itself, and reads open files through shadow copies.
       </p>
       <div>
         <Button @click="pairing = null">Done</Button>
