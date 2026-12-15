@@ -37,15 +37,15 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 0.2.0. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.1.0: the backup
 agent for Windows, agents that update themselves, folder sync between a machine and the NAS, a tray
 icon with notifications on the machines that back up, the off-site copy, Nextcloud in a few
-questions, the graphics chips, install.sh, and a new look that fits a phone. The plan is in [docs/plan.md](docs/plan.md); the build is written up step by step on the
-[GSID blog](https://gsid.nl/en/blog/tag/byonas).
+questions, the graphics chips, install.sh, and a new look that fits a phone. The plan is in
+[docs/plan.md](docs/plan.md); the build is written up step by step on the [GSID blog](https://gsid.nl/en/blog/tag/byonas).
 
 ## Installing
 
 byonas needs Debian 13 (trixie) on amd64. One command checks the machine, downloads the newest
 release, checks it against the release's `SHA256SUMS` and installs it with apt:
 
-    curl -fsSL https://raw.githubusercontent.com/gsid-nl/byonas/main/scripts/install.sh | sudo sh
+    curl -fsSL https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
 
 (`wget -qO-` instead of `curl -fsSL` works too; without sudo, become root with `su -` and end in
 `| sh`.) It asks its questions first and changes nothing before every check has passed: whether

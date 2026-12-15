@@ -5,7 +5,7 @@ First person singular, English, about 2300 words. Sources: README, packaging/, s
 to Debian 13 on 2026-12-10: altroot import, ix-apps canmount=noauto, rendered compose files,
 the permissions container, iptables for Docker).
 
-Download: the .deb is on the GitHub releases page of gsid-nl/byonas (0.1.0 since 2026-12-14; a
+Download: the .deb is on the GitHub releases page of gsid-nl/byonas (0.1.0 since 2026-12-14, 0.2.0 since 2026-12-15; a
 version tag builds and publishes it). If the download moves, change the "Get byonas" section and the
 commands that use the file name.
 
@@ -17,6 +17,8 @@ on GitHub the same day.
 Screenshots retaken on 2026-12-15 in the new style (Tailwind + shadcn-vue): light on the left, dark on the right, in one image.
 
 2026-12-15: install with scripts/install.sh (one command, as in the README) instead of downloading the .deb by hand; the .deb stays as the way by hand. Raw main URL, because release 0.1.0 has no install.sh asset yet (releases/latest/download/install.sh gives 404 until the next release).
+
+2026-12-15: release 0.2.0 has install.sh among its files, so the command takes it from releases/latest/download/install.sh (README and the live post too).
 
 ---
 
@@ -38,7 +40,7 @@ A word of warning first. byonas is young. It runs my NAS every day and I trust i
 byonas is installed with one command, run on the NAS itself:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gsid-nl/byonas/main/scripts/install.sh | sudo sh
+curl -fsSL https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
 ```
 
 (`wget -qO-` instead of `curl -fsSL` works too.) The script checks the machine first: Debian 13 on amd64, whether ZFS is there, who may log in. Then it downloads the newest release from GitHub, checks it against the release's `SHA256SUMS` and installs it with apt, so the packages byonas needs come along. It asks its questions before it changes anything, and changes nothing at all until every check has passed: whether to install ZFS when it isn't there, and which account may log in when nobody is in the `sudo` group yet.
