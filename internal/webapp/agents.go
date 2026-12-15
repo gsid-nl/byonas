@@ -461,8 +461,12 @@ type backupPage struct {
 	backup.Status
 	Agents   map[string]AgentInfo `json:"agents"`
 	Pairings []PendingPairing     `json:"pairings"`
-	// AgentVersion is the version of the agents byonas serves.
-	AgentVersion string `json:"agent_version"`
+	// AgentVersion is the version of the agents byonas serves, Downloads
+	// the builds; SelfSigned: fetching them needs curl -k (the agent pins
+	// the certificate itself).
+	AgentVersion string     `json:"agent_version"`
+	Downloads    []Download `json:"downloads"`
+	SelfSigned   bool       `json:"self_signed,omitempty"`
 }
 
 func (a *app) backup(w http.ResponseWriter, r *http.Request) {
@@ -473,7 +477,10 @@ func (a *app) backup(w http.ResponseWriter, r *http.Request) {
 			i.Outdated = agentproto.Newer(a.agentVersion, i.Version)
 			agents[name] = i
 		}
-		writeJSON(w, http.StatusOK, backupPage{Status: st, Agents: agents, Pairings: a.agents.pending(), AgentVersion: a.agentVersion})
+		host := hostOnly(r.Host)
+		selfSigned := a.certFingerprint != nil && (a.passkeyHost == nil || !a.passkeyHost(host)) && a.certFingerprint(host) != ""
+		writeJSON(w, http.StatusOK, backupPage{Status: st, Agents: agents, Pairings: a.agents.pending(), AgentVersion: a.agentVersion,
+			Downloads: a.downloads(), SelfSigned: selfSigned})
 	}
 }
 

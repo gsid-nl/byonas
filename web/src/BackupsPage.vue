@@ -242,7 +242,7 @@ function agentVersion(a: AgentInfo): { text: string; cls: string } {
   const v = `Agent ${shortVersion(a.version)}`
   if (!a.outdated) return { text: v, cls: 'text-muted-foreground' }
   if (a.features.includes('update')) return { text: `${v}, updates itself to ${shortVersion(status.value!.agent_version)}`, cls: 'text-muted-foreground' }
-  return { text: `${v} is older than this byonas: install the agent again once, after that it updates itself`, cls: 'text-warn' }
+  return { text: `${v}: too old to update itself`, cls: 'text-warn' }
 }
 
 // progressText is restic's progress in words: while it still scans, the
@@ -266,6 +266,25 @@ function restoreText(r: RestoreRun): string {
   if (!p || !p.total_bytes) return `Restoring ${r.path} into ${r.target}…`
   return `Restoring ${r.path} into ${r.target}: ${Math.floor(p.percent)}%, ${bytes(p.bytes_done)} of ${bytes(p.total_bytes)}`
 }
+
+// The machine whose agent is too old to update itself, for the commands
+// that put the new one in its place.
+const updating = ref<string | null>(null)
+
+// The commands that fetch and check the new agent, and put it in the place
+// of the old one: install keeps the pairing of a paired machine.
+const updateCommands = computed(() => {
+  const s = status.value
+  const d = s?.downloads.find((x) => x.os === 'linux' && x.arch === arch.value)
+  if (!s || !d) return ''
+  const url = window.location.origin
+  return [
+    `curl -fsS${s.self_signed ? 'k' : ''} ${url}/agent/${d.file} -o byonas-agent`,
+    `echo "${d.sha256}  byonas-agent" | sha256sum -c`,
+    'chmod +x byonas-agent',
+    'sudo ./byonas-agent install',
+  ].join('\n')
+})
 
 // The commands that fetch, check and install the agent on a Linux machine.
 const installCommands = computed(() => {
@@ -419,6 +438,15 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
               <span v-if="!m.access" :class="sub">No account: its backups stay, it cannot add new ones.</span>
               <span v-if="agent(m.name)" :class="cn(sub, agentState(agent(m.name)!).cls)">{{ agentState(agent(m.name)!).text }}</span>
               <span v-if="agent(m.name)" :class="cn(sub, agentVersion(agent(m.name)!).cls)">{{ agentVersion(agent(m.name)!).text }}</span>
+              <Button
+                v-if="agent(m.name)?.outdated && !agent(m.name)!.features.includes('update') && agent(m.name)!.os === 'linux'"
+                variant="outline"
+                size="sm"
+                class="mt-1"
+                @click="updating = m.name"
+              >
+                Update agent
+              </Button>
               <span v-if="agent(m.name)" :class="sub" :title="agent(m.name)!.settings.paths.join('\n')">
                 {{ plural(agent(m.name)!.settings.paths.length, 'folder') }}, every {{ agent(m.name)!.settings.every_hours }} h
               </span>
@@ -554,6 +582,27 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
         </div>
       </HelpForm>
     </form>
+  </EditDialog>
+
+  <EditDialog v-if="updating" :title="`Update the agent on ${updating}`" subtitle="Once by hand: after this the agent updates itself" @close="updating = null">
+    <div class="grid gap-4 p-5">
+      <p>On {{ updating }}, in a terminal:</p>
+      <FormField label="Processor">
+        <NativeSelect v-model="arch" class="w-full sm:w-fit">
+          <option value="amd64">Intel or AMD (x86-64)</option>
+          <option value="arm64">ARM (64-bit, such as a Raspberry Pi 4 or 5)</option>
+        </NativeSelect>
+      </FormField>
+      <LogView v-if="updateCommands">{{ updateCommands }}</LogView>
+      <Notice v-else kind="warn">This byonas has no agent for that processor.</Notice>
+      <div>
+        <Button variant="outline" size="sm" :disabled="!updateCommands" @click="copy(updateCommands)"><Copy />Copy</Button>
+      </div>
+      <p class="text-sm text-muted-foreground">
+        sha256sum checks that the download is the agent this NAS offers. install sees the machine is paired already: it puts the new agent in
+        /usr/local/bin and restarts the service, with its settings and backups as they are.
+      </p>
+    </div>
   </EditDialog>
 
   <EditDialog

@@ -1185,8 +1185,11 @@ export interface Pairing extends PendingPairing {
 export interface BackupStatus {
   agents: Record<string, AgentInfo>
   pairings: PendingPairing[]
-  // The version of the agents this byonas serves.
+  // The version of the agents this byonas serves, and the builds.
   agent_version: string
+  downloads: AgentDownload[]
+  // Fetching them needs curl -k: the NAS has a self-signed certificate.
+  self_signed?: boolean
   installed: boolean
   dir?: string
   byonas: boolean
