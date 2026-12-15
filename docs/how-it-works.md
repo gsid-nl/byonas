@@ -17,7 +17,9 @@ byonasd for everything that needs root. It serves HTTPS on port 8443: with your 
 in `/etc/default/byonas-web`, renewals are picked up by themselves), with one from Let's Encrypt
 that byonasd gets and renews (a DNS-01 challenge through the ClouDNS API, so the NAS need not be
 reachable from the internet), or else with a self-signed one it makes. Passkeys need a certificate
-the browser trusts.
+the browser trusts. The Let's Encrypt certificate is served for its own name; whoever comes by an
+address or another name gets the self-signed one, which the backup agents may have pinned. The
+self-signed certificate lasts two years and is made again 30 days before it ends, with the same key.
 
 ## Login
 
@@ -239,7 +241,10 @@ server's. A server set up by hand is shown, not changed.
 byonas-agent runs on the machines that back up: Linux and Windows (macOS follows). The .deb carries
 it for Linux amd64 and arm64 and Windows amd64 in `/usr/share/byonas/agent`, and byonas-web serves it at
 `/agent/<file>`; the Backups page shows the commands with its SHA-256, a one-time pairing code
-(valid for an hour) and, for a self-signed certificate, the fingerprint the agent pins.
+(valid for an hour) and, for a self-signed certificate, the fingerprint the agent pins. The agent
+pins the key too, and every check-in tells it the current fingerprint and key and the backup
+server's certificate for restic (or, once that one is from Let's Encrypt, the name to use), so a
+renewed certificate or a move to Let's Encrypt needs no new pairing.
 `byonas-agent install` pairs: byonas-web makes the machine's account and repository and gives the
 agent a token (kept as a hash in `/var/lib/byonas/agents.json`, with the machine's settings). The
 agent then runs as the systemd service `byonas-agent` (root, Nice=19, idle I/O) with its config in

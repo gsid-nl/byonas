@@ -1,6 +1,8 @@
 package tlsconf
 
 import (
+	"bytes"
+	"crypto/ecdsa"
 	"crypto/tls"
 	"io"
 	"log/slog"
@@ -33,6 +35,9 @@ func TestSelfSignedReused(t *testing.T) {
 	}
 	if a.Leaf.SerialNumber.Cmp(c.Leaf.SerialNumber) == 0 {
 		t.Fatal("an expiring certificate was kept")
+	}
+	if !a.Leaf.PublicKey.(*ecdsa.PublicKey).Equal(c.Leaf.PublicKey) {
+		t.Fatal("the new certificate has a new key: agents that pinned it lose the NAS")
 	}
 	if fi, err := os.Stat(filepath.Join(dir, "selfsigned.key")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("key file: %v, mode %v", err, fi.Mode())
@@ -121,5 +126,14 @@ func TestManaged(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "privkey.pem"), keyPEM, 0o600)
 	if !covers("localhost") || covers("127.0.0.1") {
 		t.Error("the managed certificate is not used")
+	}
+	// By its name: the managed certificate; by an address (no name in the
+	// hello) or another name: the self-signed one, which agents pinned.
+	selfCert, _ := selfSigned(log, self, time.Now())
+	for name, want := range map[string]bool{"localhost": true, "": false, "nas.other": false} {
+		c, _ := cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: name})
+		if got := !bytes.Equal(c.Certificate[0], selfCert.Certificate[0]); got != want {
+			t.Errorf("%q: managed %v", name, got)
+		}
 	}
 }

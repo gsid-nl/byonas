@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -54,7 +55,8 @@ func main() {
 	opts := webapp.Options{Socket: *socket, Passkeys: passkeys, SessionFile: filepath.Join(*stateDir, "sessions.json"),
 		AgentFile: filepath.Join(*stateDir, "agents.json"), AgentDir: *agentDir}
 	if tlsConfig != nil {
-		opts.CertFingerprint = func(host string) string { return fingerprint(tlsConfig, host) }
+		opts.CertFingerprint = func(host string) string { fp, _ := certPins(tlsConfig, host); return fp }
+		opts.CertKeyPin = func(host string) string { _, key := certPins(tlsConfig, host); return key }
 	}
 	switch {
 	case *certFile != "":
@@ -167,7 +169,9 @@ func isLoopback(listen string) bool {
 
 // fingerprint is the SHA-256 of the certificate served for host, as an
 // agent pins it.
-func fingerprint(cfg *tls.Config, host string) string {
+// certPins are the SHA-256 (hex) of the certificate served for host and of
+// its public key.
+func certPins(cfg *tls.Config, host string) (fingerprint, keyPin string) {
 	var cert *tls.Certificate
 	if cfg.GetCertificate != nil {
 		cert, _ = cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: host})
@@ -175,8 +179,13 @@ func fingerprint(cfg *tls.Config, host string) string {
 		cert = &cfg.Certificates[0]
 	}
 	if cert == nil || len(cert.Certificate) == 0 {
-		return ""
+		return "", ""
 	}
 	sum := sha256.Sum256(cert.Certificate[0])
-	return hex.EncodeToString(sum[:])
+	fingerprint = hex.EncodeToString(sum[:])
+	if leaf, err := x509.ParseCertificate(cert.Certificate[0]); err == nil {
+		sum = sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
+		keyPin = hex.EncodeToString(sum[:])
+	}
+	return fingerprint, keyPin
 }

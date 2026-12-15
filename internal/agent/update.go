@@ -56,7 +56,8 @@ func (a *Agent) update(ctx context.Context, u agentproto.Update) error {
 // replace puts the agent of u in the place of the program exe.
 func (a *Agent) replace(ctx context.Context, u agentproto.Update, exe string) error {
 	a.mu.Lock()
-	url, fp := a.cfg.URL, a.cfg.Fingerprint
+	cfg := *a.cfg
+	url := cfg.URL
 	a.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -65,7 +66,7 @@ func (a *Agent) replace(ctx context.Context, u agentproto.Update, exe string) er
 	if err != nil {
 		return err
 	}
-	c := client(fp)
+	c := client(&cfg)
 	c.Timeout = 0
 	resp, err := c.Do(req)
 	if err != nil {

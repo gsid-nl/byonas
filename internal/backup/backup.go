@@ -734,6 +734,12 @@ func (m *Manager) tlsInfo() (kind, fingerprint, certificate string) {
 	if err != nil {
 		return "", "", ""
 	}
+	return CertInfo(b)
+}
+
+// CertInfo says what the server's certificate (PEM) is: "self-signed",
+// with the certificate itself, or "letsencrypt"; "" when b is none.
+func CertInfo(b []byte) (kind, fingerprint, certificate string) {
 	block, _ := pem.Decode(b)
 	if block == nil {
 		return "", "", ""

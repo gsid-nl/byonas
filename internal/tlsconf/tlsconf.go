@@ -100,7 +100,8 @@ func (r *reloader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 }
 
 // SelfSigned serves a self-signed certificate kept in dir, made on first use
-// and made again when it is within 30 days of expiring.
+// and made again when it is within 30 days of expiring. The new one keeps
+// the key: the backup agents pin it, so they go on trusting the NAS.
 func SelfSigned(log *slog.Logger, dir string) (*tls.Config, error) {
 	cert, err := selfSigned(log, dir, time.Now())
 	if err != nil {
@@ -121,7 +122,8 @@ func selfSigned(log *slog.Logger, dir string, now time.Time) (tls.Certificate, e
 		log.Warn("self-signed certificate unreadable, making a new one", "err", err)
 	}
 
-	certPEM, keyPEM, err := generate(now)
+	key := readKey(keyFile)
+	certPEM, keyPEM, err := generateWith(now, key)
 	if err != nil {
 		return tls.Certificate{}, err
 	}
@@ -134,16 +136,38 @@ func selfSigned(log *slog.Logger, dir string, now time.Time) (tls.Certificate, e
 	if err := os.WriteFile(certFile, certPEM, 0o644); err != nil {
 		return tls.Certificate{}, err
 	}
-	log.Info("made a self-signed certificate", "file", certFile)
+	log.Info("made a self-signed certificate", "file", certFile, "same_key", key != nil)
 	return tls.X509KeyPair(certPEM, keyPEM)
 }
 
-// generate makes a two-year ECDSA certificate for this machine's names and
-// addresses.
-func generate(now time.Time) (certPEM, keyPEM []byte, err error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+// readKey is the ECDSA key in file, nil when there is none.
+func readKey(file string) *ecdsa.PrivateKey {
+	b, err := os.ReadFile(file)
 	if err != nil {
-		return nil, nil, err
+		return nil
+	}
+	block, _ := pem.Decode(b)
+	if block == nil {
+		return nil
+	}
+	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil
+	}
+	key, _ := k.(*ecdsa.PrivateKey)
+	return key
+}
+
+// generate makes a two-year ECDSA certificate for this machine's names and
+// addresses, with a new key.
+func generate(now time.Time) (certPEM, keyPEM []byte, err error) { return generateWith(now, nil) }
+
+// generateWith is generate with key, or a new key when it is nil.
+func generateWith(now time.Time, key *ecdsa.PrivateKey) (certPEM, keyPEM []byte, err error) {
+	if key == nil {
+		if key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
+			return nil, nil, err
+		}
 	}
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	if err != nil {
@@ -198,9 +222,12 @@ func Covers(cfg *tls.Config, host string) bool {
 }
 
 // Managed serves the certificate byonasd gets from Let's Encrypt, in dir,
-// once it is there, and the self-signed one in selfDir until then. covers
-// says whether the managed certificate is valid for a host: only then does
-// byonas-web offer passkeys.
+// once it is there, for the name it is for; the self-signed one in selfDir
+// until then, and always to whoever comes by another name or an address.
+// So a backup agent that pinned the self-signed certificate keeps reaching
+// byonas after Let's Encrypt came. covers says whether the managed
+// certificate is valid for a host: only then does byonas-web offer
+// passkeys.
 func Managed(log *slog.Logger, dir, selfDir string) (cfg *tls.Config, covers func(host string) bool, err error) {
 	self, err := SelfSigned(log, selfDir)
 	if err != nil {
@@ -213,7 +240,7 @@ func Managed(log *slog.Logger, dir, selfDir string) (cfg *tls.Config, covers fun
 	}
 	cfg = base()
 	cfg.GetCertificate = func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
-		if c := managed(h); c != nil {
+		if c := managed(h); c != nil && h.ServerName != "" && (c.Leaf == nil || c.Leaf.VerifyHostname(h.ServerName) == nil) {
 			return c, nil
 		}
 		return &self.Certificates[0], nil

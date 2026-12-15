@@ -219,6 +219,30 @@ type CheckinResponse struct {
 	// when byonas does not say (an older byonas, or byonasd not
 	// answering), empty for none.
 	Syncs []Sync `json:"syncs"`
+	// TLS is how the agent knows byonas and the backup server now: nil
+	// when byonas does not say.
+	TLS *TLS `json:"tls,omitempty"`
+}
+
+// TLS goes with every check-in, so a renewed self-signed certificate, or
+// one from Let's Encrypt, reaches the agent while it still trusts byonas.
+type TLS struct {
+	// Fingerprint is the SHA-256 of the certificate byonas-web serves at
+	// the address the agent uses, KeyPin that of its public key (the
+	// DER SubjectPublicKeyInfo); both "" when the system trusts it.
+	Fingerprint string `json:"fingerprint,omitempty"`
+	KeyPin      string `json:"key_pin,omitempty"`
+	// Repo is the backup server's certificate; nil when byonas cannot
+	// tell, and the agent keeps what it has.
+	Repo *RepoTLS `json:"repo,omitempty"`
+}
+
+// RepoTLS is the certificate restic checks the backup server by: the
+// self-signed one in Certificate, or "" when it has one from Let's Encrypt
+// for Host.
+type RepoTLS struct {
+	Certificate string `json:"certificate,omitempty"`
+	Host        string `json:"host,omitempty"`
 }
 
 // Sync is a folder on the machine kept the same as a folder on the NAS.

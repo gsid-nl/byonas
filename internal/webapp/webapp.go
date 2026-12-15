@@ -4,6 +4,7 @@
 package webapp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -56,6 +58,8 @@ type app struct {
 	agents      *agentStore
 	// certFingerprint is the SHA-256 of the certificate served for a host.
 	certFingerprint func(host string) string
+	certKeyPin      func(host string) string
+	repoTLS         repoTLSCache
 	agentDir        string
 	// agentHashes: the sha256 of each agent build, by file name, kept
 	// while its size and time stay the same.
@@ -84,6 +88,12 @@ type Options struct {
 	// CertFingerprint is the SHA-256 (hex) of the certificate served for a
 	// host name, for agents that pin it; nil without TLS.
 	CertFingerprint func(host string) string
+	// CertKeyPin is the SHA-256 (hex) of the public key of that
+	// certificate, which a renewed self-signed certificate keeps.
+	CertKeyPin func(host string) string
+	// RepoCert is the backup server's certificate (PEM); "" without one.
+	// Default: the one byonasd gives the server (backup.TLSDir).
+	RepoCert string
 	// AgentDir holds the byonas-agent builds the Backups page offers.
 	AgentDir string
 }
@@ -114,6 +124,8 @@ func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (h
 		agents:      openAgents(log, opts.AgentFile),
 
 		certFingerprint: opts.CertFingerprint,
+		certKeyPin:      opts.CertKeyPin,
+		repoTLS:         repoTLSCache{file: cmp.Or(opts.RepoCert, filepath.Join(backup.TLSDir, "cert.pem"))},
 		agentDir:        opts.AgentDir,
 		agentVersion:    version.Version,
 	}

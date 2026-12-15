@@ -1,8 +1,14 @@
 package agent
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -59,15 +65,75 @@ func TestSummary(t *testing.T) {
 	}
 }
 
-func TestPinned(t *testing.T) {
-	cert := []byte("certificate bytes")
-	sum := sha256.Sum256(cert)
-	fp := hex.EncodeToString(sum[:])
-	if err := pinned(fp)([][]byte{cert}, nil); err != nil {
-		t.Errorf("right certificate refused: %v", err)
+// selfSignedDER is a self-signed certificate for key.
+func selfSignedDER(t *testing.T, key *ecdsa.PrivateKey, serial int64) []byte {
+	t.Helper()
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: "nas"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if pinned(fp)([][]byte{[]byte("another")}, nil) == nil {
-		t.Error("other certificate accepted")
+	return der
+}
+
+// A renewed certificate with the same key passes on the key pin; one with
+// another key does not.
+func TestPinned(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	cert, renewed, foreign := selfSignedDER(t, key, 1), selfSignedDER(t, key, 2), selfSignedDER(t, other, 3)
+	leaf, _ := x509.ParseCertificate(cert)
+	fp, keyPin := hexSum(cert), hexSum(leaf.RawSubjectPublicKeyInfo)
+	for _, c := range []struct {
+		name   string
+		keyPin string
+		der    []byte
+		ok     bool
+	}{
+		{"the paired one", "", cert, true},
+		{"renewed, no key pin yet", "", renewed, false},
+		{"renewed, key pinned", keyPin, renewed, true},
+		{"another key", keyPin, foreign, false},
+	} {
+		if err := pinned(fp, c.keyPin, "nas.example.org")([][]byte{c.der}, nil); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+// An agent without a key pin finds it in the backup server's certificate,
+// which is byonas-web's, and so survives a renewal it heard nothing of.
+func TestKeyOf(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	cert, renewed := selfSignedDER(t, key, 1), selfSignedDER(t, key, 2)
+	certPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}))
+	c := &Config{URL: "https://byonas-dev:8091", Fingerprint: hexSum(cert), Repository: agentproto.Repository{Certificate: certPEM}}
+	tr := client(c).Transport.(*http.Transport)
+	if err := tr.TLSClientConfig.VerifyPeerCertificate([][]byte{renewed}, nil); err != nil {
+		t.Errorf("renewed refused: %v", err)
+	}
+	if keyOf(certPEM, hexSum(renewed)) != "" {
+		t.Error("a key pin from a certificate that is not the pinned one")
+	}
+}
+
+func TestApplyTLS(t *testing.T) {
+	c := &Config{Fingerprint: "aa", Repository: agentproto.Repository{Host: "192.168.1.35", Certificate: "old pem"}}
+	if c.applyTLS(nil) != "" || c.applyTLS(&agentproto.TLS{Fingerprint: "aa"}) != "" {
+		t.Fatal("changed for nothing")
+	}
+	if c.applyTLS(&agentproto.TLS{Fingerprint: "bb", KeyPin: "kk", Repo: &agentproto.RepoTLS{Certificate: "new pem"}}) == "" ||
+		c.Fingerprint != "bb" || c.KeyPin != "kk" || c.Repository.Certificate != "new pem" || c.Repository.Host != "192.168.1.35" {
+		t.Fatalf("renewal: %+v", c)
+	}
+	// Let's Encrypt for the backup server, but its name unknown: keep.
+	if c.applyTLS(&agentproto.TLS{Fingerprint: "bb", KeyPin: "kk", Repo: &agentproto.RepoTLS{}}) != "" {
+		t.Fatalf("dropped the certificate without a name to go to: %+v", c)
+	}
+	if c.applyTLS(&agentproto.TLS{Fingerprint: "bb", KeyPin: "kk", Repo: &agentproto.RepoTLS{Host: "nas.example.org"}}) == "" ||
+		c.Repository.Certificate != "" || c.Repository.Host != "nas.example.org" {
+		t.Fatalf("Let's Encrypt: %+v", c)
 	}
 }
 

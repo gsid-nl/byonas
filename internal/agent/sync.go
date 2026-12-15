@@ -338,7 +338,7 @@ type httpRemote struct {
 }
 
 func newHTTPRemote(cfg *Config, id string) *httpRemote {
-	c := client(cfg.Fingerprint)
+	c := client(cfg)
 	c.Timeout = 0 // a file may take long: syncIdle and syncCall instead
 	return &httpRemote{c: c, base: cfg.URL, token: cfg.Token, id: id}
 }

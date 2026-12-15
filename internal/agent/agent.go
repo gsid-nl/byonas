@@ -15,11 +15,14 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,14 +46,17 @@ const RetryAfter = time.Hour
 // Config is what the agent keeps, in agent.json (mode 0600: it holds the
 // passwords).
 type Config struct {
-	URL         string                `json:"url"`
-	Fingerprint string                `json:"fingerprint,omitempty"`
-	Name        string                `json:"name"`
-	Token       string                `json:"token"`
-	Repository  agentproto.Repository `json:"repository"`
-	Settings    agentproto.Settings   `json:"settings"`
-	Last        *agentproto.Run       `json:"last,omitempty"`
-	LastGood    time.Time             `json:"last_good"`
+	URL         string `json:"url"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// KeyPin is the SHA-256 of the public key of byonas-web's self-signed
+	// certificate: a renewed certificate keeps the key.
+	KeyPin     string                `json:"key_pin,omitempty"`
+	Name       string                `json:"name"`
+	Token      string                `json:"token"`
+	Repository agentproto.Repository `json:"repository"`
+	Settings   agentproto.Settings   `json:"settings"`
+	Last       *agentproto.Run       `json:"last,omitempty"`
+	LastGood   time.Time             `json:"last_good"`
 }
 
 // Dirs are where the agent keeps its files on this system.
@@ -121,37 +127,90 @@ func (c *Config) Save(d Dirs) error {
 		if err := os.WriteFile(d.cert(), []byte(c.Repository.Certificate), 0o644); err != nil {
 			return err
 		}
+	} else {
+		os.Remove(d.cert())
 	}
 	return os.Rename(tmp, d.file())
 }
 
-// client talks to byonas-web. With a fingerprint, the certificate must be
-// exactly that one (a self-signed certificate cannot be checked otherwise);
-// without, it must be one the system trusts.
-func client(fingerprint string) *http.Client {
+// client talks to byonas-web at c.URL. With a fingerprint (a self-signed
+// certificate, which cannot be checked otherwise) the certificate must be
+// that one, or have the pinned key (a renewed one), or be one the system
+// trusts for the name in the URL (Let's Encrypt came); without, it must be
+// one the system trusts.
+func client(c *Config) *http.Client {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if fingerprint != "" {
+	if c.Fingerprint != "" {
 		cfg.InsecureSkipVerify = true
-		cfg.VerifyPeerCertificate = pinned(fingerprint)
+		host := ""
+		if u, err := url.Parse(c.URL); err == nil && net.ParseIP(u.Hostname()) == nil {
+			host = u.Hostname()
+		}
+		keyPin := c.KeyPin
+		if keyPin == "" {
+			keyPin = keyOf(c.Repository.Certificate, c.Fingerprint)
+		}
+		cfg.VerifyPeerCertificate = pinned(c.Fingerprint, keyPin, host)
 	}
 	// Long enough for a check-in byonas holds (agentproto.MaxWait).
 	return &http.Client{Timeout: agentproto.MaxWait + 30*time.Second, Transport: &http.Transport{TLSClientConfig: cfg, Proxy: http.ProxyFromEnvironment}}
 }
 
-// pinned accepts only the certificate with this SHA-256.
-func pinned(fingerprint string) func([][]byte, [][]*x509.Certificate) error {
-	want := strings.ToLower(strings.ReplaceAll(fingerprint, ":", ""))
+// pinned accepts the certificate with this SHA-256, one with the public
+// key keyPin, and one the system trusts for host (unless "").
+func pinned(fingerprint, keyPin, host string) func([][]byte, [][]*x509.Certificate) error {
+	want := normalHex(fingerprint)
 	return func(raw [][]byte, _ [][]*x509.Certificate) error {
 		if len(raw) == 0 {
 			return errors.New("no certificate")
 		}
-		sum := sha256.Sum256(raw[0])
-		if hex.EncodeToString(sum[:]) != want {
-			return fmt.Errorf("the NAS's certificate is not the one paired with (fingerprint %s): pair this machine again if the NAS got a new certificate", want[:16])
+		if hexSum(raw[0]) == want {
+			return nil
 		}
-		return nil
+		leaf, err := x509.ParseCertificate(raw[0])
+		if err != nil {
+			return err
+		}
+		if keyPin != "" && hexSum(leaf.RawSubjectPublicKeyInfo) == normalHex(keyPin) {
+			return nil
+		}
+		if host != "" {
+			inter := x509.NewCertPool()
+			for _, r := range raw[1:] {
+				if c, err := x509.ParseCertificate(r); err == nil {
+					inter.AddCert(c)
+				}
+			}
+			if _, err := leaf.Verify(x509.VerifyOptions{DNSName: host, Intermediates: inter}); err == nil {
+				return nil
+			}
+		}
+		return fmt.Errorf("the NAS's certificate is not the one paired with (fingerprint %s): pair this machine again if the NAS got a new certificate", want[:min(16, len(want))])
 	}
 }
+
+// keyOf is the key pin of the certificate in certPEM when that is the one
+// with fingerprint: the backup server has byonas-web's self-signed
+// certificate, so an agent that never heard of key pins knows the key
+// all the same.
+func keyOf(certPEM, fingerprint string) string {
+	block, _ := pem.Decode([]byte(certPEM))
+	if block == nil || hexSum(block.Bytes) != normalHex(fingerprint) {
+		return ""
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return ""
+	}
+	return hexSum(leaf.RawSubjectPublicKeyInfo)
+}
+
+func hexSum(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func normalHex(s string) string { return strings.ToLower(strings.ReplaceAll(s, ":", "")) }
 
 func post(ctx context.Context, c *http.Client, url, token string, in, out any) error {
 	return postLimit(ctx, c, url, token, in, out, 1<<20)
@@ -223,7 +282,7 @@ func Pair(ctx context.Context, url, code, fingerprint string) (*Config, error) {
 	}
 	var resp agentproto.PairResponse
 	req := agentproto.PairRequest{Code: code, Hostname: hostname(), OS: runtime.GOOS, Version: Version}
-	if err := post(ctx, client(fingerprint), url+agentproto.PairPath, "", req, &resp); err != nil {
+	if err := post(ctx, client(&Config{URL: url, Fingerprint: fingerprint}), url+agentproto.PairPath, "", req, &resp); err != nil {
 		return nil, fmt.Errorf("pairing with %s: %w", url, err)
 	}
 	return &Config{URL: url, Fingerprint: fingerprint, Name: resp.Name, Token: resp.Token, Repository: resp.Repository, Settings: resp.Settings}, nil
@@ -468,10 +527,10 @@ func (a *Agent) checkin(ctx context.Context, waitSeconds int, folders []agentpro
 		req.Restore = &r
 	}
 	req.Syncs = a.syncStates()
-	url, token, fp := a.cfg.URL, a.cfg.Token, a.cfg.Fingerprint
+	cfg := *a.cfg
 	a.mu.Unlock()
 	var resp agentproto.CheckinResponse
-	if err := post(ctx, client(fp), url+agentproto.CheckinPath, token, req, &resp); err != nil {
+	if err := post(ctx, client(&cfg), cfg.URL+agentproto.CheckinPath, cfg.Token, req, &resp); err != nil {
 		return resp, err
 	}
 	a.mu.Lock()
@@ -483,7 +542,40 @@ func (a *Agent) checkin(ctx context.Context, waitSeconds int, folders []agentpro
 		}
 		a.Log.Info("new settings from byonas", "paths", resp.Settings.Paths, "every_hours", resp.Settings.EveryHours)
 	}
+	if changed := a.cfg.applyTLS(resp.TLS); changed != "" {
+		if err := a.cfg.Save(a.Dirs); err != nil {
+			a.Log.Warn("cannot save what byonas says about its certificates", "err", err)
+		}
+		a.Log.Info("took over what byonas says about its certificates", "for", changed)
+	}
 	return resp, nil
+}
+
+// applyTLS takes what byonas says about its certificates: what changed,
+// "" for nothing.
+func (c *Config) applyTLS(t *agentproto.TLS) string {
+	if t == nil {
+		return ""
+	}
+	var changed []string
+	if t.Fingerprint != c.Fingerprint || t.KeyPin != c.KeyPin {
+		// "": byonas-web has a certificate the system trusts for the
+		// name the agent uses.
+		c.Fingerprint, c.KeyPin = t.Fingerprint, t.KeyPin
+		changed = append(changed, "byonas")
+	}
+	if r := t.Repo; r != nil {
+		switch {
+		case r.Certificate != "" && r.Certificate != c.Repository.Certificate:
+			c.Repository.Certificate = r.Certificate
+			changed = append(changed, "backup server")
+		case r.Certificate == "" && r.Host != "" && (c.Repository.Certificate != "" || c.Repository.Host != r.Host):
+			// Let's Encrypt, for the name restic has to use now.
+			c.Repository.Certificate, c.Repository.Host = "", r.Host
+			changed = append(changed, "backup server, now "+r.Host)
+		}
+	}
+	return strings.Join(changed, ", ")
 }
 
 func settingsEqual(a, b agentproto.Settings) bool {

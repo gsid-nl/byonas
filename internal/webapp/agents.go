@@ -796,6 +796,7 @@ func (a *app) agentCheckin(w http.ResponseWriter, r *http.Request) {
 		resp.Syncs = a.syncsFor(r, name)
 	}
 	resp.Update = update
+	resp.TLS = a.agentTLS(r.Context(), hostOnly(r.Host))
 	writeJSON(w, http.StatusOK, resp)
 }
 
