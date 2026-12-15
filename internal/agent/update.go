@@ -109,12 +109,18 @@ func (a *Agent) replace(ctx context.Context, u agentproto.Update, exe string) er
 	// The version before stays next to it, to go back by hand.
 	os.Remove(exe + ".old")
 	if runtime.GOOS == "windows" {
-		// Windows does not replace a running program, but renames it.
-		if err := os.Rename(exe, exe+".old"); err != nil {
+		// Windows does not replace a running program, but renames it;
+		// to another name when the .old before runs still (byonas-agent
+		// tray, started by hand). The service removes those at start.
+		old := exe + ".old"
+		if _, err := os.Stat(old); err == nil {
+			old = fmt.Sprintf("%s.%d.old", exe, a.now().Unix())
+		}
+		if err := os.Rename(exe, old); err != nil {
 			return err
 		}
 		if err := os.Rename(tmp, exe); err != nil {
-			os.Rename(exe+".old", exe)
+			os.Rename(old, exe)
 			return err
 		}
 		return nil

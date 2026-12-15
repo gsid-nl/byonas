@@ -1,0 +1,183 @@
+package agent
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// What byonas-agent status and the tray icon say about a Status.
+
+// Level is how a status, or one line of it, goes: the worst line sets the
+// colour of the tray icon.
+type Level int
+
+const (
+	LevelOK Level = iota
+	// LevelBusy: a backup, restore or sync round runs.
+	LevelBusy
+	// LevelAway: byonas cannot be reached, as on a laptop away from home.
+	LevelAway
+	// LevelWarn: something waits for the person.
+	LevelWarn
+	LevelError
+)
+
+// Line is one thing the status says; Folder, when set, is the folder on
+// the machine it is about.
+type Line struct {
+	Text   string
+	Level  Level
+	Folder string
+}
+
+// StaleBackup is when a backup is overdue enough to warn about: three
+// times the interval, and at least a day.
+func StaleBackup(everyHours int) time.Duration {
+	return max(3*time.Duration(max(everyHours, 1))*time.Hour, 24*time.Hour)
+}
+
+// Lines is what s says, line by line, at now.
+func (s *Status) Lines(now time.Time) []Line {
+	var out []Line
+	add := func(l Level, f string, a ...any) { out = append(out, Line{Text: fmt.Sprintf(f, a...), Level: l}) }
+	if s.Stale {
+		add(LevelError, "The agent does not run: it was last heard of %s", When(s.Written, now))
+	}
+	switch {
+	case s.Unknown:
+		add(LevelError, "byonas does not know this machine any more: pair it again from the Backups page")
+	case s.Unreachable != nil:
+		add(LevelAway, "Cannot reach byonas since %s: %s", When(*s.Unreachable, now), s.Error)
+	}
+
+	switch l := s.Last; {
+	case s.Running != nil:
+		t := fmt.Sprintf("Backing up since %s", When(*s.Running, now))
+		if p := s.Progress; p != nil && p.TotalBytes > 0 {
+			t += fmt.Sprintf(": %.0f%%, %s of %s", p.Percent, Size(p.BytesDone), Size(p.TotalBytes))
+		}
+		add(LevelBusy, "%s", t)
+	case l == nil:
+		add(LevelOK, "No backup yet")
+	case l.Stopped:
+		add(LevelOK, "The last backup was stopped from byonas (%s)", When(l.End, now))
+	case !l.OK:
+		add(LevelError, "The last backup (%s) failed: %s", When(l.End, now), l.Error)
+	default:
+		t := fmt.Sprintf("Last backup %s: %s", When(l.End, now), files(l.FilesNew+l.FilesChanged))
+		if l.Error != "" {
+			t += " (" + l.Error + ")"
+		}
+		add(LevelOK, "%s", t)
+	}
+	if s.Running == nil && s.LastGood != nil && now.Sub(*s.LastGood) > StaleBackup(s.EveryHours) {
+		add(LevelWarn, "No good backup since %s", When(*s.LastGood, now))
+	}
+	if len(s.Paths) > 0 {
+		add(LevelOK, "Backs up %s every %s", strings.Join(s.Paths, ", "), hours(s.EveryHours))
+	}
+
+	if r := s.Restore; r != nil {
+		switch {
+		case r.End == nil:
+			t := "Restoring to " + r.Target
+			if r.Progress != nil && r.Progress.TotalBytes > 0 {
+				t += fmt.Sprintf(": %.0f%%", r.Progress.Percent)
+			}
+			add(LevelBusy, "%s", t)
+		case now.Sub(*r.End) > time.Hour:
+		case r.OK:
+			add(LevelOK, "Restored to %s (%s)", r.Target, When(*r.End, now))
+		default:
+			add(LevelError, "The restore to %s failed: %s", r.Target, r.Error)
+		}
+	}
+
+	for _, f := range s.Syncs {
+		l := Line{Folder: f.Local, Level: LevelOK}
+		switch {
+		case f.Deletes > 0:
+			l.Level, l.Text = LevelWarn, fmt.Sprintf("%s: %d deletes wait until you allow them on the Backups page", f.Local, f.Deletes)
+		case f.Error != "":
+			l.Level, l.Text = LevelError, fmt.Sprintf("%s: the sync fails: %s", f.Local, f.Error)
+		case f.Running != nil:
+			l.Level, l.Text = LevelBusy, f.Local+": syncing"
+		case f.Last == nil:
+			l.Text = f.Local + ": the first sync is to come"
+		default:
+			l.Text = fmt.Sprintf("%s: in sync (last round %s)", f.Local, When(*f.Last, now))
+		}
+		if f.Troubles > 0 && f.Deletes == 0 && f.Error == "" {
+			l.Level = max(l.Level, LevelWarn)
+			l.Text += fmt.Sprintf(" (%s)", plural(f.Troubles, "file", "files")+" could not be synced, see the Backups page")
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// Headline is the status in a few words, with the worst level of its
+// lines: for the tray icon's tooltip and the first line of status.
+func (s *Status) Headline(now time.Time) (Level, string) {
+	lines := s.Lines(now)
+	worst := LevelOK
+	for _, l := range lines {
+		worst = max(worst, l.Level)
+	}
+	if worst == LevelOK {
+		if s.Last != nil && s.Last.OK {
+			return LevelOK, "All is well: last backup " + When(s.Last.End, now)
+		}
+		return LevelOK, "All is well"
+	}
+	for _, l := range lines {
+		if l.Level == worst {
+			return worst, l.Text
+		}
+	}
+	return worst, ""
+}
+
+// When is t for a person: the time today, else the day too.
+func When(t time.Time, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	switch y, m, d := t.Date(); {
+	case y == now.Year() && m == now.Month() && d == now.Day():
+		return t.Format("15:04")
+	case y == now.Year():
+		return t.Format("Mon 2 Jan 15:04")
+	default:
+		return t.Format("2 Jan 2006 15:04")
+	}
+}
+
+// Size is n bytes for a person.
+func Size(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+func files(n int) string { return plural(n, "file", "files") + " new or changed" }
+
+func plural(n int, one, more string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, more)
+}
+
+func hours(n int) string {
+	if n <= 1 {
+		return "hour"
+	}
+	return fmt.Sprintf("%d hours", n)
+}

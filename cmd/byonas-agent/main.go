@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -31,12 +33,19 @@ const usage = `byonas-agent backs up this machine to a NAS with byonas.
         only pair: write the config, start nothing
   byonas-agent run       check in with byonas and back up when due (the service)
   byonas-agent backup    back up once now, in the foreground
-  byonas-agent status    what this machine backs up and how the last backup went
+  byonas-agent status [-json]
+        how the backups and folder syncs of this machine go (any user)
+  byonas-agent tray      the tray icon, which also says when something needs you
   byonas-agent uninstall stop and remove the service; the backups on the NAS stay
   byonas-agent version
 `
 
 func main() {
+	// byonas-agent-tray.exe, from the Run key, is the tray (see
+	// tray_windows.go).
+	if len(os.Args) == 1 && strings.HasPrefix(strings.ToLower(filepath.Base(os.Args[0])), "byonas-agent-tray") {
+		os.Args = append(os.Args, "tray")
+	}
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -59,8 +68,10 @@ func main() {
 		}
 	case "backup":
 		err = backupOnce(ctx, log, dirs)
+	case "tray":
+		err = tray(ctx, dirs)
 	case "status":
-		err = status(os.Stdout, dirs)
+		err = status(os.Stdout, dirs, os.Args[2:])
 	case "uninstall":
 		err = uninstall(ctx)
 	case "version":
@@ -118,6 +129,7 @@ func runAgent(ctx context.Context, log *slog.Logger, dirs agent.Dirs) error {
 	if err != nil {
 		return err
 	}
+	ensureTray(log)
 	log.Info("byonas-agent started", "version", agent.Version, "restic", restic)
 	return a.Run(ctx)
 }
@@ -150,20 +162,43 @@ func backupOnce(ctx context.Context, log *slog.Logger, dirs agent.Dirs) error {
 	return nil
 }
 
-func status(w io.Writer, dirs agent.Dirs) error {
-	cfg, err := agent.Load(dirs)
-	if err != nil {
-		return err
+func status(w io.Writer, dirs agent.Dirs, args []string) error {
+	fs := flag.NewFlagSet("status", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "print what the service wrote, as JSON")
+	fs.Parse(args)
+	s, err := agent.ReadStatus(dirs)
+	if err == nil && s.Stale {
+		err = fmt.Errorf("%w: it last wrote its status %s", agent.ErrNoStatus, agent.When(s.Written, time.Now()))
 	}
-	fmt.Fprintf(w, "Machine %s, paired with %s\n", cfg.Name, cfg.URL)
-	fmt.Fprintf(w, "Backs up %v every %d hours, without %v\n", cfg.Settings.Paths, cfg.Settings.EveryHours, cfg.Settings.Excludes)
-	switch l := cfg.Last; {
-	case l == nil:
-		fmt.Fprintln(w, "No backup yet")
-	case l.OK:
-		fmt.Fprintf(w, "Last backup %s: %d files new, %d changed, %d bytes added\n", l.End.Local().Format(time.DateTime), l.FilesNew, l.FilesChanged, l.DataAdded)
-	default:
-		fmt.Fprintf(w, "Last backup %s failed: %s\n", l.End.Local().Format(time.DateTime), l.Error)
+	if err != nil {
+		if !errors.Is(err, agent.ErrNoStatus) {
+			return err
+		}
+		// What the config says, for root.
+		if cfg, cerr := agent.Load(dirs); cerr == nil && !*asJSON {
+			fmt.Fprintf(w, "%s, backs up to %s\n", cfg.Name, cfg.URL)
+			if l := cfg.Last; l != nil {
+				if l.OK {
+					fmt.Fprintf(w, "Last backup %s\n", agent.When(l.End, time.Now()))
+				} else {
+					fmt.Fprintf(w, "The last backup (%s) failed: %s\n", agent.When(l.End, time.Now()), l.Error)
+				}
+			}
+		}
+		return fmt.Errorf("%w (%s)", err, startHint)
+	}
+	if *asJSON {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(s)
+	}
+	now := time.Now()
+	fmt.Fprintf(w, "%s, backs up to %s (agent %s)\n", s.Name, s.URL, s.Version)
+	if level, head := s.Headline(now); level == agent.LevelOK {
+		fmt.Fprintln(w, head)
+	}
+	for _, l := range s.Lines(now) {
+		fmt.Fprintf(w, "  %s\n", l.Text)
 	}
 	return nil
 }

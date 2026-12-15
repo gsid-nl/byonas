@@ -81,6 +81,9 @@ func TestOutputProgress(t *testing.T) {
 }
 
 func TestLastLine(t *testing.T) {
+	if got := lastLine(`{"message_type":"exit_error","code":1,"message":"Fatal: unable to save snapshot: context canceled"}`, nil); got != "Fatal: unable to save snapshot: context canceled" {
+		t.Errorf("json: %q", got)
+	}
 	if got := lastLine("repository opened\n\x1b[2Ksignal interrupt received, cleaning up\n", nil); got != "signal interrupt received, cleaning up" {
 		t.Errorf("lastLine = %q", got)
 	}

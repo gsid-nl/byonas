@@ -113,7 +113,10 @@ func install(ctx context.Context, dirs agent.Dirs, args []string) error {
 	if err := s.Start(); err != nil {
 		return err
 	}
+	ensureTray(slog.Default())
+	startTray()
 	fmt.Println("byonas-agent runs as a service now (Get-Service byonas-agent). The first backup starts within a minute.")
+	fmt.Println("The tray icon (in the notification area) says how it goes, and starts at every login.")
 	return nil
 }
 
@@ -155,6 +158,8 @@ func uninstall(ctx context.Context) error {
 	if err := s.Delete(); err != nil {
 		return err
 	}
+	// A tray that runs sees this and ends.
+	removeTray()
 	fmt.Printf("The service is removed. The program stays in %s and the config in %s; the backups stay on the NAS.\n", installDir(), agent.SystemDirs().Config)
 	return nil
 }
@@ -227,3 +232,5 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 		}
 	}
 }
+
+const startHint = "Start-Service byonas-agent, in PowerShell as Administrator"

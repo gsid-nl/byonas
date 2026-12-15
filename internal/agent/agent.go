@@ -58,6 +58,9 @@ type Dirs struct {
 	Config string // agent.json, nas.pem
 	Cache  string // restic's cache
 	State  string // what folder sync keeps between rounds
+	// Status is where the service writes status.json, for every user
+	// on the machine to read; empty: nowhere.
+	Status string
 }
 
 // SystemDirs are the folders of the agent as a system service.
@@ -69,12 +72,13 @@ func SystemDirs() Dirs {
 			base = `C:\ProgramData`
 		}
 		return Dirs{Config: filepath.Join(base, "byonas-agent"), Cache: filepath.Join(base, "byonas-agent", "cache"),
-			State: filepath.Join(base, "byonas-agent", "state")}
+			State: filepath.Join(base, "byonas-agent", "state"), Status: filepath.Join(base, "byonas-agent", "status")}
 	case "darwin":
 		return Dirs{Config: "/Library/Application Support/byonas-agent", Cache: "/Library/Caches/byonas-agent",
-			State: "/Library/Application Support/byonas-agent/state"}
+			State: "/Library/Application Support/byonas-agent/state", Status: "/var/run/byonas-agent"}
 	default:
-		return Dirs{Config: "/etc/byonas-agent", Cache: "/var/cache/byonas-agent", State: "/var/lib/byonas-agent"}
+		return Dirs{Config: "/etc/byonas-agent", Cache: "/var/cache/byonas-agent", State: "/var/lib/byonas-agent",
+			Status: "/run/byonas-agent"}
 	}
 }
 
@@ -249,6 +253,13 @@ type Agent struct {
 	// updateFailed is the version an update to failed, at updateFailedAt.
 	updateFailed   string
 	updateFailedAt time.Time
+	// For status.json: when the agent started, and how the check-ins
+	// go (see reach).
+	started     time.Time
+	reached     *time.Time
+	unreachable *time.Time
+	reachErr    string
+	unknown     bool
 }
 
 // Features are what this agent tells byonas it can do.
@@ -267,7 +278,7 @@ func New(log *slog.Logger, d Dirs, restic string) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{Dirs: d, Restic: restic, Log: log, cfg: cfg, now: time.Now, wake: make(chan struct{}, 1)}, nil
+	return &Agent{Dirs: d, Restic: restic, Log: log, cfg: cfg, now: time.Now, wake: make(chan struct{}, 1), started: time.Now()}, nil
 }
 
 // wakeUp cuts a held check-in short.
@@ -301,6 +312,21 @@ func due(now time.Time, s agentproto.Settings, lastGood time.Time, last *agentpr
 // byonas-web (a laptop away from home) nothing starts: the backup could not
 // reach the NAS either.
 func (a *Agent) Run(ctx context.Context) error {
+	// status.json goes when the service stops, not when it restarts as
+	// a new version: that one writes it again.
+	sctx, stopStatus := context.WithCancel(ctx)
+	statusDone := make(chan struct{})
+	go func() {
+		a.statusLoop(sctx)
+		close(statusDone)
+	}()
+	defer func() {
+		stopStatus()
+		<-statusDone
+		if ctx.Err() != nil && a.Dirs.Status != "" {
+			os.Remove(StatusFile(a.Dirs))
+		}
+	}()
 	done := make(chan struct{}, 1)
 	var folders []agentproto.Folder
 	pause := time.Duration(0)
@@ -352,6 +378,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		var he *HTTPError
 		switch {
 		case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
+			a.mu.Lock()
+			a.reach(err, true)
+			a.mu.Unlock()
 			a.Log.Error("byonas does not know this machine (any more)", "err", err)
 			pause = 10 * time.Minute
 			continue
@@ -359,10 +388,16 @@ func (a *Agent) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return nil
 			}
+			a.mu.Lock()
+			a.reach(err, false)
+			a.mu.Unlock()
 			a.Log.Warn("cannot reach byonas", "err", err)
 			pause = agentproto.CheckinEvery
 			continue
 		}
+		a.mu.Lock()
+		a.reach(nil, false)
+		a.mu.Unlock()
 		folders = nil
 		a.mu.Lock()
 		update := a.canUpdate(resp.Update)
@@ -624,6 +659,13 @@ func lastLine(stderr string, err error) string {
 	lines := strings.Split(strings.TrimSpace(terminalCodes.ReplaceAllString(stderr, "")), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		if l := strings.TrimSpace(lines[i]); l != "" {
+			// With --json, restic says why it ended as JSON too.
+			var m struct {
+				Message string `json:"message"`
+			}
+			if strings.HasPrefix(l, "{") && json.Unmarshal([]byte(l), &m) == nil && m.Message != "" {
+				return m.Message
+			}
 			return l
 		}
 	}

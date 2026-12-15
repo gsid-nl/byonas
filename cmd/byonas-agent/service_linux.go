@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 
 	"github.com/gsid-nl/byonas/internal/agent"
 )
@@ -68,7 +69,10 @@ func install(ctx context.Context, dirs agent.Dirs, args []string) error {
 			return fmt.Errorf("systemctl %v: %s", c, out)
 		}
 	}
-	fmt.Println("byonas-agent runs as a service now (systemctl status byonas-agent). The first backup starts within a minute.")
+	fmt.Println("byonas-agent runs as a service now (byonas-agent status says how it goes). The first backup starts within a minute.")
+	if fi, err := os.Stat(filepath.Dir(autostartFile)); err == nil && fi.IsDir() {
+		fmt.Println("The tray icon starts at your next login; to see it now, run byonas-agent tray as yourself.")
+	}
 	return nil
 }
 
@@ -77,6 +81,8 @@ func uninstall(ctx context.Context) error {
 	if err := os.Remove(unitFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	// A tray that runs sees this and ends.
+	removeTray()
 	exec.CommandContext(ctx, "systemctl", "daemon-reload").Run()
 	fmt.Println("The service is removed. The config stays in", agent.SystemDirs().Config, "and the backups stay on the NAS.")
 	return nil
@@ -84,3 +90,5 @@ func uninstall(ctx context.Context) error {
 
 // runService: on Linux systemd runs the agent as a plain program.
 func runService(*slog.Logger, agent.Dirs) (bool, error) { return false, nil }
+
+const startHint = "sudo systemctl start byonas-agent"

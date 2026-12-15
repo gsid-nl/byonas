@@ -20,3 +20,5 @@ func uninstall(ctx context.Context) error {
 }
 
 func runService(*slog.Logger, agent.Dirs) (bool, error) { return false, nil }
+
+const startHint = "start it with byonas-agent run"

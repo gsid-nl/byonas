@@ -236,8 +236,8 @@ server's. A server set up by hand is shown, not changed.
 
 ## byonas-agent
 
-byonas-agent runs on the machines that back up (Linux for now; Windows and macOS follow). The .deb
-carries it for amd64 and arm64 in `/usr/share/byonas/agent`, and byonas-web serves it at
+byonas-agent runs on the machines that back up: Linux and Windows (macOS follows). The .deb carries
+it for Linux amd64 and arm64 and Windows amd64 in `/usr/share/byonas/agent`, and byonas-web serves it at
 `/agent/<file>`; the Backups page shows the commands with its SHA-256, a one-time pairing code
 (valid for an hour) and, for a self-signed certificate, the fingerprint the agent pins.
 `byonas-agent install` pairs: byonas-web makes the machine's account and repository and gives the
@@ -251,7 +251,25 @@ now", "Stop" and the folder tree reach it within a second (an older agent checks
 For the tree the agent lists the subfolders of the folder that is opened: names only. It runs
 `restic backup` when one is due, or at once after "Back up now", and only when it reaches the NAS;
 "Stop" interrupts restic, which keeps what it sent for the next backup. restic is the system's (`apt
-install restic`) or one next to the agent.
+install restic`) or one next to the agent. On Windows the agent is the service `byonas-agent`
+(LocalSystem, below normal priority) in `Program Files\byonas-agent`, with its config in
+`ProgramData\byonas-agent` for SYSTEM and the Administrators only; it fetches its own restic, and
+backs up from a shadow copy (VSS), so open files are read as they were at one moment.
+
+The service writes how it goes to `status.json` (`/run/byonas-agent` on Linux,
+`ProgramData\byonas-agent\status` on Windows) every two seconds when something changed and at
+least every minute: whether it reaches byonas, the backup that runs and the last one, a restore,
+and every synced folder. Every user on the machine may read it, so it holds no passwords and no
+names of the files being backed up. `byonas-agent status` prints it for anyone (`-json` as it is);
+a file older than three minutes means the service does not run. `byonas-agent tray` is the icon in
+the notification area of the person at the machine, started at login (`/etc/xdg/autostart` on
+Linux, the Run key of the machine on Windows, both written by the service): its colour is the
+worst of the status (green, blue while busy, grey away from home, amber when something waits,
+red when something failed), its menu says it line by line, and it notifies when a backup fails, a
+restore ends, deletes wait to be allowed, both sides changed a file, a sync keeps failing or the
+service is gone. On Windows the tray is `byonas-agent-tray.exe`, a copy of the agent the service
+makes with its header marked as a windowed program, so no console window opens; when the agent
+updates itself, the tray sees the new version in `status.json` and starts the new copy.
 
 ## Getting files back
 
