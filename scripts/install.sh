@@ -1,7 +1,8 @@
 #!/bin/sh
-# Installs byonas: checks that it can run on this machine, then downloads
-# the newest release from GitHub, checks it against the release's SHA256SUMS
-# and installs it with apt.
+# Installs byonas: checks that it can run on this machine (Debian 13, or
+# Raspberry Pi OS based on it, on amd64 or arm64), then downloads the newest
+# release from GitHub, checks it against the release's SHA256SUMS and
+# installs it with apt.
 #
 #   curl -fsSL https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
 #   wget -qO- https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
@@ -65,11 +66,20 @@ else
 fi
 
 arch=$(dpkg --print-architecture 2>/dev/null || echo unknown)
-if [ "$arch" = amd64 ]; then
-	ok "amd64"
-else
-	fail "byonas is built for amd64 only; this is $arch"
-fi
+case $arch in
+amd64 | arm64) ok "$arch" ;;
+*) fail "byonas is built for amd64 and arm64; this is $arch" ;;
+esac
+model=$(tr -d '\000' </proc/device-tree/model 2>/dev/null || true)
+case $model in
+"Raspberry Pi"*)
+	if grep -rqs archive.raspberrypi.com /etc/apt/sources.list /etc/apt/sources.list.d/; then
+		ok "$model, Raspberry Pi OS"
+	else
+		ok "$model"
+	fi
+	;;
+esac
 
 if [ -d /run/systemd/system ]; then
 	ok "systemd runs"
@@ -170,10 +180,10 @@ else
 	base=https://github.com/$REPO/releases/latest/download
 fi
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || die "could not download $base/SHA256SUMS; is the internet reachable?"
-deb=$(awk '$2 ~ /^byonas_.*_amd64\.deb$/ { print $2; exit }' "$tmp/SHA256SUMS")
-[ -n "$deb" ] || die "the release lists no byonas package in SHA256SUMS"
+deb=$(awk -v want="_$arch.deb" '$2 ~ /^byonas_/ && substr($2, length($2) - length(want) + 1) == want { print $2; exit }' "$tmp/SHA256SUMS")
+[ -n "$deb" ] || die "the release has no byonas package for $arch in SHA256SUMS"
 version=${deb#byonas_}
-version=${version%_amd64.deb}
+version=${version%_"$arch".deb}
 if [ -n "$current" ] && dpkg --compare-versions "$current" ge "$version"; then
 	ok "byonas $version; $current is installed, and that is not older"
 	deb=
@@ -238,8 +248,13 @@ if [ "$zfs" = yes ]; then
 	echo "Installing ZFS (5 to 10 minutes: the module is built for this kernel)"
 	kernel=$(uname -r)
 	pkgs="linux-headers-$kernel zfs-dkms zfsutils-linux"
-	# The headers of the kernels to come, so the module is built for them too.
-	case $kernel in *+deb13-*) pkgs="$pkgs linux-headers-${kernel#*+deb13-}" ;; esac
+	# The headers of the kernels to come, so the module is built for them
+	# too: Debian's (6.12.57+deb13-amd64) and the Raspberry Pi's
+	# (6.12.47+rpt-rpi-2712).
+	case $kernel in
+	*+deb13-*) pkgs="$pkgs linux-headers-${kernel#*+deb13-}" ;;
+	*+rpt-*) pkgs="$pkgs linux-headers-${kernel#*+rpt-}" ;;
+	esac
 	[ -z "$secureboot" ] || pkgs="$pkgs mokutil"
 	# shellcheck disable=SC2086
 	run_apt "apt could not install ZFS" install $pkgs

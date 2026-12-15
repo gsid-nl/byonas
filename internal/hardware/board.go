@@ -9,7 +9,8 @@ import (
 // Board is the machine itself, from the firmware's DMI table: its maker
 // and model, the firmware, and the memory slots with what is in them.
 // Read without dmidecode: /sys/class/dmi/id, and the MEMORY_* properties
-// udev takes from the table. The serial numbers are left out.
+// udev takes from the table. The serial numbers are left out. An ARM board
+// has no DMI table: only its name, from the device tree.
 type Board struct {
 	Vendor   string `json:"vendor,omitempty"`
 	Name     string `json:"name,omitempty"`
@@ -78,6 +79,11 @@ func (r *Reader) readBoard() *Board {
 		if d, err := time.Parse("01/02/2006", r.dmi("bios_date")); err == nil {
 			b.BIOS += " (" + d.Format("2006-01-02") + ")"
 		}
+	}
+	if b.Name == "" {
+		// An ARM board has no DMI table: its device tree names it,
+		// "Raspberry Pi 5 Model B Rev 1.0".
+		b.Name = strings.TrimSpace(strings.TrimRight(r.read("sys/firmware/devicetree/base/model"), "\x00"))
 	}
 	b.AssetTag = r.dmi("chassis_asset_tag")
 	if b.AssetTag == "" {

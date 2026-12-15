@@ -4,8 +4,10 @@
 #
 # VERSION defaults to the tag on HEAD; between tags it is the last tag with
 # +git<date>.<commit> (0.1.0+git...), which dpkg sorts after that release and
-# before the next one, or 0.0.0~git... before the first tag. ARCH is a Debian architecture that Go knows by the same name (amd64,
-# arm64); byonasd uses cgo for PAM, so ARCH must be this machine's.
+# before the next one, or 0.0.0~git... before the first tag. ARCH is a Debian
+# architecture that Go knows by the same name (amd64, arm64); byonasd uses cgo
+# for PAM, so another ARCH than this machine's needs a C cross compiler for it
+# in CC, such as aarch64-linux-gnu-gcc (package gcc-aarch64-linux-gnu).
 set -eu
 umask 022
 cd "$(dirname "$0")/.."
@@ -34,8 +36,8 @@ rm -rf "$root"
 mkdir -p "$root/DEBIAN" "$root/usr/sbin" "$root/usr/bin" "$root/etc/pam.d" \
 	"$root/usr/lib/systemd/system" "$root/usr/share/doc/byonas"
 
-if [ "$arch" != "$(go env GOARCH)" ]; then
-	echo "byonasd needs cgo (PAM): build $arch on an $arch machine" >&2
+if [ "$arch" != "$(go env GOARCH)" ] && [ -z "${CC:-}" ]; then
+	echo "byonasd needs cgo (PAM): build $arch on an $arch machine, or give a C cross compiler for $arch in CC" >&2
 	exit 1
 fi
 # Every program knows the version it was built as.

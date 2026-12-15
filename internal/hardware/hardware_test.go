@@ -94,6 +94,24 @@ func TestCPU(t *testing.T) {
 	if c.Temp == nil || *c.Temp != 61.5 || c.High != 95 || c.Sensor != "k10temp Tctl" || c.MHz != 2000 || c.Usage != nil {
 		t.Errorf("amd %+v", c)
 	}
+
+	// A Raspberry Pi 5: no model name, the core from implementer and
+	// part, and the board's name only when the core is unknown.
+	core := func(part string) string {
+		return "processor\t: 0\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU part\t: " + part + "\n\n"
+	}
+	pi := "\nRevision\t: d04170\nModel\t\t: Raspberry Pi 5 Model B Rev 1.0\n"
+	for cpuinfo, want := range map[string]string{
+		core("0xd0b") + core("0xd0b") + pi: "Arm Cortex-A76",
+		core("0xd0b") + core("0xd05") + pi: "Arm Cortex-A76 + Cortex-A55",
+		core("0xfff") + pi:                 "Raspberry Pi 5 Model B Rev 1.0",
+	} {
+		root = t.TempDir()
+		write(t, root, map[string]string{"proc/cpuinfo": cpuinfo})
+		if c := (&Reader{Root: root, run: noRun}).Read(context.Background()).CPU; c.Model != want {
+			t.Errorf("arm model %q, want %q", c.Model, want)
+		}
+	}
 }
 
 func noRun(context.Context, string, ...string) ([]byte, error) { return nil, os.ErrNotExist }
@@ -181,6 +199,25 @@ func TestGPUs(t *testing.T) {
 	if n.Name != "NVIDIA GeForce RTX 5060 Ti" || n.Driver != "nvidia" || n.Render != "/dev/dri/renderD129" || n.Usage == nil || *n.Usage != 3 ||
 		n.MemTotal != 16311<<20 || n.Power != nil || n.MHz != 210 || n.MaxMHz != 3090 {
 		t.Errorf("nvidia %+v", n)
+	}
+
+	// A Raspberry Pi 5: V3D in the SoC renders, vc4 only drives the display.
+	root = t.TempDir()
+	v3d, vc4 := "sys/devices/platform/axi/1002000000.v3d", "sys/devices/platform/axi/107c500000.display"
+	write(t, root, map[string]string{
+		v3d + "/of_node/compatible":         "brcm,2712-v3d\x00brcm,2711-v3d\x00",
+		v3d + "/drm/renderD128/dev":         "226:128\n",
+		vc4 + "/of_node/compatible":         "brcm,bcm2712d0-vc6\x00",
+		"sys/bus/platform/drivers/v3d/bind": "",
+		"sys/class/drm/card0/dev":           "226:0\n",
+		"sys/class/drm/card1/dev":           "226:1\n",
+	})
+	link(v3d, "sys/class/drm/card0/device")
+	link(vc4, "sys/class/drm/card1/device")
+	link("sys/bus/platform/drivers/v3d", v3d+"/driver")
+	gpus = (&Reader{Root: root, run: noRun}).Read(context.Background()).GPUs
+	if len(gpus) != 1 || gpus[0] != (GPU{Name: "VideoCore V3D", Vendor: "Broadcom", Driver: "v3d", Slot: "1002000000.v3d", Render: "/dev/dri/renderD128"}) {
+		t.Errorf("pi gpus %+v", gpus)
 	}
 
 	names := parsePCIIDs([]byte(pciIDs))
@@ -280,7 +317,13 @@ func TestBoard(t *testing.T) {
 		b.Slots != 2 || b.MaxMemory != 64<<30 || len(b.Modules) != 2 || b.Modules[1] != want {
 		t.Errorf("board %+v", b)
 	}
-	// No DMI at all (a VM without it, an ARM board): nothing, no error.
+	// An ARM board: its name from the device tree, nothing else.
+	root = t.TempDir()
+	write("sys/firmware/devicetree/base/model", "Raspberry Pi 5 Model B Rev 1.0\x00")
+	if b := (&Reader{Root: root}).board(); b.Name != "Raspberry Pi 5 Model B Rev 1.0" || b.Vendor != "" || len(b.Modules) != 0 {
+		t.Errorf("device tree board %+v", b)
+	}
+	// No DMI at all (a VM without it): nothing, no error.
 	if b := (&Reader{Root: t.TempDir()}).board(); b.Name != "" || len(b.Modules) != 0 || b.Slots != 0 {
 		t.Errorf("empty board %+v", b)
 	}

@@ -6,28 +6,43 @@
 #   scripts/dev-vm.sh create    download Debian 13, build the VM, wait until the pool is up
 #   scripts/dev-vm.sh start     start it again (after stop or a host reboot)
 #   scripts/dev-vm.sh wait      wait until SSH answers and the pool is imported
-#   scripts/dev-vm.sh deploy    make deb, install it in the VM
+#   scripts/dev-vm.sh deploy [deb]  make deb (or take this one), install it in the VM
 #   scripts/dev-vm.sh ssh [cmd] log in (user dev, passwordless sudo; set its
 #                               byonas password with: ssh sudo passwd dev)
 #   scripts/dev-vm.sh status    running or not, and the pool
 #   scripts/dev-vm.sh stop      shut it down
 #   scripts/dev-vm.sh destroy   stop and delete the VM (the downloaded image stays)
 #
-# Needs qemu-system-x86_64, qemu-img, genisoimage, ssh and access to /dev/kvm.
+# Needs qemu-system-x86_64, qemu-img, genisoimage, ssh and access to /dev/kvm;
+# for BYONAS_VM_ARCH=arm64 qemu-system-aarch64 and qemu-efi-aarch64 instead
+# of KVM. deploy builds the .deb for this machine; deploy FILE installs that
+# .deb instead, such as an arm64 one from the release workflow's artifacts.
 # Plain QEMU with user networking: no libvirt, no root. The VM is only
 # reachable from this machine: SSH on 127.0.0.1:$SSH_PORT, and byonas-web
 # (its port 8443) on https://localhost:$WEB_PORT while the VM runs.
 set -eu
 
-VM_DIR=${BYONAS_VM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/byonas-dev-vm}
+# BYONAS_VM_ARCH=arm64 makes a second VM, emulated (no KVM for ARM on a PC,
+# so it is slow), with its own folder and ports: for byonas on ARM, such as
+# a Raspberry Pi.
+ARCH=${BYONAS_VM_ARCH:-amd64}
+case $ARCH in
+amd64) suffix= ssh_port=2299 web_port=8091 ;;
+arm64) suffix=-arm64 ssh_port=2298 web_port=8092 ;;
+*)
+	echo "dev-vm: BYONAS_VM_ARCH is amd64 or arm64" >&2
+	exit 1
+	;;
+esac
+VM_DIR=${BYONAS_VM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/byonas-dev-vm$suffix}
 CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/byonas
-SSH_PORT=${BYONAS_VM_SSH_PORT:-2299}
-WEB_PORT=${BYONAS_VM_WEB_PORT:-8091}
+SSH_PORT=${BYONAS_VM_SSH_PORT:-$ssh_port}
+WEB_PORT=${BYONAS_VM_WEB_PORT:-$web_port}
 MEMORY=${BYONAS_VM_MEMORY:-3072}
 CPUS=${BYONAS_VM_CPUS:-4}
 
 IMAGE_URL=https://cloud.debian.org/images/cloud/trixie/latest
-IMAGE=debian-13-genericcloud-amd64.qcow2
+IMAGE=debian-13-genericcloud-$ARCH.qcow2
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 
 die() {
@@ -95,7 +110,7 @@ write_files:
       fi
       apt-get update
       apt-get -y full-upgrade
-      apt-get -y install linux-headers-cloud-amd64 zfs-dkms zfsutils-linux smartmontools docker.io docker-compose nfs-kernel-server samba samba-vfs-modules msmtp-mta bsd-mailx
+      apt-get -y install linux-headers-cloud-\$(dpkg --print-architecture) zfs-dkms zfsutils-linux smartmontools docker.io docker-compose nfs-kernel-server samba samba-vfs-modules msmtp-mta bsd-mailx
       systemctl enable byonas-devpool.service
   - path: /usr/local/sbin/byonas-devpool
     permissions: "0755"
@@ -126,14 +141,18 @@ EOF
 
 cmd_create() {
 	[ ! -e "$VM_DIR/disk.qcow2" ] || die "$VM_DIR already holds a VM; destroy it first"
-	[ -w /dev/kvm ] || die "no write access to /dev/kvm"
+	[ "$ARCH" != amd64 ] || [ -w /dev/kvm ] || die "no write access to /dev/kvm"
 	fetch_image
 	mkdir -p "$VM_DIR"
 	ssh-keygen -q -t ed25519 -N '' -C byonas-dev -f "$VM_DIR/id_ed25519"
 	qemu-img create -q -f qcow2 -F qcow2 -b "$CACHE_DIR/$IMAGE" "$VM_DIR/disk.qcow2" 20G
 	write_seed
 	cmd_start
-	echo "First boot installs ZFS through DKMS and reboots: about 10 minutes."
+	if [ "$ARCH" = amd64 ]; then
+		echo "First boot installs ZFS through DKMS and reboots: about 10 minutes."
+	else
+		echo "First boot installs ZFS through DKMS and reboots: emulated, about an hour."
+	fi
 	cmd_wait
 }
 
@@ -148,14 +167,25 @@ cmd_start() {
 	for d in sata1 sata2 nvme1 nvme2; do
 		[ -f "$VM_DIR/$d.qcow2" ] || qemu-img create -q -f qcow2 "$VM_DIR/$d.qcow2" 2G
 	done
-	qemu-system-x86_64 \
-		-name byonas-dev \
-		-machine q35,accel=kvm -cpu host -smp "$CPUS" -m "$MEMORY" \
+	if [ "$ARCH" = amd64 ]; then
+		set -- qemu-system-x86_64 -name byonas-dev -machine q35,accel=kvm -cpu host
+		sata=ide
+	else
+		# UEFI, with its variables in the VM's folder; SATA on an AHCI
+		# controller, as virt has no IDE.
+		[ -f "$VM_DIR/efivars.fd" ] || cp /usr/share/AAVMF/AAVMF_VARS.fd "$VM_DIR/efivars.fd"
+		set -- qemu-system-aarch64 -name byonas-dev-arm64 -machine virt -accel tcg,thread=multi -cpu max \
+			-drive if=pflash,format=raw,readonly=on,file=/usr/share/AAVMF/AAVMF_CODE.fd \
+			-drive if=pflash,format=raw,file="$VM_DIR/efivars.fd" \
+			-device ich9-ahci,id=ahci
+		sata=ahci
+	fi
+	"$@" -smp "$CPUS" -m "$MEMORY" \
 		-drive file="$VM_DIR/disk.qcow2",if=none,id=system,discard=unmap \
 		-device virtio-blk-pci,drive=system,bootindex=0 \
-		-drive file="$VM_DIR/seed.iso",if=virtio,format=raw,readonly=on \
-		-drive file="$VM_DIR/sata1.qcow2",if=none,id=sata1 -device ide-hd,drive=sata1,bus=ide.0,serial=BYOSATA1 \
-		-drive file="$VM_DIR/sata2.qcow2",if=none,id=sata2 -device ide-hd,drive=sata2,bus=ide.1,serial=BYOSATA2 \
+		-drive file="$VM_DIR/seed.iso",if=none,id=seed,format=raw,readonly=on -device virtio-blk-pci,drive=seed \
+		-drive file="$VM_DIR/sata1.qcow2",if=none,id=sata1 -device ide-hd,drive=sata1,bus=$sata.0,serial=BYOSATA1 \
+		-drive file="$VM_DIR/sata2.qcow2",if=none,id=sata2 -device ide-hd,drive=sata2,bus=$sata.1,serial=BYOSATA2 \
 		-drive file="$VM_DIR/nvme1.qcow2",if=none,id=nvme1 -device nvme,drive=nvme1,serial=BYONVME1 \
 		-drive file="$VM_DIR/nvme2.qcow2",if=none,id=nvme2 -device nvme,drive=nvme2,serial=BYONVME2 \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22,hostfwd=tcp:127.0.0.1:"$WEB_PORT"-:8443 \
@@ -168,12 +198,15 @@ cmd_start() {
 }
 
 cmd_wait() {
-	# 20 minutes: a first boot with a slow mirror takes a while.
+	# 20 minutes: a first boot with a slow mirror takes a while; emulated
+	# ARM, two hours.
+	limit=120
+	[ "$ARCH" = amd64 ] || limit=720
 	i=0
 	until vm_ssh 'zpool list -H -o name devpool' >/dev/null 2>&1; do
 		running || die "the VM stopped; see $VM_DIR/console.log"
 		i=$((i + 1))
-		[ "$i" -le 120 ] || die "no pool after 20 minutes; see $VM_DIR/console.log, or ssh in and read /var/log/cloud-init-output.log"
+		[ "$i" -le "$limit" ] || die "no pool after $((limit / 6)) minutes; see $VM_DIR/console.log, or ssh in and read /var/log/cloud-init-output.log"
 		sleep 10
 	done
 	vm_ssh 'zpool list devpool; zfs list -r -t all devpool'
@@ -181,8 +214,12 @@ cmd_wait() {
 
 cmd_deploy() {
 	running || die "not running"
-	make -C "$REPO" deb
-	deb=$(ls -t "$REPO"/build/byonas_*.deb | head -n1)
+	if [ -n "${1:-}" ]; then
+		deb=$1
+	else
+		make -C "$REPO" deb
+		deb=$(ls -t "$REPO"/build/byonas_*.deb | head -n1)
+	fi
 	scp -i "$VM_DIR/id_ed25519" -P "$SSH_PORT" \
 		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
 		"$deb" dev@127.0.0.1:/tmp/

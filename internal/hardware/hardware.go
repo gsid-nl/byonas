@@ -7,6 +7,7 @@ package hardware
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"math"
 	"os"
@@ -194,7 +195,8 @@ func (r *Reader) cpu() CPU {
 	var c CPU
 	cores := map[string]bool{}
 	var mhz []float64
-	phys := ""
+	phys, implementer, board := "", "", ""
+	var arm []string // the Arm cores, in the order cpuinfo lists them
 	sc := bufio.NewScanner(strings.NewReader(r.read("proc/cpuinfo")))
 	for sc.Scan() {
 		k, v, ok := strings.Cut(sc.Text(), ":")
@@ -211,8 +213,14 @@ func (r *Reader) cpu() CPU {
 			}
 		case "Model", "Hardware":
 			// ARM boards name the board instead.
-			if c.Model == "" {
-				c.Model = v
+			if board == "" {
+				board = v
+			}
+		case "CPU implementer":
+			implementer = v
+		case "CPU part":
+			if name := armCores[implementer+"/"+v]; name != "" && !slices.Contains(arm, name) {
+				arm = append(arm, name)
 			}
 		case "physical id":
 			phys = v
@@ -223,6 +231,12 @@ func (r *Reader) cpu() CPU {
 				mhz = append(mhz, f)
 			}
 		}
+	}
+	if c.Model == "" && len(arm) > 0 {
+		c.Model = "Arm " + strings.Join(arm, " + ")
+	}
+	if c.Model == "" {
+		c.Model = board
 	}
 	c.Cores = len(cores)
 	if c.Cores == 0 {
@@ -258,6 +272,17 @@ func (r *Reader) cpu() CPU {
 	}
 	c.Temp, c.High, c.Sensor = r.cpuTemp()
 	return c
+}
+
+// armCores names Arm's own cores by implementer and part, as an arm64
+// cpuinfo gives them: it has no model name. A big.LITTLE chip has two.
+var armCores = map[string]string{
+	"0x41/0xd03": "Cortex-A53", "0x41/0xd04": "Cortex-A35", "0x41/0xd05": "Cortex-A55", "0x41/0xd07": "Cortex-A57",
+	"0x41/0xd08": "Cortex-A72", "0x41/0xd09": "Cortex-A73", "0x41/0xd0a": "Cortex-A75", "0x41/0xd0b": "Cortex-A76",
+	"0x41/0xd0c": "Neoverse-N1", "0x41/0xd0d": "Cortex-A77", "0x41/0xd40": "Neoverse-V1", "0x41/0xd41": "Cortex-A78",
+	"0x41/0xd44": "Cortex-X1", "0x41/0xd46": "Cortex-A510", "0x41/0xd47": "Cortex-A710", "0x41/0xd48": "Cortex-X2",
+	"0x41/0xd49": "Neoverse-N2", "0x41/0xd4d": "Cortex-A715", "0x41/0xd4e": "Cortex-X3", "0x41/0xd4f": "Neoverse-V2",
+	"0x41/0xd80": "Cortex-A520", "0x41/0xd81": "Cortex-A720", "0x41/0xd82": "Cortex-X4",
 }
 
 // hwmonTemps reads the temperatures of one hwmon directory (relative to
@@ -364,12 +389,23 @@ func (r *Reader) gpus(ctx context.Context) []GPU {
 		}
 		rel, _ := filepath.Rel(r.Root, card)
 		dev := filepath.Join(rel, "device")
-		if r.read(filepath.Join(dev, "vendor")) == "" {
-			continue // not a PCI device: the firmware's framebuffer
+		nodes, _ := filepath.Glob(filepath.Join(r.path(dev), "drm", "renderD*"))
+		var g GPU
+		switch {
+		case r.read(filepath.Join(dev, "vendor")) != "":
+			g = r.pciGPU(dev)
+		case len(nodes) > 0:
+			// A chip in the SoC of an ARM board, such as a Raspberry Pi's
+			// V3D: no PCI, but a render node apps can use.
+			g = r.platformGPU(dev)
+		default:
+			continue // the firmware's framebuffer, or a display without a GPU
 		}
-		g := r.pciGPU(dev)
+		if seen[g.Slot] {
+			continue
+		}
 		seen[g.Slot] = true
-		if nodes, _ := filepath.Glob(filepath.Join(r.path(dev), "drm", "renderD*")); len(nodes) > 0 {
+		if len(nodes) > 0 {
 			g.Render = "/dev/dri/" + filepath.Base(nodes[0])
 		}
 		switch g.Driver {
@@ -437,6 +473,34 @@ func (r *Reader) pciGPU(dev string) GPU {
 	}
 	return g
 }
+
+// platformGPU names a graphics chip that is not on PCI from its driver and
+// the device tree's compatible string: "brcm,2712-v3d".
+func (r *Reader) platformGPU(dev string) GPU {
+	var g GPU
+	if target, err := filepath.EvalSymlinks(r.path(dev)); err == nil {
+		g.Slot = filepath.Base(target)
+	}
+	if target, err := filepath.EvalSymlinks(r.path(filepath.Join(dev, "driver"))); err == nil {
+		g.Driver = filepath.Base(target)
+	}
+	compatible, _, _ := strings.Cut(r.read(filepath.Join(dev, "of_node", "compatible")), "\x00")
+	maker, _, _ := strings.Cut(compatible, ",")
+	g.Vendor = socVendors[maker]
+	g.Name = socGPUs[g.Driver]
+	if g.Name == "" {
+		g.Name = strings.TrimSpace(g.Vendor + " graphics (" + cmp.Or(g.Driver, compatible) + ")")
+	}
+	return g
+}
+
+// socVendors and socGPUs name the graphics of ARM boards' chips.
+var (
+	socVendors = map[string]string{"brcm": "Broadcom", "arm": "Arm", "rockchip": "Rockchip", "amlogic": "Amlogic",
+		"allwinner": "Allwinner", "qcom": "Qualcomm", "mediatek": "MediaTek", "nvidia": "NVIDIA", "fsl": "NXP", "nxp": "NXP"}
+	socGPUs = map[string]string{"v3d": "VideoCore V3D", "vc4": "VideoCore IV", "panfrost": "Mali (Panfrost)",
+		"panthor": "Mali (Panthor)", "lima": "Mali (Lima)", "etnaviv": "Vivante (etnaviv)", "msm": "Adreno"}
+)
 
 func (r *Reader) amdgpu(g *GPU, dev string) {
 	if v, ok := r.readInt(filepath.Join(dev, "gpu_busy_percent")); ok {
