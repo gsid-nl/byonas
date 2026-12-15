@@ -317,7 +317,7 @@ const chosenSize = (names: string[]) => names.reduce((n, d) => n + size(d), 0)
               <template v-if="st.last_ok">
                 <span :title="new Date(st.last_ok.end).toLocaleString()">{{ ago(unix(st.last_ok.end)) }}</span>
                 <span :class="SUB">
-                  {{ (st.last_ok.files_new + st.last_ok.files_changed).toLocaleString() }} files new or changed, {{ bytes(st.last_ok.data_added) }} sent,
+                  {{ (st.last_ok.files_new + st.last_ok.files_changed).toLocaleString() }} {{ st.last_ok.files_new + st.last_ok.files_changed === 1 ? 'file' : 'files' }} new or changed, {{ bytes(st.last_ok.data_added) }} sent,
                   {{ bytes(st.last_ok.bytes) }} in {{ st.last_ok.files.toLocaleString() }} files, took
                   {{ duration(unix(st.last_ok.end) - unix(st.last_ok.start) || 1) }}
                 </span>

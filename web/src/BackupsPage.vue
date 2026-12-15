@@ -456,7 +456,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                 <template v-if="m.last">
                   <span :title="new Date(m.last.time).toLocaleString()">{{ ago(unix(m.last.time)) }}</span>
                   <span v-if="m.last.summary" :class="sub">
-                    {{ m.last.summary.files_new + m.last.summary.files_changed }} files new or changed, {{ bytes(m.last.summary.data_added) }} added<template
+                    {{ m.last.summary.files_new + m.last.summary.files_changed }} {{ m.last.summary.files_new + m.last.summary.files_changed === 1 ? 'file' : 'files' }} new or changed, {{ bytes(m.last.summary.data_added) }} added<template
                       v-if="m.last.duration"
                       >, took {{ duration(m.last.duration) }}</template
                     >
