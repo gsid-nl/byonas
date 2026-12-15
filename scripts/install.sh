@@ -70,7 +70,8 @@ case $arch in
 amd64 | arm64) ok "$arch" ;;
 *) fail "byonas is built for amd64 and arm64; this is $arch" ;;
 esac
-model=$(tr -d '\000' </proc/device-tree/model 2>/dev/null || true)
+model=
+if [ -r /proc/device-tree/model ]; then model=$(tr -d '\000' </proc/device-tree/model); fi
 case $model in
 "Raspberry Pi"*)
 	if grep -rqs archive.raspberrypi.com /etc/apt/sources.list /etc/apt/sources.list.d/; then

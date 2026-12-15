@@ -238,6 +238,10 @@ func (r *Reader) cpu() CPU {
 	if c.Model == "" {
 		c.Model = board
 	}
+	if c.Model == "" && implementer != "" {
+		// A core the table does not know, or an emulated one.
+		c.Model = cmp.Or(armMakers[implementer], "ARM") + " processor"
+	}
 	c.Cores = len(cores)
 	if c.Cores == 0 {
 		c.Cores = c.Threads
@@ -284,6 +288,10 @@ var armCores = map[string]string{
 	"0x41/0xd49": "Neoverse-N2", "0x41/0xd4d": "Cortex-A715", "0x41/0xd4e": "Cortex-X3", "0x41/0xd4f": "Neoverse-V2",
 	"0x41/0xd80": "Cortex-A520", "0x41/0xd81": "Cortex-A720", "0x41/0xd82": "Cortex-X4",
 }
+
+// armMakers names the makers of arm64 cores by their implementer code.
+var armMakers = map[string]string{"0x41": "Arm", "0x42": "Broadcom", "0x43": "Cavium", "0x46": "Fujitsu", "0x48": "HiSilicon",
+	"0x4e": "NVIDIA", "0x50": "Applied Micro", "0x51": "Qualcomm", "0x61": "Apple", "0x6d": "Microsoft", "0xc0": "Ampere"}
 
 // hwmonTemps reads the temperatures of one hwmon directory (relative to
 // Root): label (or tempN) to °C, and its critical or maximum values.

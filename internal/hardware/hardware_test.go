@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -102,9 +103,11 @@ func TestCPU(t *testing.T) {
 	}
 	pi := "\nRevision\t: d04170\nModel\t\t: Raspberry Pi 5 Model B Rev 1.0\n"
 	for cpuinfo, want := range map[string]string{
-		core("0xd0b") + core("0xd0b") + pi: "Arm Cortex-A76",
-		core("0xd0b") + core("0xd05") + pi: "Arm Cortex-A76 + Cortex-A55",
-		core("0xfff") + pi:                 "Raspberry Pi 5 Model B Rev 1.0",
+		core("0xd0b") + core("0xd0b") + pi:                "Arm Cortex-A76",
+		core("0xd0b") + core("0xd05") + pi:                "Arm Cortex-A76 + Cortex-A55",
+		core("0xfff") + pi:                                "Raspberry Pi 5 Model B Rev 1.0",
+		core("0xfff"):                                     "Arm processor",
+		strings.ReplaceAll(core("0x051"), "0x41", "0x00"): "ARM processor", // QEMU's max
 	} {
 		root = t.TempDir()
 		write(t, root, map[string]string{"proc/cpuinfo": cpuinfo})
