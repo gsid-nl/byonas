@@ -188,7 +188,7 @@ useLive(load, 30_000)
 </script>
 
 <template>
-  <Card v-if="syncs && (syncs.length || syncAgents.length)" class="gap-0 pb-0">
+  <Card v-if="syncs && (syncs.length || Object.keys(agents).length)" class="gap-0 pb-0">
     <CardHeader class="border-b">
       <CardTitle class="font-semibold">Folder sync</CardTitle>
       <CardDescription>
@@ -200,6 +200,9 @@ useLive(load, 30_000)
       </CardAction>
     </CardHeader>
     <Notice v-if="error" kind="bad" class="m-4">{{ error }}</Notice>
+    <Notice v-if="!syncAgents.length" kind="info" class="m-4">
+      No agent here can sync folders yet: that needs the agent of this byonas on a Linux machine. Use Update agent at the machine above.
+    </Notice>
 
     <!-- On a phone every sync is a block of its own instead of a row. -->
     <Table v-if="syncs.length" class="max-xl:block">
