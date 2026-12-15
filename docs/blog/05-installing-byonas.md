@@ -16,11 +16,13 @@ on GitHub the same day.
 
 Screenshots retaken on 2026-12-15 in the new style (Tailwind + shadcn-vue): light on the left, dark on the right, in one image.
 
+2026-12-15: install with scripts/install.sh (one command, as in the README) instead of downloading the .deb by hand; the .deb stays as the way by hand. Raw main URL, because release 0.1.0 has no install.sh asset yet (releases/latest/download/install.sh gives 404 until the next release).
+
 ---
 
 # Build Your Own NAS: installing byonas, on a new machine or the one you have
 
-The previous posts were about building byonas. This one is about installing it. byonas is not an operating system: it's a package for Debian 13. So installing it means having Debian 13 first, with ZFS, and then adding one .deb file. There are two ways to get there. You start with an empty machine, or you start with a NAS that already holds your data, maybe one that runs TrueNAS today. Both are below, and the second one is the route my own NAS took.
+The previous posts were about building byonas. This one is about installing it. byonas is not an operating system: it's a package for Debian 13. So installing it means having Debian 13 first, with ZFS, and then one install command for byonas. There are two ways to get there. You start with an empty machine, or you start with a NAS that already holds your data, maybe one that runs TrueNAS today. Both are below, and the second one is the route my own NAS took.
 
 A word of warning first. byonas is young. It runs my NAS every day and I trust it with my data, but it hasn't seen many machines other than mine yet. Read what a button does before you press it, and start with the read-only mode described further on if the machine already holds data you care about.
 
@@ -33,7 +35,15 @@ A word of warning first. byonas is young. It runs my NAS every day and I trust i
 
 ## Get byonas
 
-byonas comes as one .deb file. Download the latest one from the [releases page](https://github.com/gsid-nl/byonas/releases): `byonas_<version>_amd64.deb`. There is no apt repository yet, so an update means installing the next .deb the same way. I'll add a repository once the version numbers mean something.
+byonas is installed with one command, run on the NAS itself:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gsid-nl/byonas/main/scripts/install.sh | sudo sh
+```
+
+(`wget -qO-` instead of `curl -fsSL` works too.) The script checks the machine first: Debian 13 on amd64, whether ZFS is there, who may log in. Then it downloads the newest release from GitHub, checks it against the release's `SHA256SUMS` and installs it with apt, so the packages byonas needs come along. It asks its questions before it changes anything, and changes nothing at all until every check has passed: whether to install ZFS when it isn't there, and which account may log in when nobody is in the `sudo` group yet.
+
+Rather do it by hand? The .deb is on the [releases page](https://github.com/gsid-nl/byonas/releases): `sudo apt install ./byonas_<version>_amd64.deb`. There is no apt repository yet; I'll add one once the version numbers mean something.
 
 ## Route 1: a new machine
 
@@ -48,6 +58,8 @@ Download the netinst image of Debian 13 from [debian.org](https://www.debian.org
 After the reboot, log in over SSH with the user you made.
 
 ### Add ZFS
+
+The install command offers to do this for you: say yes when it asks. It turns on the `contrib` section, keeps the file it changed next to it as `.byonas-bak`, installs the packages below, and with Secure Boot on it has the module's key confirmed at the next boot. What it does, by hand:
 
 ZFS is in Debian, but in the `contrib` section, because its license doesn't mix with the kernel's. Add `contrib` to the package sources. On a new Debian 13 they are in `/etc/apt/sources.list.d/debian.sources`; put `contrib` after `main` on every `Components:` line:
 
@@ -66,13 +78,7 @@ The installation shows a note about the license; that's the same incompatibility
 
 ### Install byonas
 
-Copy the .deb to the machine and install it with apt, not with dpkg, so the packages it needs come along:
-
-```bash
-sudo apt install ./byonas_<version>_amd64.deb
-```
-
-That installs two services, `byonasd` (root, on a unix socket only) and `byonas-web` (its own unprivileged user), and starts them. Open `https://<your NAS>:8443` in a browser. byonas made a self-signed certificate for itself, so the browser complains once; accept it, and log in with your Debian user and password.
+Run the install command from "Get byonas" above. It installs two services, `byonasd` (root, on a unix socket only) and `byonas-web` (its own unprivileged user), and starts them. Open `https://<your NAS>:8443` in a browser. byonas made a self-signed certificate for itself, so the browser complains once; accept it, and log in with your Debian user and password.
 
 ### Your first hour
 
@@ -195,7 +201,7 @@ The rendered files are almost usable as they are. Remove the `permissions` servi
 
 ## Updating and removing
 
-An update of byonas is the next .deb, installed with `sudo apt install ./byonas_<version>_amd64.deb`. Your settings stay: byonas keeps them in the files Debian uses (`/etc/exports`, the Samba configuration, systemd units, compose files) and a few of its own in `/etc/byonas` and `/var/lib/byonas`. Debian's own updates are on the System page, or run by themselves with unattended-upgrades, which byonas can install for you.
+An update of byonas is the same install command again: it sees the version that runs and installs the newest release over it. Your settings stay: byonas keeps them in the files Debian uses (`/etc/exports`, the Samba configuration, systemd units, compose files) and a few of its own in `/etc/byonas` and `/var/lib/byonas`. Debian's own updates are on the System page, or run by themselves with unattended-upgrades, which byonas can install for you.
 
 Removing it is `sudo apt remove byonas`. What you are left with is a normal Debian machine with normal ZFS pools, normal shares and normal compose files. That was the point from the start: byonas is a way to run the machine, not a place your data is locked into.
 
