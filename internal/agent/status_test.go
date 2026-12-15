@@ -68,7 +68,8 @@ func TestHeadline(t *testing.T) {
 			t.Errorf("%s: %v %q", c.name, level, text)
 		}
 	}
-	if got := (&Status{Paths: []string{"/home"}, EveryHours: 6}).Lines(now); !strings.Contains(got[len(got)-1].Text, "/home every 6 hours") {
+	got := (&Status{Paths: []string{"/home", "/srv"}, EveryHours: 6}).Lines(now)
+	if n := len(got); n < 3 || got[n-3].Text != "Backs up every 6 hours:" || got[n-2].Folder != "/home" || strings.TrimSpace(got[n-1].Text) != "/srv" {
 		t.Errorf("lines %+v", got)
 	}
 }

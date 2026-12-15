@@ -27,7 +27,7 @@ import (
 const (
 	trayEvery = 2 * time.Second
 	// trayLines is how many lines of the status the menu shows.
-	trayLines = 12
+	trayLines = 16
 	// trayRestarted is set for a tray that a tray started for the version
 	// in it, so it does not start itself again when its version is not
 	// that one after all.

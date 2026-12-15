@@ -2,7 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -75,7 +74,10 @@ func (s *Status) Lines(now time.Time) []Line {
 		add(LevelWarn, "No good backup since %s", When(*s.LastGood, now))
 	}
 	if len(s.Paths) > 0 {
-		add(LevelOK, "Backs up %s every %s", strings.Join(s.Paths, ", "), hours(s.EveryHours))
+		add(LevelOK, "Backs up every %s:", hours(s.EveryHours))
+		for _, p := range s.Paths {
+			out = append(out, Line{Text: "    " + p, Folder: p})
+		}
 	}
 
 	if r := s.Restore; r != nil {
