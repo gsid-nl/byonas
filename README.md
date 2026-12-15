@@ -8,8 +8,10 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 - **Storage**: ZFS pools, datasets and automatic snapshots; disks with their SMART health.
 - **Shares**: NFS and SMB, accounts for housemates, Time Machine for Macs.
 - **Apps**: Docker Compose stacks in `/opt/stacks`, with update checks per container.
-- **Backups**: the other machines in the house back up to the NAS with restic, through a small
-  agent; files come back from the browser.
+- **Backups**: the other machines in the house (Linux and Windows) back up to the NAS with
+  restic, through a small agent that updates itself; files come back from the browser. A folder
+  on a Linux machine can be kept in sync with the NAS, and a tray icon on the machine says how its
+  backups and syncs go.
 - **Off-site copy**: the NAS itself, encrypted, to an SFTP server or a cloud account every day,
   with a recovery sheet to get it back without byonas.
 - **Cloud**: folders kept in step with Google Drive, Dropbox and OneDrive, and Nextcloud as your
@@ -32,8 +34,10 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 ## Status
 
-0.1.0, the first release. It runs my own NAS; expect rough edges, and changes before 1.0. The
-plan is in [docs/plan.md](docs/plan.md); the build is written up step by step on the
+0.2.0. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.1.0: the backup
+agent for Windows, agents that update themselves, folder sync between a machine and the NAS, a tray
+icon with notifications on the machines that back up, the off-site copy, Nextcloud in a few
+questions, the graphics chips, install.sh, and a new look that fits a phone. The plan is in [docs/plan.md](docs/plan.md); the build is written up step by step on the
 [GSID blog](https://gsid.nl/en/blog/tag/byonas).
 
 ## Installing
@@ -56,6 +60,10 @@ by hand instead: download the .deb from the
 Then open `https://<your NAS>:8443` and log in with an account in the `sudo` group.
 The [byonas series on the GSID blog](https://gsid.nl/en/blog/tag/byonas) has a post on installing it, on a new machine and
 when moving over from TrueNAS SCALE.
+
+To update, run the same command again: it installs the newest release over the one you have,
+with every setting as it is. The agents on the other machines update themselves once the NAS
+has the new version.
 
 Trying it on a NAS that already holds data? Set `BYONASD_ARGS="-read-only"` in
 `/etc/default/byonasd` and restart byonasd: every page shows, every change is refused.
