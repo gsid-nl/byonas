@@ -323,7 +323,7 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
     <div :class="hwGrid">
       <Card v-if="overview.hardware">
         <CardHeader :class="head"><CardTitle :class="title">Processor</CardTitle></CardHeader>
-        <CardContent class="grid gap-4">
+        <CardContent class="grid grid-cols-1 gap-4">
           <p class="font-semibold">
             {{ overview.hardware.cpu.model || 'Unknown processor' }}
             <span :class="sub">{{ overview.hardware.cpu.cores }} cores, {{ overview.hardware.cpu.threads }} threads</span>
@@ -405,15 +405,18 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
             <TimeChart label="Busy" :times="history.times" :series="gpuSeries" :format="pct" :max="100" legend />
           </div>
           <p class="text-sm text-muted-foreground">
-            An app reaches a chip through its device under For apps, such as Jellyfin for converting video in hardware. Drivers, firmware and
-            what each chip converts are under <a href="#system/graphics" class="text-primary underline">System, Graphics</a>.
+            <template v-if="overview.hardware.gpus.some((g) => g.render)">
+              Apps such as Jellyfin use a chip through the device after "For apps", to convert video in hardware.
+            </template>
+            Drivers, firmware and what each chip converts are under
+            <a href="#system/graphics" class="text-primary underline">System, Graphics</a>.
           </p>
         </CardContent>
       </Card>
 
       <Card v-if="mem?.total">
         <CardHeader :class="head"><CardTitle :class="title">Memory</CardTitle></CardHeader>
-        <CardContent class="grid gap-4">
+        <CardContent class="grid grid-cols-1 gap-4">
           <p class="font-semibold">
             {{ bytes(mem.total) }}
             <span :class="sub">{{ bytes(mem.available + mem.zfs) }} free to use: free memory plus the caches the system gives back</span>
@@ -436,16 +439,16 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
                 <TableHeader>
                   <TableRow>
                     <TableHead>Slot</TableHead>
-                    <TableHead class="w-20 text-right">Size</TableHead>
-                    <TableHead class="w-28 max-sm:hidden">Type</TableHead>
-                    <TableHead class="w-28 text-right">Speed</TableHead>
-                    <TableHead class="w-32">Module</TableHead>
-                    <TableHead class="w-16 text-right max-sm:hidden">Rank</TableHead>
+                    <TableHead class="text-right">Size</TableHead>
+                    <TableHead class="max-sm:hidden">Type</TableHead>
+                    <TableHead class="text-right">Speed</TableHead>
+                    <TableHead>Module</TableHead>
+                    <TableHead class="text-right max-sm:hidden">Rank</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   <TableRow v-for="m in board.modules" :key="m.slot">
-                    <TableCell class="font-mono text-xs font-semibold">{{ m.slot }}</TableCell>
+                    <TableCell class="font-mono text-xs font-semibold whitespace-nowrap">{{ m.slot }}</TableCell>
                     <TableCell class="text-right whitespace-nowrap tabular-nums">{{ bytes(m.size) }}</TableCell>
                     <TableCell class="max-sm:hidden">{{ [m.type, m.form].filter(Boolean).join(' ') || '–' }}</TableCell>
                     <TableCell

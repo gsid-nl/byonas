@@ -162,7 +162,8 @@ function stackUpdate(s: Stack): UpdateState | undefined {
 function updateTitle(u: UpdateState, cs: Container[]): string {
   const errs = cs.filter((c) => c.update_error).map((c) => c.update_error)
   const checked = Math.max(0, ...cs.map((c) => c.checked ?? 0))
-  return [UPDATE_HELP[u] + (errs.length ? `: ${errs[0]}` : '.'), checked ? `Checked ${ago(checked)}.` : ''].filter(Boolean).join(' ')
+  const help = UPDATE_HELP[u].replace(/\.$/, '')
+  return [help + (errs.length ? `: ${errs[0]}` : '.'), checked ? `Checked ${ago(checked)}.` : ''].filter(Boolean).join(' ')
 }
 
 // The container a row stands for: the one people reach, else the first.
