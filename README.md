@@ -34,16 +34,21 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 ## Status
 
-0.2.0. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.1.0: the backup
-agent for Windows, agents that update themselves, folder sync between a machine and the NAS, a tray
-icon with notifications on the machines that back up, the off-site copy, Nextcloud in a few
-questions, the graphics chips, install.sh, and a new look that fits a phone. The plan is in
-[docs/plan.md](docs/plan.md); the build is written up step by step on the [GSID blog](https://gsid.nl/en/blog/tag/byonas).
+0.3.0. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.2.0: packages
+for arm64 (a Raspberry Pi 4 or 5 with the 64-bit Raspberry Pi OS, or another 64-bit ARM machine
+with Debian 13), and agents that keep trusting the NAS when its certificate is renewed or moves to
+Let's Encrypt. 0.2.0 brought the backup agent for Windows, agents that update themselves, folder
+sync between a machine and the NAS, a tray icon with notifications on the machines that back up,
+the off-site copy, Nextcloud in a few questions, the graphics chips, install.sh, and a new look
+that fits a phone. The plan is in
+[docs/plan.md](docs/plan.md); the build is written up step by step on the
+[GSID blog](https://gsid.nl/en/blog/tag/byonas).
 
 ## Installing
 
-byonas needs Debian 13 (trixie) on amd64. One command checks the machine, downloads the newest
-release, checks it against the release's `SHA256SUMS` and installs it with apt:
+byonas needs Debian 13 (trixie) on amd64 or arm64, or Raspberry Pi OS based on it (a Raspberry
+Pi 4 or 5 with the 64-bit system). One command checks the machine, downloads the newest release,
+checks it against the release's `SHA256SUMS` and installs it with apt:
 
     curl -fsSL https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
 
@@ -53,13 +58,14 @@ to install ZFS when it is not there (it turns on Debian's `contrib` section for 
 changed file as `.byonas-bak`, and with Secure Boot on it has the module's key confirmed at the
 next boot), and which account may log in when nobody is in the `sudo` group yet. The comments at
 the top of [scripts/install.sh](scripts/install.sh) say how to answer without a terminal. To do it
-by hand instead: download the .deb from the
+by hand instead: download the .deb for your machine from the
 [releases page](https://github.com/gsid-nl/byonas/releases) and run
-`sudo apt install ./byonas_*_amd64.deb`.
+`sudo apt install ./byonas_*_amd64.deb` (or `_arm64.deb`).
 
 Then open `https://<your NAS>:8443` and log in with an account in the `sudo` group.
-The [byonas series on the GSID blog](https://gsid.nl/en/blog/tag/byonas) has a post on installing it, on a new machine and
-when moving over from TrueNAS SCALE.
+
+The [byonas series on the GSID blog](https://gsid.nl/en/blog/tag/byonas) has a post on installing
+it, on a new machine and when moving over from TrueNAS SCALE.
 
 To update, run the same command again: it installs the newest release over the one you have,
 with every setting as it is. The agents on the other machines update themselves once the NAS
@@ -97,7 +103,9 @@ pool `devpool` on four files and a pool `tank` on virtual disks: a mirror of two
 an NVMe cache, plus an NVMe disk in no pool, all with SMART. `scripts/dev-vm.sh deploy`
 installs the current build there. While the VM runs, its byonas-web is on
 https://localhost:8091 (self-signed certificate); log in as `dev` after giving it a password
-with `scripts/dev-vm.sh ssh sudo passwd dev`.
+with `scripts/dev-vm.sh ssh sudo passwd dev`. With `BYONAS_VM_ARCH=arm64` the same script makes
+an arm64 VM (emulated, so slow: the first boot takes about an hour) on ports 2298 and 8092; give
+`deploy` an arm64 .deb, such as the one the release workflow builds on GitHub's arm64 runner.
 
 ## License
 

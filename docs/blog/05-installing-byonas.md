@@ -5,8 +5,9 @@ First person singular, English, about 2300 words. Sources: README, packaging/, s
 to Debian 13 on 2026-12-10: altroot import, ix-apps canmount=noauto, rendered compose files,
 the permissions container, iptables for Docker).
 
-Download: the .deb is on the GitHub releases page of gsid-nl/byonas (0.1.0 since 2026-12-14, 0.2.0 since 2026-12-15; a
-version tag builds and publishes it). If the download moves, change the "Get byonas" section and the
+Download: the .deb is on the GitHub releases page of gsid-nl/byonas (0.1.0 since 2026-12-14,
+0.2.0 since 2026-12-15, 0.3.0 with the arm64 .deb since 2026-12-15; a version tag builds and
+publishes it). If the download moves, change the "Get byonas" section and the
 commands that use the file name.
 
 Screenshots (2026-12-14, headless Chromium on the dev VM): 05-new-pool.png (Storage, New pool with
@@ -30,7 +31,7 @@ A word of warning first. byonas is young. It runs my NAS every day and I trust i
 
 ## What you need
 
-- An x86-64 machine. byonas is built for amd64; arm64 works in principle but I don't build packages for it yet.
+- A 64-bit machine: an x86-64 PC (amd64), or a 64-bit ARM board (arm64) such as a Raspberry Pi 4 or 5 with the 64-bit Raspberry Pi OS, which is Debian 13 underneath. I test the arm64 package in an emulated arm64 machine; I haven't run it on a real Pi yet.
 - A separate disk for the system, a small SSD is plenty. Your data disks stay out of the Debian installation: byonas makes pools only on disks that are completely free.
 - Disks for the data. Two for a mirror is the minimum I would trust; more for RAID-Z.
 - A screen and a keyboard for the installation. You won't need them afterwards, but you will regret not having one when the network doesn't come up.
@@ -43,9 +44,9 @@ byonas is installed with one command, run on the NAS itself:
 curl -fsSL https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
 ```
 
-(`wget -qO-` instead of `curl -fsSL` works too.) The script checks the machine first: Debian 13 on amd64, whether ZFS is there, who may log in. Then it downloads the newest release from GitHub, checks it against the release's `SHA256SUMS` and installs it with apt, so the packages byonas needs come along. It asks its questions before it changes anything, and changes nothing at all until every check has passed: whether to install ZFS when it isn't there, and which account may log in when nobody is in the `sudo` group yet.
+(`wget -qO-` instead of `curl -fsSL` works too.) The script checks the machine first: Debian 13 (or Raspberry Pi OS) on amd64 or arm64, whether ZFS is there, who may log in. Then it downloads the newest release from GitHub, checks it against the release's `SHA256SUMS` and installs it with apt, so the packages byonas needs come along. It asks its questions before it changes anything, and changes nothing at all until every check has passed: whether to install ZFS when it isn't there, and which account may log in when nobody is in the `sudo` group yet.
 
-Rather do it by hand? The .deb is on the [releases page](https://github.com/gsid-nl/byonas/releases): `sudo apt install ./byonas_<version>_amd64.deb`. There is no apt repository yet; I'll add one once the version numbers mean something.
+Rather do it by hand? The .deb is on the [releases page](https://github.com/gsid-nl/byonas/releases): `sudo apt install ./byonas_<version>_amd64.deb`, or the `_arm64.deb` on an ARM board. There is no apt repository yet; I'll add one once the version numbers mean something.
 
 ## Route 1: a new machine
 
@@ -75,6 +76,8 @@ Components: main contrib non-free-firmware
 sudo apt update
 sudo apt install linux-headers-amd64 zfs-dkms zfsutils-linux
 ```
+
+On an ARM machine the headers are `linux-headers-arm64`; on Raspberry Pi OS they belong to the Pi's own kernel: `linux-headers-rpi-2712` on a Pi 5, `linux-headers-rpi-v8` on a Pi 4.
 
 The installation shows a note about the license; that's the same incompatibility, and it doesn't affect you. Building the module takes a few minutes. Every kernel update later rebuilds it by itself.
 
@@ -209,4 +212,4 @@ Removing it is `sudo apt remove byonas`. What you are left with is a normal Debi
 
 ## Next
 
-This post will change as byonas does: an apt repository, packages for arm64, and Ubuntu as the first distribution after Debian. If you install it and something in here is wrong or missing, I'd like to hear it.
+This post will change as byonas does: an apt repository, and Ubuntu as the first distribution after Debian. If you install it and something in here is wrong or missing, I'd like to hear it.

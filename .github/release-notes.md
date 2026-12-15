@@ -2,18 +2,14 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- The backup agent for Windows 10 and 11: a service that backs up from a shadow copy, so open
-  files are read as they were at one moment.
-- The agents update themselves when the NAS has a newer one (once by hand for a 0.1.0 agent:
-  the Backups page shows the command).
-- Folder sync: a folder on a Linux machine kept in step with a folder on the NAS, with deletes
-  held until you allow them and both versions kept when both sides changed a file.
-- A tray icon on the machines that back up, which says how the backups and syncs go and
-  notifies when something fails or waits for you; `byonas-agent status` says the same in a
-  terminal.
-- The off-site copy of the NAS itself, Nextcloud in a few questions, the graphics chips under
-  System, starting an app from an image, and a new look that fits a phone.
-- install.sh: one command that checks the machine and installs the newest release.
+- Packages for arm64: a Raspberry Pi 4 or 5 with the 64-bit Raspberry Pi OS, or another 64-bit
+  ARM machine with Debian 13. install.sh picks the right one and knows the Pi's kernel headers
+  for ZFS. Tested on an emulated arm64 machine, not yet on a real Pi.
+- The overview names ARM processors and boards, and lists the graphics in an ARM chip, such as
+  a Pi's V3D.
+- The agents keep trusting the NAS when its certificate is renewed or moves to Let's Encrypt:
+  a renewed self-signed certificate keeps its key, and the NAS tells the agents what to trust.
+  An agent of 0.2.0 learns this after it has updated itself; nothing to do by hand.
 
 ## Install
 
