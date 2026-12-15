@@ -230,6 +230,21 @@ function agentState(a: AgentInfo): { text: string; cls: string } {
   return { text: `Agent last seen ${ago(unix(a.seen))}`, cls: 'text-warn' }
 }
 
+// shortVersion: 0.1.0+git20261214174415.9396437 is 0.1.0 (9396437).
+function shortVersion(v: string): string {
+  const m = /^(\d+\.\d+\.\d+)[~+]git\d+\.([0-9a-f]+)$/.exec(v)
+  return m ? `${m[1]} (${m[2]})` : v
+}
+
+// agentVersion is the agent's version, and whether it is the one byonas
+// serves.
+function agentVersion(a: AgentInfo): { text: string; cls: string } {
+  const v = `Agent ${shortVersion(a.version)}`
+  if (!a.outdated) return { text: v, cls: 'text-muted-foreground' }
+  if (a.features.includes('update')) return { text: `${v}, updates itself to ${shortVersion(status.value!.agent_version)}`, cls: 'text-muted-foreground' }
+  return { text: `${v} is older than this byonas: install the agent again once, after that it updates itself`, cls: 'text-warn' }
+}
+
 // progressText is restic's progress in words: while it still scans, the
 // totals grow, and there is no time left to tell yet.
 function progressText(p: AgentProgress): string {
@@ -403,6 +418,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
               <span class="font-semibold">{{ m.name }}</span>
               <span v-if="!m.access" :class="sub">No account: its backups stay, it cannot add new ones.</span>
               <span v-if="agent(m.name)" :class="cn(sub, agentState(agent(m.name)!).cls)">{{ agentState(agent(m.name)!).text }}</span>
+              <span v-if="agent(m.name)" :class="cn(sub, agentVersion(agent(m.name)!).cls)">{{ agentVersion(agent(m.name)!).text }}</span>
               <span v-if="agent(m.name)" :class="sub" :title="agent(m.name)!.settings.paths.join('\n')">
                 {{ plural(agent(m.name)!.settings.paths.length, 'folder') }}, every {{ agent(m.name)!.settings.every_hours }} h
               </span>

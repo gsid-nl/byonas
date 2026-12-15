@@ -105,6 +105,8 @@ type AgentInfo struct {
 	RestorePending *agentproto.Restore    `json:"restore_pending,omitempty"`
 	// Syncs: how its synced folders go.
 	Syncs []agentproto.SyncState `json:"syncs,omitempty"`
+	// Outdated: byonas serves a newer agent than this one.
+	Outdated bool `json:"outdated,omitempty"`
 }
 
 // PendingPairing is a code that waits for its machine.
@@ -459,12 +461,19 @@ type backupPage struct {
 	backup.Status
 	Agents   map[string]AgentInfo `json:"agents"`
 	Pairings []PendingPairing     `json:"pairings"`
+	// AgentVersion is the version of the agents byonas serves.
+	AgentVersion string `json:"agent_version"`
 }
 
 func (a *app) backup(w http.ResponseWriter, r *http.Request) {
 	var st backup.Status
 	if a.call(w, r, "backup.status", nil, &st) {
-		writeJSON(w, http.StatusOK, backupPage{Status: st, Agents: a.agents.info(), Pairings: a.agents.pending()})
+		agents := a.agents.info()
+		for name, i := range agents {
+			i.Outdated = agentproto.Newer(a.agentVersion, i.Version)
+			agents[name] = i
+		}
+		writeJSON(w, http.StatusOK, backupPage{Status: st, Agents: agents, Pairings: a.agents.pending(), AgentVersion: a.agentVersion})
 	}
 }
 
@@ -503,23 +512,67 @@ func (a *app) downloads() []Download {
 		return out
 	}
 	for _, e := range entries {
-		m := agentFile.FindStringSubmatch(e.Name())
-		if m == nil {
-			continue
+		if d, ok := a.agentBuild(e.Name()); ok {
+			out = append(out, d)
 		}
-		f, err := os.Open(filepath.Join(a.agentDir, e.Name()))
-		if err != nil {
-			continue
-		}
-		h := sha256.New()
-		n, err := io.Copy(h, f)
-		f.Close()
-		if err != nil {
-			continue
-		}
-		out = append(out, Download{OS: m[1], Arch: m[2], File: e.Name(), Size: n, SHA256: hex.EncodeToString(h.Sum(nil))})
 	}
 	return out
+}
+
+type hashedFile struct {
+	Download
+	mod time.Time
+}
+
+// agentBuild is an agent build in agentDir, with its sha256.
+func (a *app) agentBuild(name string) (Download, bool) {
+	m := agentFile.FindStringSubmatch(name)
+	if m == nil || a.agentDir == "" {
+		return Download{}, false
+	}
+	file := filepath.Join(a.agentDir, name)
+	st, err := os.Stat(file)
+	if err != nil || !st.Mode().IsRegular() {
+		return Download{}, false
+	}
+	a.hashMu.Lock()
+	defer a.hashMu.Unlock()
+	if h, ok := a.agentHashes[name]; ok && h.Size == st.Size() && h.mod.Equal(st.ModTime()) {
+		return h.Download, true
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return Download{}, false
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return Download{}, false
+	}
+	d := Download{OS: m[1], Arch: m[2], File: name, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}
+	if a.agentHashes == nil {
+		a.agentHashes = map[string]hashedFile{}
+	}
+	a.agentHashes[name] = hashedFile{d, st.ModTime()}
+	return d, true
+}
+
+// agentUpdate is the newer agent byonas has for the agent that checks in,
+// nil when it has none or the agent cannot update itself.
+func (a *app) agentUpdate(req agentproto.CheckinRequest) *agentproto.Update {
+	if !slices.Contains(req.Features, agentproto.FeatureUpdate) || !agentproto.Newer(a.agentVersion, req.Version) {
+		return nil
+	}
+	name := "byonas-agent-" + req.OS + "-" + req.Arch
+	if req.OS == "windows" {
+		name += ".exe"
+	}
+	d, ok := a.agentBuild(name)
+	if !ok {
+		return nil
+	}
+	return &agentproto.Update{Version: a.agentVersion, File: d.File, Size: d.Size, SHA256: d.SHA256}
 }
 
 // agentDownload serves an agent build. No session: it is the open source
@@ -718,7 +771,8 @@ func (a *app) agentCheckin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, hold := a.agents.checkin(name, req)
-	if hold {
+	update := a.agentUpdate(req)
+	if hold && update == nil {
 		// Nothing for the agent now: hold the answer until there is, so
 		// "Back up now", "Stop" and folders reach it within a second.
 		wait := min(time.Duration(req.WaitSeconds)*time.Second, agentproto.MaxWait)
@@ -734,6 +788,7 @@ func (a *app) agentCheckin(w http.ResponseWriter, r *http.Request) {
 	if slices.Contains(req.Features, agentproto.FeatureSync) {
 		resp.Syncs = a.syncsFor(r, name)
 	}
+	resp.Update = update
 	writeJSON(w, http.StatusOK, resp)
 }
 

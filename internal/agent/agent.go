@@ -243,14 +243,21 @@ type Agent struct {
 	restore *agentproto.RestoreRun
 	// syncs are the synced folders that run, by ID.
 	syncs map[string]*syncRunner
+	// updateFailed is the version an update to failed, at updateFailedAt.
+	updateFailed   string
+	updateFailedAt time.Time
 }
 
 // Features are what this agent tells byonas it can do.
-// Folder sync is for Linux machines in v1.
+// Folder sync is for Linux machines in v1; the agent updates itself where
+// it can start the new version in its own process (not on Windows).
 var Features = func() []string {
 	f := []string{agentproto.FeatureWait, agentproto.FeatureBrowse, agentproto.FeatureStop, agentproto.FeatureRestore}
 	if runtime.GOOS == "linux" {
 		f = append(f, agentproto.FeatureSync)
+	}
+	if runtime.GOOS != "windows" {
+		f = append(f, agentproto.FeatureUpdate)
 	}
 	return f
 }()
@@ -286,7 +293,8 @@ func due(now time.Time, s agentproto.Settings, lastGood time.Time, last *agentpr
 	return lastGood.IsZero() || now.Sub(lastGood) >= every
 }
 
-// Run checks in until ctx ends, and starts a backup when one is due or
+// Run checks in until ctx ends, or until the agent updated itself
+// (ErrRestart), and starts a backup when one is due or
 // byonas asks for it. byonas holds a check-in until it has something for
 // the agent (at most agentproto.MaxWait), so the agent checks in again at
 // once and hears of "Back up now", "Stop" or a folder to list within a
@@ -357,6 +365,22 @@ func (a *Agent) Run(ctx context.Context) error {
 			continue
 		}
 		folders = nil
+		a.mu.Lock()
+		update := a.canUpdate(resp.Update)
+		a.mu.Unlock()
+		if update {
+			a.Log.Info("updating the agent", "from", Version, "to", resp.Update.Version)
+			if err := a.update(ctx, *resp.Update); err != nil {
+				a.Log.Error("cannot update the agent", "to", resp.Update.Version, "err", err)
+				a.mu.Lock()
+				a.updateFailed, a.updateFailedAt = resp.Update.Version, a.now()
+				a.mu.Unlock()
+			} else {
+				a.stopSyncs()
+				a.Log.Info("the new agent is in place: restarting", "version", resp.Update.Version)
+				return ErrRestart
+			}
+		}
 		if resp.Stop {
 			a.Stop()
 		}
@@ -403,7 +427,7 @@ func (a *Agent) Stop() {
 
 func (a *Agent) checkin(ctx context.Context, waitSeconds int, folders []agentproto.Folder) (agentproto.CheckinResponse, error) {
 	a.mu.Lock()
-	req := agentproto.CheckinRequest{Hostname: hostname(), OS: runtime.GOOS, Version: Version, Running: a.running, Progress: a.progress, Last: a.cfg.Last,
+	req := agentproto.CheckinRequest{Hostname: hostname(), OS: runtime.GOOS, Arch: runtime.GOARCH, Version: Version, Running: a.running, Progress: a.progress, Last: a.cfg.Last,
 		Features: Features, WaitSeconds: waitSeconds, Folders: folders}
 	if a.restore != nil {
 		r := *a.restore

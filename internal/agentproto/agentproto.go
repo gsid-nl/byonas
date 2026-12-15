@@ -7,6 +7,7 @@ package agentproto
 
 import (
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -106,6 +107,8 @@ type CheckinRequest struct {
 	Hostname string `json:"hostname"`
 	OS       string `json:"os"`
 	Version  string `json:"version"`
+	// Arch is the processor (GOARCH), for the agent's own update.
+	Arch string `json:"arch,omitempty"`
 	// Running is the start of the backup that runs now, nil when none.
 	Running *time.Time `json:"running,omitempty"`
 	// Progress is how far the running backup is, nil when none runs.
@@ -138,6 +141,9 @@ const (
 	FeatureRestore = "restore"
 	// FeatureSync: the agent keeps folders in sync with the NAS.
 	FeatureSync = "sync"
+	// FeatureUpdate: the agent replaces itself with the agent byonas
+	// serves, when that one is newer (CheckinResponse.Update).
+	FeatureUpdate = "update"
 )
 
 // MaxWait is the longest byonas holds a check-in.
@@ -193,6 +199,8 @@ type Run struct {
 // CheckinResponse is byonas's answer: the settings, and whether to back up
 // now instead of waiting until one is due.
 type CheckinResponse struct {
+	// Update: byonas has a newer agent for this machine.
+	Update   *Update  `json:"update,omitempty"`
 	Settings Settings `json:"settings"`
 	RunNow   bool     `json:"run_now"`
 	// Stop the backup that runs.
@@ -281,4 +289,68 @@ type RestoreRun struct {
 	// Files and Bytes are what restic restored, once it is done.
 	Files int   `json:"files"`
 	Bytes int64 `json:"bytes"`
+}
+
+// Update is a newer agent for the machine, at AgentPath+File on byonas.
+type Update struct {
+	Version string `json:"version"`
+	File    string `json:"file"`
+	Size    int64  `json:"size"`
+	SHA256  string `json:"sha256"`
+}
+
+// AgentPath is where byonas-web serves the agent builds.
+const AgentPath = "/agent/"
+
+// Newer says whether version a comes after version b. Versions are those
+// of the byonas package: 0.1.0, 0.1.0+git20261214174415.9396437 (a build
+// after the 0.1.0 tag) or 0.0.0~git20261214174415.9396437 (before any
+// tag). A version that does not read like that (a "dev" build) is never
+// newer, nor older.
+func Newer(a, b string) bool {
+	va, oka := parseVersion(a)
+	vb, okb := parseVersion(b)
+	if !oka || !okb {
+		return false
+	}
+	for i := range va {
+		if va[i] != vb[i] {
+			return va[i] > vb[i]
+		}
+	}
+	return false
+}
+
+// parseVersion makes a version comparable: major, minor, patch, then -1
+// before the tag (~), 0 on it, 1 after it (+), then the build time.
+func parseVersion(v string) ([5]int64, bool) {
+	var out [5]int64
+	core, build, sep := v, "", byte(0)
+	if i := strings.IndexAny(v, "~+"); i >= 0 {
+		core, build, sep = v[:i], v[i+1:], v[i]
+	}
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.ParseInt(p, 10, 64)
+		if err != nil || n < 0 {
+			return out, false
+		}
+		out[i] = n
+	}
+	if sep == 0 {
+		return out, true
+	}
+	ts, _, _ := strings.Cut(strings.TrimPrefix(build, "git"), ".")
+	n, err := strconv.ParseInt(ts, 10, 64)
+	if !strings.HasPrefix(build, "git") || err != nil {
+		return out, false
+	}
+	out[3], out[4] = 1, n
+	if sep == '~' {
+		out[3] = -1
+	}
+	return out, true
 }

@@ -1082,6 +1082,8 @@ export interface AgentInfo {
   restore_pending?: RestoreRequest
   // How its synced folders go, as the agent says.
   syncs?: SyncState[]
+  // byonas serves a newer agent than this one.
+  outdated?: boolean
 }
 
 // A folder on a machine kept the same as a folder on the NAS by the agent.
@@ -1183,6 +1185,8 @@ export interface Pairing extends PendingPairing {
 export interface BackupStatus {
   agents: Record<string, AgentInfo>
   pairings: PendingPairing[]
+  // The version of the agents this byonas serves.
+  agent_version: string
   installed: boolean
   dir?: string
   byonas: boolean

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"sync"
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/agentproto"
@@ -33,6 +34,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/updates"
+	"github.com/gsid-nl/byonas/internal/version"
 	"github.com/gsid-nl/byonas/internal/wireguard"
 	"github.com/gsid-nl/byonas/web"
 )
@@ -55,6 +57,12 @@ type app struct {
 	// certFingerprint is the SHA-256 of the certificate served for a host.
 	certFingerprint func(host string) string
 	agentDir        string
+	// agentHashes: the sha256 of each agent build, by file name, kept
+	// while its size and time stay the same.
+	hashMu      sync.Mutex
+	agentHashes map[string]hashedFile
+	// agentVersion is the version of the agents byonas serves: its own.
+	agentVersion string
 }
 
 // Options configure the handler.
@@ -107,6 +115,7 @@ func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (h
 
 		certFingerprint: opts.CertFingerprint,
 		agentDir:        opts.AgentDir,
+		agentVersion:    version.Version,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)

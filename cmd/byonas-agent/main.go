@@ -109,7 +109,11 @@ func run(ctx context.Context, log *slog.Logger, dirs agent.Dirs) error {
 		return err
 	}
 	log.Info("byonas-agent started", "version", agent.Version, "restic", restic)
-	return a.Run(ctx)
+	err = a.Run(ctx)
+	if errors.Is(err, agent.ErrRestart) {
+		return restart()
+	}
+	return err
 }
 
 func backupOnce(ctx context.Context, log *slog.Logger, dirs agent.Dirs) error {
