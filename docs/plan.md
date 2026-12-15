@@ -70,7 +70,10 @@ small agent on each machine.
 - **Agent**: byonas-agent in Go, as a Windows service, a launchd job and a systemd unit. It
   connects out to byonas, is paired with a one-time code, ships its own restic binary, runs
   backups at low priority and only knows a fixed list of actions. The byonas UI offers the
-  installer, with the NAS address and the code already in it.
+  installer, with the NAS address and the code already in it. It updates itself (2026-12-15):
+  when byonas serves a newer agent for its system and processor, the agent fetches it over the
+  pinned connection, checks size, sha256 and its version command, renames it into place and
+  starts it in the same process; never while a backup or restore runs. Not on Windows yet.
 - **Restore**: browsing and downloading files on the NAS; restoring a folder through the agent,
   into a separate folder unless asked otherwise.
   First step (2026-12-14): browsing, downloads (a folder as zip) and restoring through the agent
