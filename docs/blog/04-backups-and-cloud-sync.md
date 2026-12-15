@@ -10,6 +10,8 @@ Screenshots (added 2026-12-14, headless Chromium): 04-backups.png and 04-folders
 page of the dev VM rendered with the real status of the NAS (cloudsync.status read from its
 byonasd), because the VM has no Google account.
 
+Screenshots retaken on 2026-12-15 in the new style (Tailwind + shadcn-vue): light on the left, dark on the right, in one image.
+
 ---
 
 # Build Your Own NAS: backups of every machine, and the cloud
@@ -85,7 +87,7 @@ For the progress I didn't want a wrapper around rclone. rclone logs JSON stats e
 
 Units someone wrote by hand that run rclone show up as well, marked as set up by hand. byonas starts them when asked and mails when they fail, but leaves the file alone. My own timer was the first one it found. It's a byonas task now, with the same folder and the same two copy steps, and the old unit file is kept aside in case I want it back.
 
-![The Cloud sync page of my NAS: the Google Drive account with its space, and the task that used to be my hand-made timer.](img/04-cloudsync.png)
+![Cloud > Sync on my NAS: the Google Drive account with its space, and the task that used to be my hand-made timer.](img/04-cloudsync.png)
 
 ## What went wrong
 

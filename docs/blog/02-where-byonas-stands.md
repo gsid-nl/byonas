@@ -3,6 +3,8 @@ Notes (not published): interim post, asked for by Guido on 2026-12-11 after the 
 topic posts in the series outline can still go deeper on each part. First person singular,
 English. About 1500 words.
 
+Screenshots retaken on 2026-12-15 in the new style (Tailwind + shadcn-vue): light on the left, dark on the right, in one image.
+
 ---
 
 # Build Your Own NAS: the first steps
@@ -29,7 +31,7 @@ zfs get -r byonas:snapshots tank
 
 The last command shows the whole schedule. A systemd timer runs every hour, takes what is due and removes the oldest automatic snapshots past the number to keep. It only ever removes snapshots it made itself, recognisable by their name.
 
-![Storage: each pool as a tree down to the disks (here one pool on files, one mirror with a cache), and the datasets with their compression and snapshot schedule.](img/02-storage.png)
+![Storage: each pool as a tree down to the disks, here one pool on files and one mirror with a cache. The datasets, with their compression and snapshot schedule, have a tab of their own.](img/02-storage.png)
 
 **Disks** shows every physical disk: model, size, SMART health and test results, and what the disk is used for, down to the pool and the vdev. A failing disk is a name and a slot, not a guess. SMART is read at most every ten minutes, and a disk that is asleep is not woken up just to be looked at.
 
@@ -37,7 +39,7 @@ The last command shows the whole schedule. A systemd timer runs every hour, take
 
 **Apps** are Docker Compose stacks, one folder per app in /opt/stacks, the layout Dockge uses. A machine that ran Dockge needs no migration, and every folder still works with plain `docker compose`. The apps page is a table with filters: name, image, the version that actually runs, the address it is served on, memory, CPU and whether an update is waiting. That last one doesn't pull anything. byonasd asks the registry, through Docker and its logins, which image the tag points to now, and compares that with the image the container runs. It does that every six hours while someone looks at the page, or when you press the button.
 
-![Apps: one row per Compose stack, with the image, the version that runs, its address and whether an update waits.](img/02-apps.png)
+![Apps: one row per Compose stack and whether an update waits. Open a row for the image, the version that runs, its address and the log.](img/02-apps.png)
 
 **Shares** are NFS exports, kept in /etc/exports where they have always been.
 

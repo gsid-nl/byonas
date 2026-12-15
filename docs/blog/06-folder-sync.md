@@ -7,8 +7,8 @@ about 1900 words. The opening follows the card: Linux has no Google Drive app, s
 (this sync) and NAS to Google Drive (cloud sync). The ending says nothing about Guido's own use yet:
 add that once it runs on a real machine.
 
-Screenshot to add: 06-folder-sync.png (Backups, the Folder sync card with the test sync on the dev
-VM), taken when the page is final.
+Screenshot: 06-folder-sync.png (2026-12-15, the Folder sync card with the test sync on the dev VM,
+light and dark side by side, like the screenshots of posts 2 to 5).
 
 ---
 
@@ -74,6 +74,8 @@ The watchers can fail. inotify has a limit on how many folders one user can watc
 The Backups page has a Folder sync card. Add folder picks the machine, then the folder on it from the same folder tree the backup settings use (now with a single choice instead of ticks), then the folder on the NAS. byonas makes that folder if it isn't there yet. Two syncs can't share a folder, and one can't sit inside another, on either side.
 
 Each sync shows when something last changed, what the rounds did since the agent started (so many files to the NAS, from the NAS, deleted, conflicts), and how quickly it sees changes. A file that couldn't be copied is listed with the reason. Pause stops a sync without forgetting anything, so it picks up where it was when you resume. Remove stops syncing and leaves the files on both sides alone.
+
+![The Folder sync card on my test VM, a moment after I saved two files in the folder on the machine.](img/06-folder-sync.png)
 
 ## What went wrong
 

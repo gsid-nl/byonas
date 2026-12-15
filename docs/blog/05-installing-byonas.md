@@ -14,6 +14,8 @@ the free NVMe disk ticked), 05-read-only.png (the overview with byonasd -read-on
 is the VM's test stack). Published 2026-12-14 as byonas-installing; release 0.1.0 with the .deb
 on GitHub the same day.
 
+Screenshots retaken on 2026-12-15 in the new style (Tailwind + shadcn-vue): light on the left, dark on the right, in one image.
+
 ---
 
 # Build Your Own NAS: installing byonas, on a new machine or the one you have
@@ -100,7 +102,7 @@ BYONASD_ARGS="-read-only"
 
 and restart it with `sudo systemctl restart byonasd`. Now every page works, and every change is refused with a message that says why. Nothing changes by itself between installing byonas and this step: the snapshot timer only works on datasets you gave a schedule in byonas, and the backup timer does nothing until backups are set up. I ran my own NAS like this for days. When you're happy with what you see, empty the line again and restart.
 
-![The overview of my test VM in read-only mode: the badge at the top says so, everything shows (including a test app that is broken on purpose), and nothing can be changed.](img/05-read-only.png)
+![The overview of my test VM in read-only mode: the badge in the menu says so, everything shows (including a test app that is broken on purpose), and nothing can be changed.](img/05-read-only.png)
 
 ### It runs TrueNAS SCALE
 

@@ -6,6 +6,8 @@ person singular, English, about 1700 words.
 
 Screenshots taken on the dev VM on 2026-12-11 (scratchpad shoot3.js).
 
+Screenshots retaken on 2026-12-15 in the new style (Tailwind + shadcn-vue): light on the left, dark on the right, in one image.
+
 ---
 
 # Build Your Own NAS: byonas runs my NAS
@@ -33,7 +35,7 @@ byonas sets up msmtp as the system's sendmail, so root's mail goes through your 
 
 Some problems no Debian program mails about: a pool filling up, automatic snapshots that stopped, a disk that has shown warnings for days. byonasd now mails those itself. Once an hour it reads what the overview reads and sends one mail when an alert opens and one when it is solved. It keeps the open ones in a small state file, so nothing is mailed twice. Two details mattered. A pool at 90% opens an alert, but it only closes below 85%, otherwise a pool hovering around the line mails every hour. And a disk that is asleep doesn't count as healthy: byonas doesn't wake disks to read their SMART data, so an alert for a sleeping disk stays open until the disk can be read again.
 
-![Alerts > Who mails: byonas itself is one of the senders, with the alert it has open and mailed.](img/03-alerts.png)
+![Alerts > Who mails: zed, the scrubs, smartd and byonas itself, each with what it mails.](img/03-alerts.png)
 
 ## The network, with a way back
 
