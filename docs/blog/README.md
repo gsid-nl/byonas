@@ -37,6 +37,8 @@ on the site; the language can still be changed in the CeeMS editor.
    WireGuard server: why not Headscale, a QR code per device, rules that hold next to Docker's
 8. Build Your Own NAS: searching a share from a Mac (draft: 08-searching-from-a-mac.md), Spotlight search
    without Elasticsearch: the one request Samba makes, a list in SQLite, fanotify on ZFS
+9. Build Your Own NAS: a laptop that finds its way home (draft: 09-a-laptop-that-finds-its-way-home.md),
+   the VPN in byonas-agent: one button on the NAS, knowing when you are home, trying before turning on
 
 Topic posts, still to write:
 
