@@ -28,6 +28,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/system"
+	"github.com/gsid-nl/byonas/internal/updates"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -119,6 +120,9 @@ type Input struct {
 	// Nextcloud is how Nextcloud is, when byonas set it up; nil when
 	// unknown.
 	Nextcloud *nextcloud.Status
+	// Byonas is byonas's own version and the newest release; nil when
+	// unknown.
+	Byonas *updates.SelfStatus
 }
 
 // Build makes the overview.
@@ -161,6 +165,9 @@ func Build(in Input) Overview {
 	o.addOffsite(in.Offsite, now)
 	o.addNextcloud(in.Nextcloud, now)
 	o.addHardware(in.Hardware)
+	if in.Byonas != nil && in.Byonas.Newest != "" {
+		o.Notes = append(o.Notes, fmt.Sprintf("byonas %s is available. Update it on the System page, under Updates.", in.Byonas.Newest))
+	}
 	o.Safe = len(o.Attention) == 0
 	return o
 }

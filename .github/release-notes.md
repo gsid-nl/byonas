@@ -26,7 +26,8 @@ Then open `https://<your NAS>:8443` and log in with an account in the `sudo` gro
 
 ## Updating
 
-Run the install command again, or install the new .deb with apt: every setting stays as it is.
+Press Update byonas on the System page, under Updates (from 0.3.4 on), run the install command
+again, or install the new .deb with apt: every setting stays as it is.
 The agents on the other machines update themselves within a minute of the NAS having the new
 version.
 

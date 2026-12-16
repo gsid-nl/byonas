@@ -76,9 +76,9 @@ Then open `https://<your NAS>:8443` and log in with an account in the `sudo` gro
 The [byonas series on the GSID blog](https://gsid.nl/en/blog/tag/byonas) has a post on installing
 it, on a new machine and when moving over from TrueNAS SCALE.
 
-To update, run the same command again: it installs the newest release over the one you have,
-with every setting as it is. The agents on the other machines update themselves once the NAS
-has the new version.
+byonas says when there is a new version, and installs it with one button on the System page, under
+Updates. Running the install command again does the same. Every setting stays as it is, and the
+agents on the other machines update themselves once the NAS has the new version.
 
 Trying it on a NAS that already holds data? Set `BYONASD_ARGS="-read-only"` in
 `/etc/default/byonasd` and restart byonasd: every page shows, every change is refused.

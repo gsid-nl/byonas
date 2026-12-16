@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import Notice from './components/Notice.vue'
 import PageHead from './components/PageHead.vue'
 import { computed, onMounted, ref } from 'vue'
-import { getAbout, Unauthorized, type About } from './api'
+import { getAbout, getByonas, Unauthorized, type About } from './api'
 import BrandName from './BrandName.vue'
 
 // What byonas is, who makes it, and the open source it stands on.
@@ -11,6 +11,7 @@ import BrandName from './BrandName.vue'
 const emit = defineEmits<{ unauthorized: [] }>()
 const about = ref<About | null>(null)
 const error = ref('')
+const newest = ref('')
 
 onMounted(async () => {
   try {
@@ -19,6 +20,8 @@ onMounted(async () => {
     if (e instanceof Unauthorized) emit('unauthorized')
     else error.value = (e as Error).message
   }
+  // The page works without it.
+  newest.value = (await getByonas().catch(() => null))?.newest ?? ''
 })
 
 // 0.1.0+git20261214100632.f4732a0 is a build after 0.1.0: shown as the
@@ -71,6 +74,9 @@ const BUILT_ON: { name: string; url: string; what: string }[] = [
   <Card>
     <CardContent class="grid gap-4">
       <BrandName large />
+      <Notice v-if="newest" kind="info" :title="`byonas ${newest} is available`">
+        <p><a :class="LINK" href="#system/updates">Update it on the System page</a></p>
+      </Notice>
       <p>
         A NAS has one job: keep your data safe and available. byonas makes a self-built NAS good at that, and easy to run. Settings stay where Debian
         keeps them: take byonas away and you still have a normal Debian machine with normal ZFS pools.

@@ -179,6 +179,17 @@ on, and every failed unit, are listed with their log; the safe ones can be start
 stopped (byonas itself and stopping ssh are not offered). What the power button does is set in a
 logind drop-in of byonas's own.
 
+byonas updates itself from its signed releases on GitHub. Once a day (System, Updates turns that
+off; `/etc/byonas/updates.json`) byonasd downloads `SHA256SUMS` of the newest release with its
+signature, and checks that with `sqv` against the release key, whose public half is built into
+byonasd. Only then does it count which version the file names; a newer one shows on System, About
+and the Overview. GitHub gets a plain download request, with nothing about the NAS in it. The
+update button starts `byonas-apt.service` again: there `byonasd -fetch-update` downloads the package
+to `/var/cache/byonas-update`, which only root can write, checks the signature and the checksum once
+more, and apt installs it. Half way byonasd and byonas-web restart, the unit does not, and the page
+loads itself again in the new version. A package that does not match stops there, with nothing
+installed.
+
 ## Graphics
 
 The Graphics tab under System takes each graphics chip from `/sys/class/drm` and, for a chip with no

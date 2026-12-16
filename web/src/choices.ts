@@ -653,6 +653,28 @@ export const AUTO_UPDATES: Topic = {
   ],
 }
 
+export const BYONAS_CHECK: Topic = {
+  title: 'Look for a new byonas',
+  intro: '',
+  choices: [
+    {
+      value: 'on',
+      name: 'Every day',
+      summary: 'byonas asks GitHub once a day which release is the newest, and says so here and on the Overview.',
+      pros: ['You hear about a new version, and its fixes, without looking for it'],
+      cons: ['GitHub sees the address of your connection once a day; nothing about the NAS is sent'],
+      best: 'Most NASes. Installing always waits for you.',
+    },
+    {
+      value: 'off',
+      name: 'Only when you ask',
+      summary: 'byonas looks when you press Check for updates.',
+      pros: ['The NAS asks nothing on its own'],
+      cons: ['A fix for byonas itself waits until you look'],
+    },
+  ],
+}
+
 export const SMB_WHO: Topic = {
   title: 'Who',
   intro: 'Who may open the share. SMB asks for an account name and its Samba password: Samba keeps its own passwords, apart from the Linux login.',

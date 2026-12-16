@@ -59,6 +59,7 @@ func main() {
 	snapshotRun := flag.Bool("snapshot-run", false, "take and prune automatic snapshots once, then exit ("+schedule.Unit+".timer runs this every hour)")
 	offsiteRun := flag.Bool("offsite-run", false, "make the off-site copy of this NAS once, then exit (byonas-offsite.service, which byonas-offsite.timer starts every day)")
 	backupRun := flag.Bool("backup-run", false, "give restic-rest-server the current certificate and run the retention of every machine's backups once, then exit (byonas-backup.timer runs this every day)")
+	fetchUpdate := flag.String("fetch-update", "", "download the package of this byonas `release` and check its signature, then exit (the update button runs this before apt)")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -82,6 +83,9 @@ func main() {
 			return
 		}
 		os.Exit(runSchedule(log))
+	}
+	if *fetchUpdate != "" {
+		os.Exit(runFetchUpdate(log, *fetchUpdate))
 	}
 	logins := login.NewChecker(log, *pamService, *adminGroup)
 	if err := run(log, *socket, *group, logins, *readOnly); err != nil {
@@ -109,6 +113,23 @@ func runBackup(log *slog.Logger) int {
 		log.Error("backup run", "err", err)
 		return 1
 	}
+	return 0
+}
+
+// runFetchUpdate downloads and checks the package of a byonas release. What it
+// says goes to the log of the update, which the page shows.
+func runFetchUpdate(log *slog.Logger, v string) int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	fmt.Printf("Downloading byonas %s\n", v)
+	file, err := updates.NewSelf(log, updates.NewManager(log)).Fetch(ctx, v)
+	if err != nil {
+		fmt.Println("The update stops here, nothing is installed:", err)
+		return 1
+	}
+	fmt.Printf("%s: the signature and the checksum are good\n", file)
 	return 0
 }
 
@@ -158,7 +179,7 @@ var reads = []string{
 	"daemon.mode", "auth.login", "auth.account",
 	"system.info", "hardware.info", "hardware.history", "hardware.disks", "gpu.status",
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
-	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
+	"disks.list", "services.list", "services.logs", "updates.status", "packages.job", "byonas.status", "byonas.check",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
 	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery", "foldersync.syncs", "foldersync.watch",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions", "stacks.image", "stacks.search", "nextcloud.status", "nextcloud.folders",
@@ -203,6 +224,12 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("packages.job", apt.HandleJob)
 	srv.Handle("updates.auto", apt.HandleAuto)
 	srv.Handle("updates.reboot", apt.HandleReboot)
+	own := updates.NewSelf(log, apt)
+	srv.Handle("byonas.status", own.HandleStatus)
+	srv.Handle("byonas.check", own.HandleCheck)
+	srv.Handle("byonas.auto", own.HandleAuto)
+	srv.Handle("byonas.update", own.HandleUpdate)
+	go own.Run(context.Background())
 	srv.Handle("network.status", network.NewReader().HandleStatus)
 	nc := netconf.NewManager(log)
 	srv.Handle("netconf.list", nc.HandleList)

@@ -32,6 +32,7 @@ import InstallButton from './InstallButton.vue'
 import NetworkCard from './NetworkCard.vue'
 import VpnCard from './VpnCard.vue'
 import OpenVpnCard from './OpenVpnCard.vue'
+import ByonasCard from './ByonasCard.vue'
 import CertCard from './CertCard.vue'
 import GraphicsCard from './GraphicsCard.vue'
 import PowerCard from './PowerCard.vue'
@@ -146,6 +147,8 @@ useLive(liveLogs, 5_000)
 
 const job = computed(() => updates.value?.job)
 const security = computed(() => updates.value?.packages.filter((p) => p.security) ?? [])
+// The update of byonas itself shows in its own card.
+const ownJob = computed(() => !!job.value?.what.startsWith('byonas:'))
 const JOB: Record<string, string[]> = {
   refresh: ['Checking for updates', 'Checked for updates'],
   security: ['Installing the security updates', 'Installed the security updates'],
@@ -190,20 +193,22 @@ const sub = 'block text-xs font-normal text-muted-foreground'
 
   <Notice v-if="error" kind="bad">{{ error }}</Notice>
 
+  <ByonasCard v-if="tab === 'updates'" @unauthorized="emit('unauthorized')" />
   <Card v-if="tab === 'updates' && updates">
     <CardHeader class="border-b">
-      <CardTitle class="font-semibold">Updates</CardTitle>
+      <CardTitle class="font-semibold">Debian</CardTitle>
       <CardAction class="flex flex-wrap items-center justify-end gap-3">
         <span class="text-xs text-muted-foreground">{{ updates.checked ? `Checked ${ago(updates.checked)}` : 'Never checked' }}</span>
         <Button variant="outline" size="sm" :disabled="!!busy || job?.running" @click="refresh"><RotateCw />Check for updates</Button>
       </CardAction>
     </CardHeader>
     <CardContent class="grid gap-5">
-      <div v-if="job?.running" class="grid gap-2">
+      <p v-if="ownJob && job?.running" class="text-sm font-medium">byonas is being updated; Debian's updates wait until that is done.</p>
+      <div v-else-if="job?.running" class="grid gap-2">
         <p class="text-sm font-medium">{{ jobWords(job.what)[0] }}…</p>
         <LogView>{{ job.output }}</LogView>
       </div>
-      <details v-else-if="job" :open="!job.ok">
+      <details v-else-if="job && !ownJob" :open="!job.ok">
         <summary :class="['cursor-pointer text-sm font-medium', { 'text-bad': !job.ok }]">
           {{ job.ok ? jobWords(job.what)[1] : `${jobWords(job.what)[0]} failed` }} {{ ago(job.started) }}.
         </summary>

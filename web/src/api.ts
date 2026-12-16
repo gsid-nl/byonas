@@ -702,7 +702,7 @@ export interface AptPackage {
 }
 
 export interface AptJob {
-  what: string // refresh, security, all, or install:<name>
+  what: string // refresh, security, all, install:<name> or byonas:<version>
   started: number
   running: boolean
   ok: boolean
@@ -722,6 +722,20 @@ export const getUpdates = () => request<UpdatesStatus>('GET', '/api/updates')
 export const refreshUpdates = () => request<void>('POST', '/api/updates/refresh', {})
 export const installUpdates = (what: string) => request<void>('POST', '/api/updates/install', { what })
 export const setAutoUpdates = (enabled: boolean) => request<void>('PUT', '/api/updates/auto', { enabled })
+// byonas itself: the version that runs, and a newer signed release.
+export interface ByonasStatus {
+  version: string
+  newest?: string
+  notes?: string // the page that says what is new
+  checked?: number
+  error?: string // why the last look failed
+  auto: boolean
+}
+
+export const getByonas = () => request<ByonasStatus>('GET', '/api/byonas')
+export const checkByonas = () => request<void>('POST', '/api/byonas/check', {})
+export const setByonasAuto = (enabled: boolean) => request<void>('PUT', '/api/byonas/auto', { enabled })
+export const updateByonas = (version: string) => request<void>('POST', '/api/byonas/update', { version })
 export const rebootNow = () => request<void>('POST', '/api/system/reboot', {})
 
 export interface NetAddress {

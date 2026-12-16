@@ -120,6 +120,14 @@ func (a *app) updates(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// byonas answers with byonas's own version and the newest release.
+func (a *app) byonas(w http.ResponseWriter, r *http.Request) {
+	var st updates.SelfStatus
+	if a.call(w, r, "byonas.status", nil, &st) {
+		writeJSON(w, http.StatusOK, st)
+	}
+}
+
 func (a *app) gpu(w http.ResponseWriter, r *http.Request) {
 	var st gpu.Status
 	if a.call(w, r, "gpu.status", nil, &st) {

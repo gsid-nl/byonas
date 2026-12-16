@@ -101,6 +101,11 @@ func Gather(ctx context.Context, call Caller) (Input, error) {
 			in.Nextcloud = nil
 		}
 	})
+	part(func(call Caller) {
+		if err := call(ctx, "byonas.status", nil, &in.Byonas); err != nil {
+			in.Byonas = nil
+		}
+	})
 	wg.Wait()
 	return in, sysErr
 }
