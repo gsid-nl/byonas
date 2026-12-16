@@ -2,16 +2,18 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- Reach your NAS from outside. The NAS can be a WireGuard server now: System, VPN makes a QR code for
-  each phone or laptop, and with it that device is home from anywhere. You choose whether devices
-  reach only the NAS or the home network too, and a lost phone is removed with one click. It needs a
-  name or address for your house on the internet, and one UDP port forwarded in the router.
-- The WireGuard and OpenVPN clients are still there, under "This NAS to another network".
-- byonas says why ZFS is installed but not loaded, and what to do: no module for the running kernel,
-  or a key that Secure Boot does not know yet.
-- `install.sh` with Secure Boot on: whoever misses the blue screen at the restart (it waits 10
-  seconds) runs it again and gets another chance.
-- Shares: no more "No Samba password yet: %S" at the homes share.
+- The VPN tells you what to do. Add device asks what it is (a phone, a Linux computer, Windows or a
+  Mac) and shows only the steps for that device, with a link to try at the end.
+- A Linux desktop is set up with one file and one command. After that there is an entry in the
+  applications menu that turns the VPN on and off, and leaving it on at home does no harm. It needs
+  NetworkManager, which most desktops have.
+- After setting up the VPN the page asks for your first device right away, and it warns when the name
+  you filled in exists only at home.
+- A guide, with what to check when a device does not connect:
+  [docs/vpn.md](https://github.com/gsid-nl/byonas/blob/main/docs/vpn.md).
+
+New in 0.4.0, if you skipped it: your phone and laptop reach your NAS from outside, with the NAS as a
+WireGuard server. See [the notes of 0.4.0](https://github.com/gsid-nl/byonas/releases/tag/0.4.0).
 
 Coming from a version before 0.3.4? Update soon: 0.3.4 closed a security hole, and this version has
 that fix too. What it was is in [the notes of
