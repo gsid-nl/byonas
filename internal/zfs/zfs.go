@@ -86,6 +86,9 @@ func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, rpc.Unavailable("%s is not installed", name)
 		}
+		if !moduleLoaded() {
+			return nil, &rpc.Error{Code: rpc.CodeFailed, Message: whyNotLoaded(ctx)}
+		}
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && stderr.Len() > 0 {
 			// zpool and zfs explain a refusal well ("no active scrub",

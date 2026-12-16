@@ -61,7 +61,7 @@ checks the release's signature and checksums and installs it with apt:
 `| sh`.) It asks its questions first and changes nothing before every check has passed: whether
 to install ZFS when it is not there (it turns on Debian's `contrib` section for that, keeping the
 changed file as `.byonas-bak`, and with Secure Boot on it has the module's key confirmed at the
-next boot), and which account may log in when nobody is in the `sudo` group yet. The comments at
+next boot; missed that screen, run it again), and which account may log in when nobody is in the `sudo` group yet. The comments at
 the top of [scripts/install.sh](scripts/install.sh) say how to answer without a terminal. To do it
 by hand instead: download the .deb for your machine from the
 [releases page](https://github.com/gsid-nl/byonas/releases) and run

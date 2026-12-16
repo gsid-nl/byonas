@@ -22,7 +22,7 @@
 # contrib section in Debian's apt sources, where ZFS lives; the file it was in
 # is kept next to it as <file>.byonas-bak. With Secure Boot on, DKMS signs the
 # module with its own key, and mokutil puts that key forward to be confirmed
-# at the next boot.
+# at the next boot. Whoever misses that screen runs this again.
 set -eu
 
 REPO=gsid-nl/byonas
@@ -144,18 +144,29 @@ else
 	note "nobody is in the sudo group yet, and only its members can log in to byonas"
 fi
 
-have_zfs=
-if command -v zpool >/dev/null 2>&1; then
-	have_zfs=1
-	ok "ZFS $(cat /sys/module/zfs/version 2>/dev/null || echo 'is installed')"
-else
-	note "ZFS is not installed; byonas works without it, but recommends it"
-fi
 secureboot=
 sb=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
 if [ -r "$sb" ] && [ "$(od -An -tu1 -j4 -N1 "$sb" | tr -d ' ')" = 1 ]; then
 	secureboot=1
-	note "Secure Boot is on: a ZFS module built here has to be signed"
+fi
+# The key DKMS signs the modules it builds with.
+key=/var/lib/dkms/mok.pub
+key_confirmed() { mokutil --test-key "$key" 2>/dev/null | grep -q 'already enrolled'; }
+have_zfs= need_key=
+if command -v zpool >/dev/null 2>&1; then
+	have_zfs=1
+	if [ -r /sys/module/zfs/version ]; then
+		ok "ZFS $(cat /sys/module/zfs/version)"
+	elif [ -n "$secureboot" ] && [ -r "$key" ] && ! key_confirmed; then
+		# The blue screen at the boot was missed, or never asked for.
+		need_key=1
+		note "ZFS is installed, but Secure Boot does not load it: its key is not confirmed yet"
+	else
+		note "ZFS is installed, but its module is not loaded: modprobe zfs says why"
+	fi
+else
+	note "ZFS is not installed; byonas works without it, but recommends it"
+	[ -z "$secureboot" ] || note "Secure Boot is on: a ZFS module built here has to be signed"
 fi
 
 [ "$failed" = 0 ] || die "fix what FAILED above and run this again."
@@ -290,28 +301,32 @@ if [ "$zfs" = yes ]; then
 	run_apt "apt could not install ZFS" install $pkgs
 	ok "zfs-dkms and zfsutils-linux are installed"
 
-	key=/var/lib/dkms/mok.pub
-	if [ -n "$secureboot" ] && ! mokutil --test-key "$key" 2>/dev/null | grep -q 'already enrolled'; then
-		if mokutil --list-new 2>/dev/null | grep -q .; then
-			mok=1
-			note "a key is waiting to be confirmed at the next boot already"
-		elif [ -n "$tty" ]; then
-			echo
-			echo "The module is signed with DKMS's key ($key). Secure Boot loads it once you"
-			echo "confirm that key at the next boot. Choose a password for that, used once:"
-			if mokutil --import "$key" </dev/tty; then
-				mok=1
-				ok "the key waits for you at the next boot"
-			else
-				note "the key was not put forward; again with: mokutil --import $key"
-			fi
-		else
-			note "to load the module under Secure Boot, run mokutil --import $key and confirm it at the next boot"
-		fi
+	if [ -n "$secureboot" ] && ! key_confirmed; then
+		need_key=1
 	elif modprobe zfs 2>/dev/null; then
 		ok "ZFS $(cat /sys/module/zfs/version) is loaded"
 	else
 		note "the ZFS module does not load yet: modprobe zfs says why"
+	fi
+fi
+
+if [ -n "$need_key" ]; then
+	if mokutil --list-new 2>/dev/null | grep -q .; then
+		mok=1
+		note "a key is waiting to be confirmed at the next boot already"
+	elif [ -n "$tty" ]; then
+		echo
+		echo "The ZFS module is signed with DKMS's key ($key). Secure Boot loads it once you"
+		echo "confirm that key at the next boot. Choose a password for that, used once. Letters"
+		echo "and digits are safest: that screen reads every keyboard as a US one."
+		if mokutil --import "$key" </dev/tty; then
+			mok=1
+			ok "the key waits for you at the next boot"
+		else
+			note "the key was not put forward; again with: mokutil --import $key"
+		fi
+	else
+		note "to load ZFS under Secure Boot, run mokutil --import $key and confirm it at the next boot"
 	fi
 fi
 
@@ -331,8 +346,9 @@ ip=$(hostname -I 2>/dev/null | awk '{ print $1 }')
 echo
 if [ -n "$mok" ]; then
 	echo "Reboot with a screen and keyboard on this machine. A blue screen (MokManager)"
-	echo "asks about the key: Enroll MOK, Continue, Yes, the password you chose, Reboot."
-	echo "After that ZFS loads by itself."
+	echo "comes up, and boots on after 10 seconds: press a key before that. Then choose"
+	echo "Enroll MOK, Continue, Yes, type the password you chose, and Reboot. After that"
+	echo "ZFS loads by itself. Missed it? The key no longer waits then: run this again."
 	echo
 fi
 echo "Open https://$(hostname)$port/ or https://${ip:-<this machine>}$port/"

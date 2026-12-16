@@ -213,7 +213,8 @@ those to Debian's own sources of this release first (the deb822 `.sources` files
 `sources.list` alike), keeps the old file as `.byonas-bak`, and leaves other repositories alone.
 After the install a restart loads the new driver and firmware; the tab says so. With Secure Boot
 on, the NVIDIA module is signed with DKMS's own key, which has to be enrolled once with
-`mokutil --import /var/lib/dkms/mok.pub` and the blue MokManager screen at the next restart.
+`mokutil --import /var/lib/dkms/mok.pub` and the blue MokManager screen at the next restart, which waits
+10 seconds for a key and then boots on without it.
 
 An app gets a chip in its compose form, under Graphics. For Intel and AMD that writes the chip's
 render node under `devices` (`/dev/dri/renderD128`) and the number of the group that may use it

@@ -179,8 +179,8 @@ async function reboot() {
         <Notice v-if="c.kind === 'nvidia' && status?.secure_boot && status.key_enrolled === false" kind="bad">
           <p>
             Secure Boot is on, and the firmware does not know the key the NVIDIA driver is signed with, so it will not load. Run this on the
-            NAS as root and choose a one-time password; at the next restart a blue screen (MokManager) asks to enroll the key: choose Enroll
-            MOK and type that password.
+            NAS as root and choose a one-time password; at the next restart a blue screen (MokManager) asks to enroll the key: press a key within
+            10 seconds, choose Enroll MOK and type that password.
           </p>
           <LogView>mokutil --import /var/lib/dkms/mok.pub</LogView>
         </Notice>
