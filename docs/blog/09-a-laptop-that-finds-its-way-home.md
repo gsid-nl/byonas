@@ -1,8 +1,7 @@
 Notes (not published): ninth post, about the VPN in byonas-agent, built on 2026-12-16 (card "Agent: the
-VPN from the tray icon, on by itself when away from home"). Not in 0.5.0: publish after the release
-that has it. Numbers are from virtual machines: a Linux laptop and a Windows 11 machine, with a second
-network playing the hotel. Not tried on a real laptop in a real hotel yet: add that once it has been.
-First person singular, English, about 900 words. Screenshots to make: the tray menu with the switch, and
+VPN from the tray icon, on by itself when away from home"). Released in 0.5.1. Numbers are from virtual
+machines: a Linux laptop and a Windows 11 machine, with a second network playing the hotel. Not tried on a
+real laptop in a real hotel yet: add that once it has been. First person singular, English, about 900 words. Screenshots to make: the tray menu with the switch, and
 Add device with the list of machines.
 
 ---

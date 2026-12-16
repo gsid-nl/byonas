@@ -2,22 +2,27 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- Searching a share from a Mac: the NAS can answer the search field of the Finder itself, where a Mac
-  otherwise goes through every folder over the network. Turn it on per share, under Shares, SMB, Edit:
-  Search from a Mac. It is off until you do.
-- It finds files by any part of their name, and by kind, size and date, and not by the text inside
-  them. New and renamed files can be found within seconds, however they got there, and an account
-  finds only the files it may open.
-- No Elasticsearch needed: byonas answers Samba itself, with a list of names in one file on the system
-  disk. [How it works](https://github.com/gsid-nl/byonas/blob/main/docs/how-it-works.md#spotlight-search).
+Update soon: 0.5.0 and older could lose your Samba settings. With a completely full system disk, saving
+a share emptied `smb.conf` and said it had worked. A full disk now gives an error, and you keep the
+settings you had. The network settings had the same fault.
 
-This was tested with Samba's own search client, not yet with a real Mac. If you have one,
-[tell me](https://github.com/gsid-nl/byonas/issues) whether it works for you.
+- A laptop that backs up to the NAS finds its own way home: on the VPN page, Add device lists the
+  machines with a byonas agent, and one click gives one access. It turns the VPN on when it is away and
+  off when it is home, on Linux (with NetworkManager) and Windows. Its tray icon has a switch for it.
+- The name of your house can follow its internet address (dynamic DNS), for a domain at ClouDNS. Turn it
+  on on the VPN page.
+- The update button works again after an update that was cut off, by a power cut for example.
+- A pool with no room left is called full, and the overview says what to remove first. A pool that lost
+  its disks no longer keeps a scrub waiting forever: byonas says how to get it going again.
+- A machine you removed from the Backups page can be paired again with a new code.
+- [When something breaks](https://github.com/gsid-nl/byonas/blob/main/docs/failures.md): what byonas does
+  when a disk, the power or an update fails, and how to recover.
 
-New in 0.4.1 and 0.4.0, if you skipped them: your phone and laptop reach your NAS from outside, with
-the NAS as a WireGuard server and the steps for each device. See the notes of
-[0.4.0](https://github.com/gsid-nl/byonas/releases/tag/0.4.0) and
-[0.4.1](https://github.com/gsid-nl/byonas/releases/tag/0.4.1).
+The VPN of the agent was tested on virtual machines, not yet on a laptop in a real hotel. If it does not
+find its way home, [tell me](https://github.com/gsid-nl/byonas/issues).
+
+New in 0.5.0, if you skipped it: searching a share from a Mac. See [the notes of
+0.5.0](https://github.com/gsid-nl/byonas/releases/tag/0.5.0).
 
 Coming from a version before 0.3.4? Update soon: 0.3.4 closed a security hole, and this version has
 that fix too. What it was is in [the notes of

@@ -1,6 +1,6 @@
 Notes (not published): tenth post, about the failure tests of 2026-12-16 (card "Faaltests"). The repairs
-are not in 0.5.0: publish after the release that has them, because the post names a fault in 0.5.0 that
-empties the Samba settings on a full system disk. All of it was done on a virtual machine, not on the real
+are in 0.5.1: publish after that release is out, because the post names a fault in 0.5.0 that empties the
+Samba settings on a full system disk. All of it was done on a virtual machine, not on the real
 NAS. The cases and how to recover are in docs/failures.md. First person singular, English, about 900
 words. Screenshot to make: the overview with a full pool.
 
