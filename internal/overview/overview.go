@@ -143,7 +143,7 @@ func Build(in Input) Overview {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	o.addPools(in.Pools, in.PoolsErr, now)
+	o.addPools(in.Pools, in.Datasets, in.PoolsErr, now)
 	if in.PoolsErr == nil && len(in.Pools) > 0 {
 		o.addSnapshots(in, now)
 	}
@@ -308,7 +308,14 @@ func ago(d time.Duration) string {
 	return fmt.Sprintf("%d days", int(d.Hours()/24))
 }
 
-func (o *Overview) addPools(pools []zfs.Pool, err error, now time.Time) {
+// noRoom: nothing more fits in the pool. It then never shows as 100% full:
+// ZFS keeps a few percent to itself, so that removing something always works.
+func noRoom(pool string, datasets []zfs.Dataset) bool {
+	i := slices.IndexFunc(datasets, func(d zfs.Dataset) bool { return d.Name == pool })
+	return i >= 0 && datasets[i].Available == 0
+}
+
+func (o *Overview) addPools(pools []zfs.Pool, datasets []zfs.Dataset, err error, now time.Time) {
 	var rpcErr *rpc.Error
 	switch {
 	case errors.As(err, &rpcErr) && rpcErr.Code == rpc.CodeUnavailable:
@@ -328,6 +335,9 @@ func (o *Overview) addPools(pools []zfs.Pool, err error, now time.Time) {
 			if p.Message != "" {
 				msg += " " + p.Message
 			}
+			if p.Health == zfs.Suspended {
+				msg += fmt.Sprintf(" ZFS stopped writing to it, and apps that use it hang. Connect its disks again, then run: zpool clear %s.", p.Name)
+			}
 			o.Attention = append(o.Attention, msg)
 		}
 		if p.Errors > 0 {
@@ -342,7 +352,11 @@ func (o *Overview) addPools(pools []zfs.Pool, err error, now time.Time) {
 			o.Notes = append(o.Notes, fmt.Sprintf("Pool %s is built on files, not disks: fine for testing, no protection for real data.", p.Name))
 		}
 		o.addScan(p, now)
-		if v.UsedPercent >= FullPercent {
+		switch {
+		case noRoom(p.Name, datasets):
+			v.UsedPercent = 100
+			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s is full: nothing can be written to it, and no snapshot made. Remove snapshots you can miss first: what is in one stays on the disks, also after you delete the file.", p.Name))
+		case v.UsedPercent >= FullPercent:
 			o.Attention = append(o.Attention, fmt.Sprintf("Pool %s is %d%% full.", p.Name, v.UsedPercent))
 		}
 		o.Pools = append(o.Pools, v)

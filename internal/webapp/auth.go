@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/login"
 	"github.com/gsid-nl/byonas/internal/rpc"
 )
@@ -113,10 +114,7 @@ func (s *sessions) save() {
 	}
 	b, err := json.Marshal(recs)
 	if err == nil {
-		tmp := s.file + ".tmp"
-		if err = os.WriteFile(tmp, b, 0o600); err == nil {
-			err = os.Rename(tmp, s.file)
-		}
+		err = atomicfile.Write(s.file, b, 0o600)
 	}
 	if err != nil {
 		s.log.Warn("sessions not saved; a restart will log everyone out", "err", err)

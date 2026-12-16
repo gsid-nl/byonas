@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 )
 
 // NVIDIA's container toolkit, which gives an NVIDIA card to a container, is
@@ -72,11 +74,7 @@ func (m *Manager) addNvidiaRepo() error {
 		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
 			return err
 		}
-		tmp := f.path + ".byonas-new"
-		if err := os.WriteFile(tmp, []byte(f.content), 0o644); err != nil {
-			return err
-		}
-		if err := os.Rename(tmp, f.path); err != nil {
+		if err := atomicfile.Write(f.path, []byte(f.content), 0o644); err != nil {
 			return err
 		}
 	}

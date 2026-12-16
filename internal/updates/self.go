@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/version"
 	"github.com/gsid-nl/byonas/packaging"
@@ -107,11 +108,7 @@ func (s *Self) SetAuto(on bool) error {
 	if err := os.MkdirAll(filepath.Dir(s.ConfigFile), 0o755); err != nil {
 		return err
 	}
-	tmp := s.ConfigFile + ".new"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.ConfigFile)
+	return atomicfile.Write(s.ConfigFile, append(b, '\n'), 0o644)
 }
 
 // Status says what the last look found.
@@ -310,7 +307,7 @@ func (s *Self) Update(ctx context.Context, v string) error {
 	// The package lists only matter when the new byonas needs a package
 	// more: a repository that does not answer does not stop the update.
 	return s.Apt.start(ctx, "byonas:"+v, fmt.Sprintf(
-		"byonasd -fetch-update %s && { apt-get update; apt-get %s --no-remove install %s && rm -f %s; }", v, upgradeOpts, file, file))
+		"byonasd -fetch-update %s && { %sapt-get update; apt-get %s --no-remove install %s && rm -f %s; }", v, finish, upgradeOpts, file, file))
 }
 
 // SelfArgs are the arguments of byonas.update.

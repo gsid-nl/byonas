@@ -15,6 +15,10 @@ import (
 	"github.com/gsid-nl/byonas/internal/rpc"
 )
 
+// Suspended is the Health of a pool that lost more disks than it can miss:
+// what writes to it waits until they are back.
+const Suspended = "SUSPENDED"
+
 // Pool is one line of `zpool list`, with its `zpool status`.
 type Pool struct {
 	Name   string `json:"name"`

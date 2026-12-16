@@ -44,10 +44,13 @@ func Critical(in Input) alerts.Check {
 	}
 	for _, p := range in.Pools {
 		pct := percent(p.Alloc, p.Size)
+		subject := fmt.Sprintf("Pool %s is %d%% full", p.Name, pct)
+		if noRoom(p.Name, in.Datasets) {
+			pct, subject = 100, fmt.Sprintf("Pool %s is full", p.Name)
+		}
 		if pct < HoldPercent {
 			continue
 		}
-		subject := fmt.Sprintf("Pool %s is %d%% full", p.Name, pct)
 		c.Findings = append(c.Findings, alerts.Finding{
 			Key: "pool-full:" + p.Name, Subject: subject, Hold: pct < MailPercent,
 			Text: subject + ". ZFS slows down as a pool fills up, and a full pool takes no new files or snapshots. Remove snapshots or files that are no longer needed, or add disks.",

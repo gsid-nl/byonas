@@ -206,7 +206,7 @@ func TestInstallPackage(t *testing.T) {
 	}
 	run := f.calls[len(f.calls)-1]
 	if !strings.HasPrefix(run, "systemd-run --unit=byonas-apt.service") || !strings.Contains(run, "byonas: install:msmtp-mta ") ||
-		!strings.Contains(run, "apt-get update && apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --no-remove install msmtp-mta bsd-mailx; echo") {
+		!strings.Contains(run, "dpkg --force-confdef --force-confold --configure -a; apt-get update && apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --no-remove install msmtp-mta bsd-mailx; echo") {
 		t.Errorf("ran %s", run)
 	}
 	os.WriteFile(m.LogFile, []byte("byonas: install:msmtp-mta 1796990000\nSetting up msmtp-mta ...\nbyonas: exit 0\n"), 0o644)

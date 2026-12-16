@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/shares"
 )
@@ -448,22 +449,14 @@ func (m *Manager) change(ctx context.Context, name string, isNew bool, repl []st
 	next := setGlobals(replace(lines, secs, i, repl))
 	data := []byte(strings.Join(next, "\n") + "\n")
 
-	mode := os.FileMode(0o644)
-	if fi, err := os.Stat(m.File); err == nil {
-		mode = fi.Mode().Perm()
-	}
+	// Samba's own check, on a copy, before the file itself.
 	tmp, err := os.CreateTemp(filepath.Dir(m.File), ".byonas-smb-*.conf")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err == nil {
-		err = tmp.Chmod(mode)
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
+	_, err = tmp.Write(data)
+	if err := errors.Join(err, tmp.Close()); err != nil {
 		return err
 	}
 	if out, err := m.run(ctx, nil, "testparm", "-s", "--suppress-prompt", tmp.Name()); err != nil {
@@ -473,7 +466,7 @@ func (m *Manager) change(ctx context.Context, name string, isNew bool, repl []st
 		}
 		return &rpc.Error{Code: rpc.CodeFailed, Message: "testparm refused the new smb.conf: " + lastLines(out, 4)}
 	}
-	if err := os.Rename(tmp.Name(), m.File); err != nil {
+	if err := atomicfile.WriteKeep(m.File, data, 0o644); err != nil {
 		return err
 	}
 	// smbd reads the file again within a minute anyway; this makes it now.

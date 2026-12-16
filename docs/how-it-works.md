@@ -14,6 +14,10 @@ What byonasd has to remember is in `/var/lib/byonasd`, which only root can enter
 belongs to byonas-web, so byonasd writes nothing there and trusts nothing in it: the one thing it
 reads is byonas-web's self-signed certificate, for the backup server, and only when it is one.
 
+Every setting byonas saves goes to a temporary file beside it, is flushed to the disk and then takes the
+place of the old one in one step, so a full disk or a power cut leaves the old file, not half a one.
+What that looks like when a disk, the power or an update fails is in [failures.md](failures.md).
+
 ## byonas-web
 
 byonas-web runs as the unprivileged user `byonas`, serves the Vue app and a small JSON API, and asks
@@ -199,7 +203,8 @@ System shows the apt updates (`apt-get -s dist-upgrade`, security fixes marked) 
 security ones or all of them. apt runs in a transient unit, `byonas-apt.service` (systemd-run), not
 under byonasd: an upgrade that restarts byonasd must not take apt down with it. Its output goes to
 `/var/lib/byonasd/apt.log`, which ends with apt's exit code, so the page follows the run and knows
-how it ended. A changed configuration file keeps your version, and needrestart only lists what to
+how it ended. Before every install `dpkg --configure -a` finishes what an earlier run left half done.
+A changed configuration file keeps your version, and needrestart only lists what to
 restart. When a newer kernel is installed the page asks for a reboot, and refuses it while there is
 no ZFS module for that kernel yet: the pools would not import. Automatic security updates are
 unattended-upgrades, switched in `/etc/apt/apt.conf.d/20auto-upgrades`. The services a NAS depends

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/rpc"
 )
 
@@ -372,7 +373,7 @@ func (m *Manager) write(ctx context.Context, name, dir, content string) error {
 		}
 		return err
 	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, file)); err != nil {
+	if err := atomicfile.Write(filepath.Join(dir, file), []byte(content), mode); err != nil {
 		return err
 	}
 	m.Log.Info("compose file saved", "stack", name, "file", file)

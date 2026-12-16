@@ -103,7 +103,8 @@ Trying it on a NAS that already holds data? Set `BYONASD_ARGS="-read-only"` in
   so treat the login as the root password and keep the panel off the internet.
 - **byonas-agent** runs on the machines that back up to the NAS.
 
-The details, part by part, are in [docs/how-it-works.md](docs/how-it-works.md).
+The details, part by part, are in [docs/how-it-works.md](docs/how-it-works.md). What byonas
+does when a disk, the power or an update fails, and how to recover: [docs/failures.md](docs/failures.md).
 
 ## Building
 

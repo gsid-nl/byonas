@@ -57,7 +57,7 @@ func fakeDaemon(t *testing.T, pools []zfs.Pool) string {
 		return []disks.Disk{{Name: "sda", SMART: &disks.SMART{Available: true, Passed: true}}}, nil
 	})
 	srv.Handle("datasets.list", func(context.Context, json.RawMessage) (any, error) {
-		return []zfs.Dataset{{Name: "storage", Schedule: zfs.Prop{Value: "-"}}}, nil
+		return []zfs.Dataset{{Name: "storage", Available: 1, Schedule: zfs.Prop{Value: "-"}}}, nil
 	})
 	srv.Handle("snapshots.list", func(context.Context, json.RawMessage) (any, error) {
 		return []zfs.Snapshot{}, nil

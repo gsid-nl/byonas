@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/agentproto"
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/version"
 )
 
@@ -127,18 +128,14 @@ func (c *Config) Save(d Dirs) error {
 	if err != nil {
 		return err
 	}
-	tmp := d.file() + ".new"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
 	if c.Repository.Certificate != "" {
-		if err := os.WriteFile(d.cert(), []byte(c.Repository.Certificate), 0o644); err != nil {
+		if err := atomicfile.Write(d.cert(), []byte(c.Repository.Certificate), 0o644); err != nil {
 			return err
 		}
 	} else {
 		os.Remove(d.cert())
 	}
-	return os.Rename(tmp, d.file())
+	return atomicfile.Write(d.file(), b, 0o600)
 }
 
 // client talks to byonas-web at c.URL. With a fingerprint (a self-signed

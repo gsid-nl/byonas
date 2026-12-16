@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/rpc"
 )
 
@@ -661,23 +662,7 @@ func (m *Manager) Logs(ctx context.Context, name string) (Logs, error) {
 // writeFile replaces file atomically, readable by root only: it holds a
 // key or a password.
 func writeFile(file string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".byonas-ovpn-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), file)
+	return atomicfile.Write(file, data, 0o600)
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {

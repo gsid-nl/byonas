@@ -177,6 +177,9 @@ func (e eraser) Erase(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	if !slices.ContainsFunc(after, func(a Disk) bool { return a.Name == name }) {
+		return &rpc.Error{Code: rpc.CodeFailed, Message: fmt.Sprintf("%s disappeared while it was being erased: check its cable, and look again when it is back", name)}
+	}
 	for _, a := range after {
 		if a.Name == name && (!a.Free() || a.Partitions > 0) {
 			return &rpc.Error{Code: rpc.CodeFailed, Message: fmt.Sprintf("%s still shows %d partitions and %d uses after wiping: look with lsblk %s", name, a.Partitions, len(a.UsedBy), d.Path)}

@@ -184,6 +184,9 @@ func (a *Actions) HandleGrowPool(ctx context.Context, raw json.RawMessage) (any,
 	if i < 0 {
 		return nil, rpc.BadRequest("no pool named %s", args.Pool)
 	}
+	if err := working(pools[i]); err != nil {
+		return nil, err
+	}
 	var data []zfs.Vdev
 	for _, v := range pools[i].Vdevs {
 		if !slices.Contains([]string{"logs", "cache", "spares", "special", "dedup"}, v.Type) {

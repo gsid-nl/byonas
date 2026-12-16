@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/statedir"
 )
@@ -164,27 +165,11 @@ func exists(file string) bool {
 // writeLines replaces file atomically. mode is used for a new file, and
 // for an existing one when tighter is set; else the file keeps its mode.
 func writeLines(file string, lines []string, mode os.FileMode, tighter bool) error {
-	if fi, err := os.Stat(file); err == nil && !tighter {
-		mode = fi.Mode().Perm()
+	data := []byte(strings.Join(lines, "\n") + "\n")
+	if tighter {
+		return atomicfile.Write(file, data, mode)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".byonas-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	data := strings.Join(lines, "\n") + "\n"
-	if _, err := tmp.WriteString(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), file)
+	return atomicfile.WriteKeep(file, data, mode)
 }
 
 // sendmail says what /usr/sbin/sendmail is.

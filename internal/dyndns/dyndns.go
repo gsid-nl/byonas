@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -124,11 +125,7 @@ func (m *Manager) write(c conf) error {
 	if err := os.MkdirAll(filepath.Dir(m.File), 0o755); err != nil {
 		return err
 	}
-	tmp := m.File + ".new"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, m.File)
+	return atomicfile.Write(m.File, append(b, '\n'), 0o600)
 }
 
 // Status returns the name and how it goes.

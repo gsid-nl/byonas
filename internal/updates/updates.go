@@ -30,6 +30,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/statedir"
 )
@@ -319,6 +320,11 @@ func (m *Manager) start(ctx context.Context, what, script string) error {
 	return nil
 }
 
+// finish has dpkg set up what an earlier run left half done, when the power
+// went out or someone stopped it: until then apt refuses every install. With
+// nothing left over it does nothing; what still fails is up to apt to say.
+const finish = "dpkg --force-confdef --force-confold --configure -a; "
+
 const upgradeOpts = "-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 
 // Refresh fetches the package lists (apt-get update).
@@ -335,7 +341,7 @@ func (m *Manager) Install(ctx context.Context, what string) error {
 	defer m.mu.Unlock()
 	switch what {
 	case "all":
-		return m.start(ctx, what, "apt-get "+upgradeOpts+" dist-upgrade")
+		return m.start(ctx, what, finish+"apt-get "+upgradeOpts+" dist-upgrade")
 	case "security":
 		out, err := m.run(ctx, "apt-get", "-s", "-o", "Debug::NoLocking=1", "dist-upgrade")
 		if err != nil {
@@ -351,7 +357,7 @@ func (m *Manager) Install(ctx context.Context, what string) error {
 		if len(names) == 0 {
 			return rpc.BadRequest("there are no security updates")
 		}
-		return m.start(ctx, what, "apt-get "+upgradeOpts+" install --only-upgrade "+strings.Join(names, " "))
+		return m.start(ctx, what, finish+"apt-get "+upgradeOpts+" install --only-upgrade "+strings.Join(names, " "))
 	}
 	return rpc.BadRequest("install security or all")
 }
@@ -406,7 +412,7 @@ func (m *Manager) InstallPackage(ctx context.Context, name string) error {
 	if _, err := m.enableComponents(Components[name]); err != nil {
 		return &rpc.Error{Code: rpc.CodeFailed, Message: err.Error()}
 	}
-	script := "apt-get update && apt-get " + upgradeOpts + " --no-remove install " + strings.Join(pkgs, " ")
+	script := finish + "apt-get update && apt-get " + upgradeOpts + " --no-remove install " + strings.Join(pkgs, " ")
 	if name == toolkit {
 		if err := m.addNvidiaRepo(); err != nil {
 			return &rpc.Error{Code: rpc.CodeFailed, Message: err.Error()}
@@ -456,7 +462,7 @@ func (m *Manager) SetAuto(ctx context.Context, on bool) error {
 			lines = append(lines, text)
 		}
 	}
-	if err := os.WriteFile(m.AutoConf, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+	if err := atomicfile.Write(m.AutoConf, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		return err
 	}
 	if got := m.auto(ctx); got.Enabled != on {

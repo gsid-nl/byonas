@@ -103,6 +103,16 @@ func TestErase(t *testing.T) {
 	}
 }
 
+// TestEraseGone: a disk that is not there any more at the end was not seen
+// empty, so that is not a success.
+func TestEraseGone(t *testing.T) {
+	e, f := eraseSetup(t, []Disk{{Name: "sdc", Path: "/dev/sdc", Partitions: 1, Erasable: true, UsedBy: []Use{}}})
+	f.after = []Disk{{Name: "sda", Path: "/dev/sda"}}
+	if err := e.Erase(context.Background(), "sdc"); err == nil || !strings.Contains(err.Error(), "disappeared") {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestEraseRefused(t *testing.T) {
 	for _, d := range []Disk{
 		{Name: "sdc", Path: "/dev/sdc", Partitions: 1, UsedBy: []Use{{Kind: "pool", Name: "tank", Imported: true, Device: "sdc1"}}},

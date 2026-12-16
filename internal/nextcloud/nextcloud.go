@@ -29,6 +29,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -251,7 +252,7 @@ func (m *Manager) Install(ctx context.Context, a InstallArgs) (err error) {
 		if name == "compose.yaml" {
 			continue // last, through the stacks manager: docker compose checks it
 		}
-		if err := os.WriteFile(filepath.Join(m.dir(), name), []byte(f.content), f.mode); err != nil {
+		if err := atomicfile.Write(filepath.Join(m.dir(), name), []byte(f.content), f.mode); err != nil {
 			return err
 		}
 	}

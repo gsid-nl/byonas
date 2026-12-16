@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/rpc"
 )
 
@@ -235,27 +236,7 @@ func (m *Manager) change(ctx context.Context, path, line string) error {
 
 // writeFile replaces file atomically, keeping its mode (0644 when new).
 func writeFile(file string, data []byte) error {
-	mode := os.FileMode(0o644)
-	if fi, err := os.Stat(file); err == nil {
-		mode = fi.Mode().Perm()
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".byonas-exports-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), file)
+	return atomicfile.WriteKeep(file, data, 0o644)
 }
 
 // SetArgs are the arguments of shares.set.

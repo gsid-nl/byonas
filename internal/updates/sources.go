@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 )
 
 // sourceLine is a one-line entry of sources.list: deb, options, the
@@ -111,15 +113,11 @@ func replaceFile(f string, old []byte, out string) error {
 		return err
 	}
 	if _, err := os.Stat(f + ".byonas-bak"); os.IsNotExist(err) {
-		if err := os.WriteFile(f+".byonas-bak", old, info.Mode().Perm()); err != nil {
+		if err := atomicfile.Write(f+".byonas-bak", old, info.Mode().Perm()); err != nil {
 			return err
 		}
 	}
-	tmp := f + ".byonas-new"
-	if err := os.WriteFile(tmp, []byte(out), info.Mode().Perm()); err != nil {
-		return err
-	}
-	return os.Rename(tmp, f)
+	return atomicfile.Write(f, []byte(out), info.Mode().Perm())
 }
 
 // missing are the components of want that have is without.

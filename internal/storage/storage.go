@@ -97,8 +97,18 @@ func (a *Actions) pool(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(pools, func(p zfs.Pool) bool { return p.Name == name }) {
+	i := slices.IndexFunc(pools, func(p zfs.Pool) bool { return p.Name == name })
+	if i < 0 {
 		return rpc.BadRequest("no pool named %s", name)
+	}
+	return working(pools[i])
+}
+
+// working refuses a pool that lost its disks: zpool would wait for them
+// without end, and nothing can stop it.
+func working(p zfs.Pool) error {
+	if p.Health == zfs.Suspended {
+		return rpc.BadRequest("pool %s is suspended, because it lost its disks: connect them again, then run zpool clear %s", p.Name, p.Name)
 	}
 	return nil
 }

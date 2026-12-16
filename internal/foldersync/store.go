@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/statedir"
 )
@@ -92,11 +93,7 @@ func (s *Store) write(list []Sync) error {
 	if err != nil {
 		return err
 	}
-	tmp := s.File + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.File)
+	return atomicfile.Write(s.File, append(b, '\n'), 0o600)
 }
 
 // Syncs returns the synced folders of a machine, or all for "".

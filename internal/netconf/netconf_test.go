@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -567,5 +568,76 @@ func TestNetplanChange(t *testing.T) {
 	os.WriteFile(filepath.Join(dirs[2], "50-cloud-init.yaml"), []byte(cloudInit), 0o600)
 	if c := m.netplanConfig("enp0s2", "", "enp0s2"); c.Editable {
 		t.Errorf("shadowed by /run: %+v", c)
+	}
+}
+
+// TestRecover: the machine restarted, or byonasd did, while a change waited
+// for its confirmation.
+func TestRecover(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "network", "10-byonas-enp0s6.network")
+	state := filepath.Join(dir, "state")
+	// restore.sh runs for real, with programs that do nothing.
+	bin := filepath.Join(dir, "bin")
+	os.MkdirAll(bin, 0o755)
+	for _, p := range []string{"networkctl", "systemctl", "ip"} {
+		os.WriteFile(filepath.Join(bin, p), []byte("#!/bin/sh\n"), 0o755)
+	}
+	timer := "inactive\n" // as after a restart of the machine: timers made by systemd-run are gone
+	m := &Manager{NetworkDir: filepath.Dir(file), StateDir: state, Interfaces: filepath.Join(dir, "interfaces"),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Delay: 2 * time.Second, Window: 2 * time.Minute, now: time.Now,
+		run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			switch {
+			case name == "/bin/sh":
+				c := exec.CommandContext(ctx, name, args...)
+				c.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+				return c.CombinedOutput()
+			case name == "systemctl" && args[0] == "is-active":
+				return []byte(timer), nil
+			}
+			return nil, nil
+		}}
+	ctx := context.Background()
+	m.Recover(ctx) // nothing waits
+	const old = "[Match]\nName=enp0s6\n\n[Network]\nDHCP=yes\n"
+	os.MkdirAll(filepath.Dir(file), 0o755)
+	change := func() SetResult {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(old), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		r, err := m.change(ctx, oneFile("enp0s6", file, []byte("wrong"), 0, "true", []string{"networkctl reload"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(file); string(b) != "wrong" {
+			t.Fatalf("not changed: %q", b)
+		}
+		return r
+	}
+
+	change()
+	timer = "active\n" // only byonasd restarted: the timer takes care of it
+	m.Recover(ctx)
+	if b, _ := os.ReadFile(file); string(b) != "wrong" || m.pending() == nil {
+		t.Errorf("taken back while the timer still runs: %q", b)
+	}
+	timer = "inactive\n"
+	m.Recover(ctx)
+	b, err := os.ReadFile(file)
+	fi, _ := os.Stat(file)
+	if err != nil || string(b) != old || fi.Mode().Perm() != 0o640 || m.pending() != nil {
+		t.Errorf("after a restart: %q %v %v, pending %v", b, err, fi.Mode(), m.pending())
+	}
+
+	// A change that was confirmed stays, also after a restart.
+	r := change()
+	os.WriteFile(filepath.Join(state, "pending", "apply.status"), []byte("0\n"), 0o600)
+	if err := m.confirm(ctx, r.Token); err != nil {
+		t.Fatal(err)
+	}
+	m.Recover(ctx)
+	if b, _ := os.ReadFile(file); string(b) != "wrong" {
+		t.Errorf("a confirmed change was taken back: %q", b)
 	}
 }

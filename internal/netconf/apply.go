@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 	"github.com/gsid-nl/byonas/internal/rpc"
 )
 
@@ -94,27 +95,10 @@ func hash(token string) string {
 
 // writeKeepMode replaces file atomically, keeping its mode (mode when new).
 func writeKeepMode(file string, data []byte, mode os.FileMode) error {
-	if fi, err := os.Stat(file); err == nil {
-		mode = fi.Mode().Perm()
-	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".byonas-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err == nil {
-		err = tmp.Chmod(mode)
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), file)
+	return atomicfile.WriteKeep(file, data, mode)
 }
 
 // planFile is one file a change writes: data, or nil when the file goes.
@@ -152,6 +136,9 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return SetResult{}, err
 	}
+	// All of it is on the disk before the first network file changes: when
+	// the power goes out after that, the next start finds the way back.
+	atomicfile.SyncDir(m.StateDir)
 	id := strconv.FormatInt(m.now().UnixNano(), 36)
 	ps := pendingState{Interface: iface, Apply: applyUnit + "-" + id, Rollback: rollbackUnit + "-" + id}
 	var sh strings.Builder
@@ -164,10 +151,10 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 			return SetResult{}, err
 		}
 		oldCopy, newCopy := filepath.Join(dir, fmt.Sprintf("old.%d", i)), filepath.Join(dir, fmt.Sprintf("new.%d", i))
-		if err := os.WriteFile(oldCopy, old, 0o600); err != nil {
+		if err := atomicfile.Write(oldCopy, old, 0o600); err != nil {
 			return SetResult{}, err
 		}
-		if err := os.WriteFile(newCopy, f.data, 0o600); err != nil {
+		if err := atomicfile.Write(newCopy, f.data, 0o600); err != nil {
 			return SetResult{}, err
 		}
 		if i == 0 {
@@ -179,6 +166,9 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 				return SetResult{}, err
 			}
 			fmt.Fprintf(&sh, "install -m %04o %s %s\n", fi.Mode().Perm(), quote(oldCopy), quote(f.path))
+			// This file alone: a plain sync waits for every disk, also for
+			// a pool that lost its own.
+			fmt.Fprintf(&sh, "sync %s\n", quote(f.path))
 		} else {
 			fmt.Fprintf(&sh, "rm -f %s\n", quote(f.path))
 		}
@@ -188,7 +178,7 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 	}
 	fmt.Fprintf(&sh, "systemctl stop %s 2>/dev/null\nrm -rf %s\n", strings.Join(ps.timers(), " "), quote(dir))
 	restore := filepath.Join(dir, "restore.sh")
-	if err := os.WriteFile(restore, []byte(sh.String()), 0o700); err != nil {
+	if err := atomicfile.Write(restore, []byte(sh.String()), 0o700); err != nil {
 		return SetResult{}, err
 	}
 
@@ -200,7 +190,7 @@ func (m *Manager) change(ctx context.Context, p plan) (SetResult, error) {
 	deadline := m.now().Add(m.Window).Unix()
 	ps.Deadline, ps.TokenHash = deadline, hash(token)
 	st, _ := json.Marshal(ps)
-	if err := os.WriteFile(filepath.Join(dir, "pending.json"), st, 0o600); err != nil {
+	if err := atomicfile.Write(filepath.Join(dir, "pending.json"), st, 0o600); err != nil {
 		return SetResult{}, err
 	}
 
@@ -270,6 +260,12 @@ func (m *Manager) confirm(ctx context.Context, token string) error {
 	if m.state() == nil {
 		return rpc.BadRequest("too late: the old setup is back")
 	}
+	// First and for good, also when the power goes out now: without this
+	// file there is nothing to take back.
+	if err := os.Remove(filepath.Join(m.dir(), "pending.json")); err != nil {
+		return err
+	}
+	atomicfile.SyncDir(m.dir())
 	return os.RemoveAll(m.dir())
 }
 

@@ -24,6 +24,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/gsid-nl/byonas/internal/atomicfile"
 )
 
 // recheck is how often the configured files are looked at for a renewal.
@@ -130,10 +132,10 @@ func selfSigned(log *slog.Logger, dir string, now time.Time) (tls.Certificate, e
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return tls.Certificate{}, err
 	}
-	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
+	if err := atomicfile.Write(keyFile, keyPEM, 0o600); err != nil {
 		return tls.Certificate{}, err
 	}
-	if err := os.WriteFile(certFile, certPEM, 0o644); err != nil {
+	if err := atomicfile.Write(certFile, certPEM, 0o644); err != nil {
 		return tls.Certificate{}, err
 	}
 	log.Info("made a self-signed certificate", "file", certFile, "same_key", key != nil)

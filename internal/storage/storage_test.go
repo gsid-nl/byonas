@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -137,5 +138,26 @@ func TestActions(t *testing.T) {
 				t.Fatalf("got %v, did %v; want %q", err, f.did, c.did)
 			}
 		})
+	}
+}
+
+// TestSuspended: zpool waits without end for a pool that lost its disks, so
+// nothing is asked of it.
+func TestSuspended(t *testing.T) {
+	a, f := actions()
+	f.pools = []zfs.Pool{{Name: "tank", Health: zfs.Suspended}}
+	for name, err := range map[string]error{
+		"scrub": func() error {
+			_, err := a.HandleScrub(context.Background(), json.RawMessage(`{"pool":"tank"}`))
+			return err
+		}(),
+		"grow": func() error {
+			_, err := a.HandleGrowPool(context.Background(), json.RawMessage(`{"pool":"tank","how":"disk","disks":["sdb"]}`))
+			return err
+		}(),
+	} {
+		if !badRequest(err) || !strings.Contains(err.Error(), "zpool clear tank") || len(f.did) > 0 {
+			t.Errorf("%s: %v, did %v", name, err, f.did)
+		}
 	}
 }
