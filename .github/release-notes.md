@@ -14,7 +14,7 @@ byonas is a web control panel for a NAS on plain Debian 13.
 ## Install
 
 On Debian 13 (amd64 or arm64, or Raspberry Pi OS based on it), one command checks the machine,
-downloads this release, checks it against `SHA256SUMS` and installs it with apt:
+downloads this release, checks its signature and checksums and installs it with apt:
 
     curl -fsSL https://github.com/gsid-nl/byonas/releases/download/@VERSION@/install.sh | sudo BYONAS_VERSION=@VERSION@ sh
 
@@ -44,3 +44,5 @@ it, on a new machine and when moving over from TrueNAS SCALE.
   shows the commands that install the agent and pair the machine. They are here for reference.
 - `install.sh`: the install command above.
 - `SHA256SUMS`: the checksums of the files above.
+- `SHA256SUMS.asc`: the signature of `SHA256SUMS`, made with
+  [the byonas release key](https://github.com/gsid-nl/byonas/blob/main/packaging/release-key.asc).

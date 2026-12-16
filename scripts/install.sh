@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs byonas: checks that it can run on this machine (Debian 13, or
 # Raspberry Pi OS based on it, on amd64 or arm64), then downloads the newest
-# release from GitHub, checks it against the release's SHA256SUMS and
+# release from GitHub, checks the release's signature and checksums and
 # installs it with apt.
 #
 #   curl -fsSL https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
@@ -28,6 +28,23 @@ set -eu
 REPO=gsid-nl/byonas
 NEED_MB=500
 PORT=8443
+
+# The key the releases are signed with, the same as packaging/release-key.asc
+# (scripts/release-key.sh writes both).
+release_key() {
+	cat <<'KEY'
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEayJhhBYJKwYBBAHaRw8BAQdA6UUjhcEF/RUCoZCrjOyUgGVOrrBNLjlWP+bg
+lEK6xOi0M2J5b25hcyByZWxlYXNlcyAoaHR0cHM6Ly9naXRodWIuY29tL2dzaWQt
+bmwvYnlvbmFzKYiTBBMWCgA7FiEEP00OPWO+JPVE1Zf1bErYjkdupqAFAmsiYYQC
+GwMFCwkIBwICIgIGFQoJCAsCBBYCAwECHgcCF4AACgkQbErYjkdupqBIaAEA+dPx
+muW2oImPW5QgozFcbTqLkrT60gfbH+JUae9uyC0A/RVH0Ed36ljUKJCLT6CmulHB
+rlhrjVdTbkTA3QXv3FoC
+=qpW7
+-----END PGP PUBLIC KEY BLOCK-----
+KEY
+}
 
 failed=0
 ok() { printf '  ok      %s\n' "$*"; }
@@ -99,6 +116,13 @@ if command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1; then
 	ok "curl or wget to download with"
 else
 	fail "neither curl nor wget is installed: apt install curl"
+fi
+
+# apt checks Debian's own signatures with sqv, so every Debian 13 has it.
+if command -v sqv >/dev/null 2>&1; then
+	ok "sqv to check the release's signature with"
+else
+	fail "sqv is not installed: apt install sqv"
 fi
 
 if dpkg-query -W -f '${Status}' openmediavault 2>/dev/null | grep -q installed; then
@@ -181,6 +205,11 @@ else
 	base=https://github.com/$REPO/releases/latest/download
 fi
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || die "could not download $base/SHA256SUMS; is the internet reachable?"
+fetch "$base/SHA256SUMS.asc" "$tmp/SHA256SUMS.asc" || die "could not download $base/SHA256SUMS.asc. Releases before 0.3.4 are not signed: those install with their own install.sh"
+release_key >"$tmp/release-key.asc"
+sqv --keyring "$tmp/release-key.asc" "$tmp/SHA256SUMS.asc" "$tmp/SHA256SUMS" >/dev/null 2>&1 ||
+	die "the signature of this release is not from the byonas release key, so nothing was changed"
+ok "the release is signed with the byonas release key"
 deb=$(awk -v want="_$arch.deb" '$2 ~ /^byonas_/ && substr($2, length($2) - length(want) + 1) == want { print $2; exit }' "$tmp/SHA256SUMS")
 [ -n "$deb" ] || die "the release has no byonas package for $arch in SHA256SUMS"
 version=${deb#byonas_}

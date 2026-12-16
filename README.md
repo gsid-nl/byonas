@@ -51,7 +51,7 @@ is written up step by step on the [GSID blog](https://gsid.nl/en/blog/tag/byonas
 
 byonas needs Debian 13 (trixie) on amd64 or arm64, or Raspberry Pi OS based on it (a Raspberry
 Pi 4 or 5 with the 64-bit system). One command checks the machine, downloads the newest release,
-checks it against the release's `SHA256SUMS` and installs it with apt:
+checks the release's signature and checksums and installs it with apt:
 
     curl -fsSL https://github.com/gsid-nl/byonas/releases/latest/download/install.sh | sudo sh
 
@@ -64,6 +64,12 @@ the top of [scripts/install.sh](scripts/install.sh) say how to answer without a 
 by hand instead: download the .deb for your machine from the
 [releases page](https://github.com/gsid-nl/byonas/releases) and run
 `sudo apt install ./byonas_*_amd64.deb` (or `_arm64.deb`).
+
+Releases are signed from 0.3.4 on. To check one by hand, download `SHA256SUMS` and
+`SHA256SUMS.asc` next to the .deb, and
+[packaging/release-key.asc](packaging/release-key.asc) from this repository:
+
+    sqv --keyring release-key.asc SHA256SUMS.asc SHA256SUMS && sha256sum -c --ignore-missing SHA256SUMS
 
 Then open `https://<your NAS>:8443` and log in with an account in the `sudo` group.
 
@@ -109,6 +115,13 @@ https://localhost:8091 (self-signed certificate); log in as `dev` after giving i
 with `scripts/dev-vm.sh ssh sudo passwd dev`. With `BYONAS_VM_ARCH=arm64` the same script makes
 an arm64 VM (emulated, so slow: the first boot takes about an hour) on ports 2298 and 8092; give
 `deploy` an arm64 .deb, such as the one the release workflow builds on GitHub's arm64 runner.
+
+### Releasing
+
+Push a version tag, such as `0.3.4`. GitHub builds the packages for amd64 and arm64 into a draft
+release; `scripts/sign-release.sh 0.3.4` then checks the draft, signs it and publishes it. The
+private key (`scripts/release-key.sh` made it) is only on the maintainer's machine, so nobody can
+publish a signed release with access to GitHub alone.
 
 ## License
 

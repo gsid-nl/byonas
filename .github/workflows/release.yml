@@ -1,5 +1,7 @@
-# A version tag (0.1.0) builds the .deb for amd64 and arm64 and publishes
-# them as a GitHub release, with the agents, install.sh and SHA256SUMS.
+# A version tag (0.1.0) builds the .deb for amd64 and arm64 and puts them in
+# a draft of a GitHub release, with the agents, install.sh and SHA256SUMS.
+# scripts/sign-release.sh, on the developer's machine, signs the draft and
+# publishes it: the key is not at GitHub, and no release is public unsigned.
 # install.sh is fetched as releases/latest/download/install.sh, so the
 # newest release always has it.
 # Tests run before tagging, on the developer's machine, not here.
@@ -75,5 +77,5 @@ jobs:
           cp scripts/install.sh build/
           (cd build && sha256sum byonas_*.deb byonas-agent-* install.sh > SHA256SUMS)
           sed "s/@VERSION@/${{ github.ref_name }}/g" .github/release-notes.md > build/notes.md
-          gh release create "${{ github.ref_name }}" build/byonas_*.deb build/byonas-agent-* build/install.sh build/SHA256SUMS \
+          gh release create "${{ github.ref_name }}" --draft build/byonas_*.deb build/byonas-agent-* build/install.sh build/SHA256SUMS \
             --title "byonas ${{ github.ref_name }}" --notes-file build/notes.md --generate-notes
