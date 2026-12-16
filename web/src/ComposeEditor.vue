@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import FormField from './components/FormField.vue'
 import Notice from './components/Notice.vue'
 import Segmented, { type SegmentedOption } from './components/Segmented.vue'
-import { computed, getCurrentInstance, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { describe, isPath, newService, portExtras, read, volumeExtras, write, type Compose, type Service } from './compose'
 import { RESTART, TAG, tagKind } from './choices'
 import ChoiceDetail from './ChoiceDetail.vue'
@@ -16,7 +16,8 @@ import HelpForm from './HelpForm.vue'
 import HelpSection from './HelpSection.vue'
 import ImageVersions from './ImageVersions.vue'
 import DocList, { type DocItem } from './DocList.vue'
-import type { DocEnv, DocPath, DocPort, ImageInfo } from './api'
+import { getGpu, type DocEnv, type DocPath, type DocPort, type GpuStatus, type ImageInfo } from './api'
+import { addGroup, alsoSet, appChips, give, groupMissing, has, missingNodes, removeDevice, take } from './graphics'
 import { askable, freePort, hostFolder, imageInfo } from './imagedocs'
 
 // A compose file, edited part by part in a form or as text: the user picks,
@@ -164,6 +165,18 @@ function addEnv(s: Service, e: DocEnv) {
 // A documented folder the form has no folder on the NAS for yet.
 const folderDoc = (s: Service, container: string) => docOf(s)?.volumes.find((v) => v.path === container && v.desc)
 
+// The graphics chips of this NAS, for the part that gives one to the app.
+// Without an answer that part stays away.
+const gpu = ref<GpuStatus | null>(null)
+onMounted(async () => {
+  gpu.value = await getGpu().catch(() => null)
+})
+const allChips = computed(() => gpu.value?.chips ?? [])
+const chips = computed(() => appChips(allChips.value))
+const noToolkit = (c: (typeof chips.value)[number]) => c.driver === 'nvidia' && !gpu.value!.toolkit
+const alsoSetOf = (s: Service) => (gpu.value ? alsoSet(s, allChips.value) : s.other)
+const graphicsDoc = (s: Service) => docOf(s)?.devices.find((d) => d.path.startsWith('/dev/dri'))
+
 const shownValue = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v))
 </script>
 
@@ -206,7 +219,7 @@ const shownValue = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v
             <p class="text-muted-foreground">Letters, digits and _ . -.</p>
           </template>
         </HelpSection>
-        <p v-if="s.other.length" class="text-sm text-muted-foreground">Also set for {{ s.name }}: {{ s.other.join(', ') }} (in the text).</p>
+        <p v-if="alsoSetOf(s).length" class="text-sm text-muted-foreground">Also set for {{ s.name }}: {{ alsoSetOf(s).join(', ') }} (in the text).</p>
 
         <HelpSection title="Image">
           <FormField label="Image">
@@ -320,6 +333,53 @@ const shownValue = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v
             <p>Settings the app reads when it starts; its documentation lists them.</p>
             <p class="text-muted-foreground">Many images take TZ for the time zone, and PUID and PGID for the user that owns the files they write.</p>
             <DocList v-if="docOf(s)" :title="DOC_TITLE[docOf(s)!.docs]" :items="envItems(s, docOf(s)!)" @add="(k) => addEnv(s, docOf(s)!.env[k])" />
+          </template>
+        </HelpSection>
+
+        <HelpSection v-if="gpu && (chips.length || missingNodes(s, chips).length)" title="Graphics">
+          <fieldset class="grid gap-2.5">
+            <legend class="mb-2 text-sm font-medium">Graphics</legend>
+            <div v-for="c in chips" :key="c.slot" class="grid gap-1">
+              <label class="flex items-start gap-2 text-sm">
+                <Checkbox
+                  class="mt-0.5"
+                  :model-value="has(s, c, chips) !== 'off'"
+                  :disabled="has(s, c, chips) === 'text' || (has(s, c, chips) === 'off' && noToolkit(c))"
+                  @update:model-value="(on) => (on ? give(s, c, chips) : take(s, c, chips))"
+                />
+                <span class="grid min-w-0">
+                  {{ c.name }}
+                  <span class="text-muted-foreground">
+                    <template v-if="c.encode?.length">Converts video to {{ c.encode.join(', ') }}</template>
+                    <template v-else-if="c.driver === 'nvidia'">Video (NVENC, NVDEC) and CUDA</template>
+                    <span v-else class="font-mono">{{ c.render }}</span>
+                  </span>
+                </span>
+              </label>
+              <p v-if="has(s, c, chips) === 'text'" class="pl-6 text-sm text-muted-foreground">Set in the text: <span class="font-mono">{{ s.nvidia || 'deploy' }}</span>.</p>
+              <p v-if="noToolkit(c)" :class="['pl-6 text-sm', has(s, c, chips) === 'off' ? 'text-muted-foreground' : 'text-warn']">
+                Needs NVIDIA's container toolkit, which this NAS does not have.
+              </p>
+              <p v-if="c.state === 'setup' || c.state === 'reboot'" class="pl-6 text-sm text-warn">
+                {{ c.state === 'setup' ? 'This chip still needs packages' : 'This chip still needs a restart of the NAS' }}: see System, Graphics.
+              </p>
+              <div v-if="groupMissing(s, c, chips)" class="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-sm text-muted-foreground">
+                <span>The app does not have the chip's group ({{ c.gid }}). One that does not run as root cannot use the chip without it.</span>
+                <Button variant="outline" size="sm" type="button" @click="addGroup(s, c)">Add the group</Button>
+              </div>
+            </div>
+            <div v-for="n in missingNodes(s, chips)" :key="n" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-bad">
+              <span>The file gives the app <span class="font-mono">{{ n }}</span>, which this NAS does not have: the app will not start.</span>
+              <Button variant="outline" size="sm" type="button" @click="removeDevice(s, n)">Remove it</Button>
+            </div>
+          </fieldset>
+          <template #help>
+            <p>Lets the app convert video on the graphics chip instead of the processor, as Jellyfin, Plex and Immich can. Switch hardware transcoding on in the app too.</p>
+            <p class="text-muted-foreground">
+              For an Intel or AMD chip the compose file gets the chip's device and the group that may use it, for an NVIDIA card a reservation
+              for NVIDIA's container toolkit. More apps can use the same chip.
+            </p>
+            <p v-if="graphicsDoc(s)?.desc" class="border-t pt-3">The image's documentation: {{ graphicsDoc(s)!.desc }}</p>
           </template>
         </HelpSection>
       </section>

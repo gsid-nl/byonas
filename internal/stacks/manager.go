@@ -119,7 +119,7 @@ func (m *Manager) List(ctx context.Context) ([]Stack, error) {
 	for i := range list {
 		if list[i].Managed && list[i].File != "" {
 			if data, err := os.ReadFile(filepath.Join(list[i].Dir, list[i].File)); err == nil {
-				list[i].Access = composeAccess(data)
+				list[i].Access, list[i].Graphics = composeAccess(data), composeGraphics(data)
 			}
 		}
 	}

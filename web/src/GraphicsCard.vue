@@ -5,7 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import Notice from './components/Notice.vue'
 import StateBadge, { type StateKind } from './components/StateBadge.vue'
 import { ref } from 'vue'
-import { getGpu, rebootNow, Unauthorized, type GpuChip, type GpuStatus } from './api'
+import { getGpu, getStacks, rebootNow, Unauthorized, type GpuChip, type GpuStatus, type Stack } from './api'
+import { appChips, uses } from './graphics'
 import InstallButton from './InstallButton.vue'
 import { useLive } from './live'
 
@@ -15,6 +16,7 @@ import { useLive } from './live'
 const emit = defineEmits<{ unauthorized: [] }>()
 
 const status = ref<GpuStatus | null>(null)
+const stacks = ref<Stack[] | null>(null) // null without Docker
 const error = ref('')
 const busy = ref(false)
 
@@ -25,7 +27,9 @@ function fail(e: unknown) {
 
 async function load() {
   try {
+    const apps = getStacks().catch(() => null)
     status.value = await getGpu()
+    stacks.value = await apps
     error.value = ''
   } catch (e) {
     fail(e)
@@ -50,6 +54,17 @@ function driverNote(c: GpuChip): string {
   if (!c.drivers?.length || (c.driver && c.drivers.includes(c.driver))) return ''
   return `wants ${c.drivers.join(' or ')}`
 }
+
+// The apps whose compose file gives them this chip: a service is named
+// when it is not called after its app.
+function apps(c: GpuChip): string[] {
+  const chips = appChips(status.value!.chips)
+  return (stacks.value ?? []).flatMap((s) => {
+    const names = new Set((s.graphics ?? []).filter((g) => uses(g.device, c, chips)).map((g) => g.service))
+    return [...names].map((n) => (n === s.name || names.size === 1 ? s.name : `${s.name} (${n})`))
+  })
+}
+const canGive = (c: GpuChip) => appChips([c]).length > 0
 
 const nonFree = (c: GpuChip) => c.kind === 'intel' || c.kind === 'nvidia'
 
@@ -131,6 +146,13 @@ async function reboot() {
           <div v-if="c.render">
             <dt class="text-xs text-muted-foreground">For apps</dt>
             <dd class="font-mono break-all">{{ c.render }}</dd>
+          </div>
+          <div v-if="stacks && canGive(c)">
+            <dt class="text-xs text-muted-foreground">Used by</dt>
+            <dd>
+              <template v-if="apps(c).length">{{ apps(c).join(', ') }}</template>
+              <span v-else class="text-muted-foreground">no app; give it to one in its compose file, under <a href="#apps" class="text-primary underline">Apps</a></span>
+            </dd>
           </div>
         </dl>
 

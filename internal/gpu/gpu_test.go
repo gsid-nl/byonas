@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/gsid-nl/byonas/internal/hardware"
@@ -58,7 +59,7 @@ func TestFirmwareErrors(t *testing.T) {
 
 func TestStatus(t *testing.T) {
 	root := t.TempDir()
-	for _, f := range []string{"usr/bin/vainfo", "var/lib/dkms/mok.pub"} {
+	for _, f := range []string{"usr/bin/vainfo", "var/lib/dkms/mok.pub", "dev/dri/renderD128"} {
 		os.MkdirAll(filepath.Join(root, filepath.Dir(f)), 0o755)
 		os.WriteFile(filepath.Join(root, f), nil, 0o644)
 	}
@@ -71,6 +72,8 @@ func TestStatus(t *testing.T) {
 		{Name: "NVIDIA GeForce RTX 3060", Vendor: "NVIDIA", Driver: "nvidia", Slot: "0000:01:00.0", Render: "/dev/dri/renderD129"},
 		{Name: "Red Hat QXL", Vendor: "Red Hat", Driver: "qxl", Slot: "0000:00:01.0", Virtual: true},
 	}
+	fi, _ := os.Stat(filepath.Join(root, "dev/dri/renderD128"))
+	gid := int(fi.Sys().(*syscall.Stat_t).Gid)
 	var ran []string
 	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		ran = append(ran, name+" "+strings.Join(args, " "))
@@ -84,7 +87,7 @@ func TestStatus(t *testing.T) {
 		case "vainfo":
 			return []byte(vainfo), nil
 		case "nvidia-smi":
-			return []byte("00000000:01:00.0, 550.163.01\n"), nil
+			return []byte("00000000:01:00.0, 550.163.01, GPU-5c1a\n"), nil
 		case "mokutil":
 			return []byte("/var/lib/dkms/mok.pub is not enrolled\n"), nil
 		}
@@ -96,13 +99,13 @@ func TestStatus(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 	i, a, n, v := st.Chips[0], st.Chips[1], st.Chips[2], st.Chips[3]
-	if i.State != "reboot" || i.Bundle != "gpu-intel" || len(i.Missing) != 0 || len(i.Firmware) != 2 || len(i.Decode) != 6 || !strings.HasPrefix(i.Video, "Intel iHD") {
+	if i.State != "reboot" || i.Bundle != "gpu-intel" || len(i.Missing) != 0 || len(i.Firmware) != 2 || len(i.Decode) != 6 || !strings.HasPrefix(i.Video, "Intel iHD") || i.Gid != gid {
 		t.Errorf("intel %+v", i)
 	}
 	if a.State != "setup" || !slices.Equal(a.Missing, []string{"firmware-amd-graphics", "mesa-va-drivers"}) || len(a.Firmware) != 1 {
 		t.Errorf("amd %+v", a)
 	}
-	if n.State != "ok" || n.Video != "NVIDIA 550.163.01" || n.Decode != nil {
+	if n.State != "ok" || n.Video != "NVIDIA 550.163.01" || n.UUID != "GPU-5c1a" || n.Decode != nil || n.Gid != 0 {
 		t.Errorf("nvidia %+v", n)
 	}
 	if v.State != "virtual" || v.Bundle != "" {

@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -24,32 +25,49 @@ var systemDirs = []string{"/etc", "/root", "/boot", "/usr", "/bin", "/sbin", "/l
 // fullCaps are capabilities that are as good as root on the host.
 var fullCaps = []string{"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "DAC_READ_SEARCH", "BPF"}
 
-// composeAccess reads a compose file and says what each service may do on
-// the NAS. A file it cannot read gives nothing: docker compose says what is
+// composeService is what byonas reads of a service to say what it may do.
+type composeService struct {
+	Privileged  bool     `yaml:"privileged"`
+	NetworkMode string   `yaml:"network_mode"`
+	Pid         string   `yaml:"pid"`
+	CapAdd      []string `yaml:"cap_add"`
+	Devices     []any    `yaml:"devices"`
+	SecurityOpt []string `yaml:"security_opt"`
+	Volumes     []any    `yaml:"volumes"`
+	Runtime     string   `yaml:"runtime"`
+	GPUs        any      `yaml:"gpus"`
+	Deploy      struct {
+		Resources struct {
+			Reservations struct {
+				Devices []struct {
+					Driver       string   `yaml:"driver"`
+					Capabilities []string `yaml:"capabilities"`
+					DeviceIDs    []string `yaml:"device_ids"`
+				} `yaml:"devices"`
+			} `yaml:"reservations"`
+		} `yaml:"resources"`
+	} `yaml:"deploy"`
+}
+
+// composeServices reads the services of a compose file, with their names in
+// order. A file it cannot read gives nothing: docker compose says what is
 // wrong with it.
-func composeAccess(data []byte) []Access {
+func composeServices(data []byte) ([]string, map[string]composeService) {
 	var f struct {
-		Services map[string]struct {
-			Privileged  bool     `yaml:"privileged"`
-			NetworkMode string   `yaml:"network_mode"`
-			Pid         string   `yaml:"pid"`
-			CapAdd      []string `yaml:"cap_add"`
-			Devices     []any    `yaml:"devices"`
-			SecurityOpt []string `yaml:"security_opt"`
-			Volumes     []any    `yaml:"volumes"`
-		} `yaml:"services"`
+		Services map[string]composeService `yaml:"services"`
 	}
 	if yaml.Unmarshal(data, &f) != nil {
-		return nil
+		return nil, nil
 	}
-	names := make([]string, 0, len(f.Services))
-	for n := range f.Services {
-		names = append(names, n)
-	}
-	slices.Sort(names)
+	return slices.Sorted(maps.Keys(f.Services)), f.Services
+}
+
+// composeAccess says what each service of a compose file may do on the NAS.
+func composeAccess(data []byte) []Access {
+	names, services := composeServices(data)
 	var out []Access
 	for _, n := range names {
-		s := f.Services[n]
+		s := services[n]
 		add := func(full bool, format string, args ...any) {
 			out = append(out, Access{Service: n, What: fmt.Sprintf(format, args...), Full: full})
 		}
@@ -93,18 +111,29 @@ func composeAccess(data []byte) []Access {
 		if len(s.Devices) > 0 {
 			var devs []string
 			for _, d := range s.Devices {
-				if str, ok := d.(string); ok {
-					devs = append(devs, strings.SplitN(str, ":", 2)[0])
-				} else if m, ok := d.(map[string]any); ok {
-					if src, ok := m["source"].(string); ok {
-						devs = append(devs, src)
-					}
+				if src := deviceSource(d); src != "" {
+					devs = append(devs, src)
 				}
 			}
 			add(false, "uses the devices %s", strings.Join(devs, ", "))
 		}
+		if len(nvidiaCards(s)) > 0 {
+			add(false, "uses the NVIDIA graphics card")
+		}
 	}
 	return out
+}
+
+// deviceSource is the device on the NAS of an entry of devices.
+func deviceSource(d any) string {
+	switch d := d.(type) {
+	case string:
+		return strings.SplitN(d, ":", 2)[0]
+	case map[string]any:
+		src, _ := d["source"].(string)
+		return src
+	}
+	return ""
 }
 
 // hostPath is the folder or file on the NAS a volume of a service binds,

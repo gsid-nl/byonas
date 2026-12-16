@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/hardware"
@@ -45,6 +46,11 @@ type Chip struct {
 	// Video is the VA-API driver, or NVIDIA's driver version.
 	Video      string `json:"video,omitempty"`
 	VideoError string `json:"video_error,omitempty"`
+	// Gid is the group that may use Render: render, whose number differs
+	// per machine. An app that does not run as root joins it (group_add).
+	Gid int `json:"gid,omitempty"`
+	// UUID is how Docker tells NVIDIA cards apart.
+	UUID string `json:"uuid,omitempty"`
 }
 
 // Status is what gpu.status returns.
@@ -122,7 +128,7 @@ func (c *Checker) Status(ctx context.Context) Status {
 		klog = string(out)
 	}
 	for _, g := range gpus {
-		ch := Chip{GPU: g, State: "other"}
+		ch := Chip{GPU: g, State: "other", Gid: c.gid(g.Render)}
 		k, ok := kinds[g.Vendor]
 		switch {
 		case g.Virtual:
@@ -153,6 +159,21 @@ func (c *Checker) Status(ctx context.Context) Status {
 	_, err := os.Stat(c.path("usr/bin/nvidia-ctk"))
 	st.Toolkit = err == nil
 	return st
+}
+
+// gid is the group of a render node, 0 when there is none.
+func (c *Checker) gid(node string) int {
+	if node == "" {
+		return 0
+	}
+	fi, err := os.Stat(c.path(node))
+	if err != nil {
+		return 0
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return int(st.Gid)
+	}
+	return 0
 }
 
 // installed are the packages of names dpkg has installed.
@@ -252,15 +273,15 @@ func parseVainfo(out string) (driver string, decode, encode []string) {
 func (c *Checker) video(ctx context.Context, ch *Chip) {
 	switch {
 	case ch.Driver == "nvidia":
-		out, err := c.run(ctx, "nvidia-smi", "--query-gpu=pci.bus_id,driver_version", "--format=csv,noheader")
+		out, err := c.run(ctx, "nvidia-smi", "--query-gpu=pci.bus_id,driver_version,uuid", "--format=csv,noheader")
 		if err != nil {
 			ch.VideoError = lastLine(string(out), err)
 			return
 		}
 		for line := range strings.SplitSeq(string(out), "\n") {
-			bus, ver, ok := strings.Cut(line, ",")
-			if ok && strings.HasSuffix(strings.ToLower(strings.TrimSpace(bus)), strings.ToLower(busID(ch.Slot))) {
-				ch.Video = "NVIDIA " + strings.TrimSpace(ver)
+			f := strings.Split(line, ",")
+			if len(f) == 3 && strings.HasSuffix(strings.ToLower(strings.TrimSpace(f[0])), strings.ToLower(busID(ch.Slot))) {
+				ch.Video, ch.UUID = "NVIDIA "+strings.TrimSpace(f[1]), strings.TrimSpace(f[2])
 			}
 		}
 	case ch.Render != "":

@@ -57,8 +57,8 @@ layout Dockge uses: a machine that ran Dockge needs no migration, and byonas add
 own. What runs is read from the Docker socket; start, stop, restart, update (pull, then up) and
 remove go through `docker compose` in the background, and the app shows how the last one went. An
 edited compose file is saved only after `docker compose config` accepts it. A compose file is edited
-as text or in a form, as the user prefers: per service the image, restart policy, ports, folders and
-environment. The form writes into the same YAML document (with the `yaml` library), so comments and
+as text or in a form, as the user prefers: per service the image, restart policy, ports, folders,
+environment and graphics chips. The form writes into the same YAML document (with the `yaml` library), so comments and
 settings it does not show stay as they were. Editing a compose file is root on the NAS, as it is for
 anyone in the docker group: that is why only the admin group can log in. The editor and the Apps
 page say which settings reach beyond the app's own containers: privileged, the Docker socket, system
@@ -198,8 +198,17 @@ those to Debian's own sources of this release first (the deb822 `.sources` files
 After the install a restart loads the new driver and firmware; the tab says so. With Secure Boot
 on, the NVIDIA module is signed with DKMS's own key, which has to be enrolled once with
 `mokutil --import /var/lib/dkms/mok.pub` and the blue MokManager screen at the next restart.
-Giving an NVIDIA card to an app also needs NVIDIA's container toolkit, which is not in Debian;
-byonas does not add NVIDIA's package source yet.
+
+An app gets a chip in its compose form, under Graphics. For Intel and AMD that writes the chip's
+render node under `devices` (`/dev/dri/renderD128`) and the number of the group that may use it
+under `group_add`: that number differs per machine (the `render` group), and an app that does not
+run as root cannot open the chip without it. Taking the chip back removes both; other groups stay.
+A whole `/dev/dri` in the file counts as having every chip, and a render node this NAS does not have
+is pointed out, as Docker does not start an app with one. An NVIDIA card is a reservation under
+`deploy`, with the `video` capability NVENC needs, by UUID when there is more than one card; that
+needs NVIDIA's container toolkit, which is not in Debian, and byonas does not add NVIDIA's package
+source yet. The form leaves `gpus:` and `runtime: nvidia` to the text. The Graphics tab names the
+apps that have each chip, from their compose files.
 
 ## Network
 

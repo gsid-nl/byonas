@@ -25,6 +25,7 @@ func TestComposeAccess(t *testing.T) {
 		{"services:\n  b:\n    security_opt: [\"seccomp:unconfined\", \"no-new-privileges:true\"]\n", "b full runs without the kernel's limits on containers (seccomp:unconfined)"},
 		{"services:\n  b:\n    network_mode: host\n", "b note uses the NAS's network directly, not just the ports it publishes"},
 		{"services:\n  b:\n    devices:\n      - /dev/dri:/dev/dri\n      - source: /dev/ttyUSB0\n        target: /dev/ttyUSB0\n", "b note uses the devices /dev/dri, /dev/ttyUSB0"},
+		{"services:\n  b:\n    gpus: all\n", "b note uses the NVIDIA graphics card"},
 		{"services:\n  z:\n    privileged: true\n  a:\n    network_mode: host\n", "a note uses the NAS's network directly, not just the ports it publishes; z full runs privileged: it can do anything root can on the NAS"},
 		{"not: [valid", ""},
 	} {
@@ -35,6 +36,29 @@ func TestComposeAccess(t *testing.T) {
 				kind = "full"
 			}
 			got = append(got, fmt.Sprintf("%s %s %s", a.Service, kind, a.What))
+		}
+		if g := strings.Join(got, "; "); g != tc.want {
+			t.Errorf("%q:\n got %s\nwant %s", tc.yaml, g, tc.want)
+		}
+	}
+}
+
+func TestComposeGraphics(t *testing.T) {
+	reserve := "services:\n  m:\n    deploy:\n      resources:\n        reservations:\n          devices:\n            - "
+	for _, tc := range []struct{ yaml, want string }{
+		{"services:\n  m:\n    devices: [\"/dev/ttyUSB0:/dev/ttyUSB0\"]\n", ""},
+		{"services:\n  m:\n    devices: [\"/dev/dri:/dev/dri\"]\n", "m /dev/dri"},
+		{"services:\n  m:\n    devices:\n      - source: /dev/dri/renderD129\n        target: /dev/dri/renderD128\n  a:\n    devices: [\"/dev/dri/renderD128:/dev/dri/renderD128:rw\", \"/dev/dri/card0\"]\n",
+			"a /dev/dri/renderD128; m /dev/dri/renderD129"},
+		{reserve + "{driver: nvidia, count: all, capabilities: [gpu]}\n", "m nvidia"},
+		{reserve + "{capabilities: [gpu], device_ids: [GPU-5c1a, 0]}\n", "m 0; m GPU-5c1a"},
+		{reserve + "{driver: tpu, capabilities: [gpu]}\n", ""},
+		{"services:\n  m:\n    runtime: nvidia\n    gpus: all\n", "m nvidia"},
+		{"services:\n  m:\n    devices: [\"nvidia.com/gpu=all\"]\n", "m nvidia"},
+	} {
+		var got []string
+		for _, g := range composeGraphics([]byte(tc.yaml)) {
+			got = append(got, g.Service+" "+g.Device)
 		}
 		if g := strings.Join(got, "; "); g != tc.want {
 			t.Errorf("%q:\n got %s\nwant %s", tc.yaml, g, tc.want)

@@ -56,7 +56,9 @@ type Stack struct {
 	// Access is what the services may do on the NAS beyond their own
 	// containers, read from the compose file.
 	Access []Access `json:"access,omitempty"`
-	Job    *Job     `json:"job,omitempty"`
+	// Graphics are the graphics chips the services have, from the same file.
+	Graphics []Graphics `json:"graphics,omitempty"`
+	Job      *Job       `json:"job,omitempty"`
 }
 
 // Container is one container of a stack.

@@ -40,6 +40,10 @@ export interface Service {
   envList: boolean // environment written as a list (KEY=value), not a map
   keptPorts: unknown[] // entries the form cannot show, written back as they are
   keptVolumes: unknown[]
+  devices: unknown[] // devices, as written: the graphics chips are among them
+  groups: unknown[] // group_add
+  reservations: unknown[] // deploy.resources.reservations.devices: NVIDIA cards
+  nvidia: string // how it has an NVIDIA card in a way only the text can change: gpus, runtime or devices
   other: string[] // keys the form does not show
 }
 
@@ -49,6 +53,8 @@ export interface Compose {
 }
 
 const SHOWN = ['image', 'build', 'restart', 'ports', 'volumes', 'environment']
+
+const RESERVATIONS = ['deploy', 'resources', 'reservations', 'devices']
 
 export function newService(name: string): Service {
   return {
@@ -63,6 +69,10 @@ export function newService(name: string): Service {
     envList: false,
     keptPorts: [],
     keptVolumes: [],
+    devices: [],
+    groups: [],
+    reservations: [],
+    nvidia: '',
     other: [],
   }
 }
@@ -76,8 +86,20 @@ function parsePort(p: string): PortRow | undefined {
   return { host: parts.join(':'), container, udp: proto === 'udp' }
 }
 
-const isObj = (x: unknown): x is LongEntry => !!x && typeof x === 'object' && !Array.isArray(x)
+export const isObj = (x: unknown): x is LongEntry => !!x && typeof x === 'object' && !Array.isArray(x)
 const scalar = (x: unknown) => typeof x === 'string' || typeof x === 'number'
+const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : [])
+
+// valueAt is the value at a path of plain objects, undefined when it stops.
+const valueAt = (x: unknown, path: string[]): unknown => path.reduce<unknown>((v, k) => (isObj(v) ? v[k] : undefined), x)
+
+// isNvidiaReservation: a reservation for NVIDIA cards has driver nvidia, or
+// asks for any GPU without naming a driver.
+export const isNvidiaReservation = (r: unknown): r is LongEntry =>
+  isObj(r) && (r.driver === 'nvidia' || (r.driver == null && list(r.capabilities).includes('gpu')))
+
+// deviceSource is the device on the NAS of an entry of devices.
+export const deviceSource = (d: unknown): string => (typeof d === 'string' ? d.split(':')[0] : isObj(d) && typeof d.source === 'string' ? d.source : '')
 
 // parseLongPort reads a port in long form: target, published, protocol,
 // host_ip. Other keys (mode, name) stay in the entry.
@@ -186,7 +208,13 @@ export function read(text: string): { compose?: Compose; error?: string } {
     } else if (env && typeof env === 'object') {
       for (const [key, v] of Object.entries(env)) svc.env.push({ key, value: v == null ? '' : String(v) })
     }
-    svc.other = Object.keys(s).filter((k) => !SHOWN.includes(k))
+    svc.devices = [...list(s.devices)]
+    svc.groups = [...list(s.group_add)]
+    svc.reservations = [...list(valueAt(s, RESERVATIONS))]
+    if (s.gpus != null) svc.nvidia = 'gpus'
+    else if (s.runtime === 'nvidia') svc.nvidia = 'runtime'
+    else if (svc.devices.some((d) => deviceSource(d).startsWith('nvidia.com/gpu='))) svc.nvidia = 'devices'
+    svc.other = Object.keys(s).filter((k) => !SHOWN.includes(k) && !(k === 'deploy' && onlyNvidia(s.deploy)))
     services.push(svc)
   }
   return { compose: { services, other: Object.keys(js).filter((k) => k !== 'services') } }
@@ -195,17 +223,49 @@ export function read(text: string): { compose?: Compose; error?: string } {
 // setOrDelete sets a value, or removes the key for an empty one. A value
 // that did not change is left alone, with its comments and quotes.
 function setOrDelete(doc: Document, path: string[], value: unknown) {
-  const empty =
-    value === '' ||
-    value == null ||
-    (Array.isArray(value) && !value.length) ||
-    (typeof value === 'object' && !Array.isArray(value) && !Object.keys(value as object).length)
+  const isEmpty = (v: unknown) => v === '' || v == null || (typeof v === 'object' && !Object.keys(v).length)
+  const empty = isEmpty(value)
   const cur = doc.getIn(path)
   const now = cur && typeof cur === 'object' && 'toJSON' in cur ? (cur as { toJSON(): unknown }).toJSON() : cur
   if (empty) {
-    if (doc.hasIn(path)) doc.deleteIn(path)
+    // An empty list the file already had stays: the form changed nothing.
+    if (doc.hasIn(path) && !isEmpty(now)) doc.deleteIn(path)
   } else if (JSON.stringify(now ?? null) !== JSON.stringify(value)) {
     doc.setIn(path, doc.createNode(value))
+  }
+}
+
+// onlyNvidia: deploy holds nothing but a reservation for NVIDIA cards.
+function onlyNvidia(deploy: unknown): boolean {
+  const found = list(valueAt(deploy, RESERVATIONS.slice(1)))
+  let at = deploy
+  for (const k of RESERVATIONS.slice(1)) {
+    if (!isObj(at) || Object.keys(at).join() !== k) return false
+    at = at[k]
+  }
+  return found.length > 0 && found.every(isNvidiaReservation)
+}
+
+// setReservations writes deploy.resources.reservations.devices, the maps
+// around it made when they are not there and gone when nothing is left in
+// them.
+function setReservations(doc: Document, base: string[], was: unknown, now: unknown[]) {
+  const path = [...base, ...RESERVATIONS]
+  if (JSON.stringify(list(valueAt(was, RESERVATIONS))) === JSON.stringify(now)) return
+  if (now.length) {
+    for (let n = 1; n < RESERVATIONS.length; n++) {
+      const at = [...base, ...RESERVATIONS.slice(0, n)]
+      if (!isMap(doc.getIn(at))) doc.setIn(at, doc.createNode(valueAt(was, RESERVATIONS.slice(0, n)) ?? {}))
+    }
+    doc.setIn(path, doc.createNode(now))
+    return
+  }
+  doc.deleteIn(path)
+  for (let n = RESERVATIONS.length - 1; n > 0; n--) {
+    const at = [...base, ...RESERVATIONS.slice(0, n)]
+    const node = doc.getIn(at)
+    if (!isMap(node) || node.items.length) return
+    doc.deleteIn(at)
   }
 }
 
@@ -261,7 +321,10 @@ export function write(text: string, c: Compose): string {
   const doc = text.trim() ? parseDocument(text) : new Document({})
   if (doc.errors.length) return text // the form is not shown for such a file
   if (!isMap(doc.get('services'))) doc.set('services', doc.createNode({}))
+  const before = valueAt(doc.toJS(), ['services'])
   const map = doc.get('services') as YAMLMap
+
+  const was = new Map(c.services.map((s) => [s, s.orig ? valueAt(before, [s.orig]) : undefined]))
 
   // Services gone from the form, then renamed ones.
   const kept = new Set(c.services.map((s) => s.orig).filter(Boolean))
@@ -304,6 +367,9 @@ export function write(text: string, c: Compose): string {
       [...base, 'environment'],
       s.envList ? env.map((e) => `${e.key.trim()}=${e.value}`) : Object.fromEntries(env.map((e) => [e.key.trim(), e.value])),
     )
+    setOrDelete(doc, [...base, 'devices'], s.devices)
+    setOrDelete(doc, [...base, 'group_add'], s.groups)
+    setReservations(doc, base, was.get(s), s.reservations)
   }
   // Nothing changed: the text as it was, not as the yaml library would
   // write it (it re-flows long quoted strings, for one).
@@ -381,9 +447,15 @@ export function access(text: string): Access[] {
     }
     if (s.network_mode === 'host') add(false, "uses the NAS's network directly, not just the ports it publishes")
     if (Array.isArray(s.devices) && s.devices.length) {
-      const devs = s.devices.map((d) => (typeof d === 'string' ? d.split(':')[0] : isObj(d) && typeof d.source === 'string' ? d.source : '')).filter((d) => d)
+      const devs = s.devices.map(deviceSource).filter((d) => d)
       add(false, `uses the devices ${devs.join(', ')}`)
     }
+    const nvidia =
+      s.gpus != null ||
+      s.runtime === 'nvidia' ||
+      list(s.devices).some((d) => deviceSource(d).startsWith('nvidia.com/gpu=')) ||
+      list(valueAt(s, RESERVATIONS)).some(isNvidiaReservation)
+    if (nvidia) add(false, 'uses the NVIDIA graphics card')
   }
   return out
 }

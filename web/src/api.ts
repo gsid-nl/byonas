@@ -174,6 +174,8 @@ export interface GpuChip extends Gpu {
   encode?: string[]
   video?: string // the VA-API driver, or NVIDIA's driver version
   video_error?: string
+  gid?: number // the group that may use render, for group_add
+  uuid?: string // how Docker tells NVIDIA cards apart
 }
 
 export interface GpuStatus {
@@ -469,6 +471,7 @@ export interface Stack {
   containers: Container[]
   problems: string[]
   access?: { service: string; what: string; full: boolean }[]
+  graphics?: { service: string; device: string }[] // the graphics chips its services have
   job?: Job
 }
 
