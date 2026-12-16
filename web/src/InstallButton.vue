@@ -8,8 +8,9 @@ import { getPackageJob, installPackage, type AptJob } from './api'
 // One click instead of "apt install X": byonasd installs one package of its
 // own fixed list in the background, and this follows apt until it is done.
 // done tells the page to read again what it could not show before.
-// label is what the button calls it, when name is not a package.
-const props = defineProps<{ name: string; label?: string }>()
+// label is what the button calls it, when name is not a package; confirm is
+// a question to ask first. The slot is what to give apt by hand.
+const props = defineProps<{ name: string; label?: string; confirm?: string }>()
 const emit = defineEmits<{ done: [] }>()
 
 const busy = ref(false)
@@ -39,6 +40,7 @@ async function follow() {
 }
 
 async function start() {
+  if (props.confirm && !window.confirm(props.confirm)) return
   busy.value = true
   error.value = ''
   job.value = null
@@ -81,6 +83,6 @@ onBeforeUnmount(() => {
     <p v-if="error" class="text-sm text-bad" role="alert">{{ error }}</p>
     <p v-if="job && !job.running && !job.ok" class="text-sm text-bad">apt could not install {{ label ?? name }}:</p>
     <LogView v-if="job && (job.running || !job.ok)">{{ tail(job.output) || 'Starting apt…' }}</LogView>
-    <p class="text-sm text-muted-foreground">Or on the NAS, as root: <code class="font-mono text-xs">apt install <slot /></code></p>
+    <p v-if="$slots.default" class="text-sm text-muted-foreground">Or on the NAS, as root: <code class="font-mono text-xs">apt install <slot /></code></p>
   </div>
 </template>

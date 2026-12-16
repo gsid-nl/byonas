@@ -84,3 +84,42 @@ func TestEnableComponents(t *testing.T) {
 		t.Errorf("err %v", err)
 	}
 }
+
+// TestNvidiaRepo: the toolkit brings NVIDIA's source with the key in it and
+// a pin, then restarts Docker; a source somebody else added is left to do.
+func TestNvidiaRepo(t *testing.T) {
+	m, f, dir := setup(t)
+	m.AptDir = filepath.Join(dir, "apt")
+	source := filepath.Join(m.AptDir, "sources.list.d", "byonas-nvidia-container-toolkit.sources")
+	pin := filepath.Join(m.AptDir, "preferences.d", "byonas-nvidia-container-toolkit.pref")
+	for range 2 { // its own source does not count as somebody else's
+		os.Remove(pin)
+		if err := m.InstallPackage(context.Background(), "nvidia-container-toolkit"); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(source)
+		if s := string(b); !strings.Contains(s, "\nSuites: /\nSigned-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----\n .\n ") ||
+			!strings.HasSuffix(s, "\n -----END PGP PUBLIC KEY BLOCK-----\n") || strings.Contains(s, "\n\n") {
+			t.Errorf("source:\n%s", s)
+		}
+		if b, _ := os.ReadFile(pin); !strings.Contains(string(b), "Package: *\nPin: origin nvidia.github.io\nPin-Priority: -1\n") {
+			t.Errorf("pin:\n%s", b)
+		}
+	}
+	if run := f.calls[len(f.calls)-1]; !strings.Contains(run, "--no-remove install nvidia-container-toolkit && if systemctl is-active -q docker;") {
+		t.Errorf("ran %s", run)
+	}
+
+	os.Remove(source)
+	os.Remove(pin)
+	os.WriteFile(filepath.Join(m.AptDir, "sources.list.d", "nvidia.list"),
+		[]byte("deb [signed-by=/k.gpg] https://nvidia.github.io/libnvidia-container/stable/deb/$(ARCH) /\n"), 0o644)
+	if err := m.addNvidiaRepo(); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{source, pin} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("wrote %s next to the one that was there", p)
+		}
+	}
+}

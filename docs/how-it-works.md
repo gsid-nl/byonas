@@ -202,13 +202,19 @@ on, the NVIDIA module is signed with DKMS's own key, which has to be enrolled on
 An app gets a chip in its compose form, under Graphics. For Intel and AMD that writes the chip's
 render node under `devices` (`/dev/dri/renderD128`) and the number of the group that may use it
 under `group_add`: that number differs per machine (the `render` group), and an app that does not
-run as root cannot open the chip without it. Taking the chip back removes both; other groups stay.
-A whole `/dev/dri` in the file counts as having every chip, and a render node this NAS does not have
-is pointed out, as Docker does not start an app with one. An NVIDIA card is a reservation under
-`deploy`, with the `video` capability NVENC needs, by UUID when there is more than one card; that
-needs NVIDIA's container toolkit, which is not in Debian, and byonas does not add NVIDIA's package
-source yet. The form leaves `gpus:` and `runtime: nvidia` to the text. The Graphics tab names the
-apps that have each chip, from their compose files.
+run as root cannot open the chip without it. Taking the chip back removes both; other groups stay. A
+whole `/dev/dri` in the file counts as having every chip, and a render node this NAS does not have
+is pointed out, as Docker does not start an app with one.
+
+An NVIDIA card is a reservation under `deploy`, with the `video` capability NVENC needs, by UUID
+when there is more than one card; that needs NVIDIA's container toolkit, the one thing byonas
+installs that Debian does not have. On a click in the Graphics tab byonasd adds NVIDIA's repository
+as a source of its own (`byonas-nvidia-container-toolkit.sources`, with NVIDIA's key in it, so the
+key signs nothing else) and a pin that lets apt take the toolkit's four packages from there and
+nothing more; a source for it that is already there is used as it is. Docker looks for the toolkit
+when it starts, so it is restarted after the install, and the containers that ran are started again.
+The form leaves `gpus:` and `runtime: nvidia` to the text. The Graphics tab names the apps that have
+each chip, from their compose files.
 
 ## Network
 

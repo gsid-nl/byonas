@@ -361,7 +361,7 @@ func (m *Manager) Install(ctx context.Context, what string) error {
 // machine's resolv.conf, the second needs a choice of where it comes from.
 // The gpu- entries are what a graphics chip needs to convert video in
 // hardware; NVIDIA's without the X server and its settings tool, which a
-// NAS has no use for.
+// NAS has no use for. The container toolkit comes from NVIDIA: nvidia.go.
 var Installable = map[string][]string{
 	"wireguard-tools":     {"wireguard-tools"},
 	"openvpn":             {"openvpn"},
@@ -377,6 +377,7 @@ var Installable = map[string][]string{
 	"gpu-amd":             {"firmware-amd-graphics", "mesa-va-drivers", "vainfo"},
 	"gpu-nvidia": {"nvidia-kernel-dkms", "firmware-nvidia-gsp", "nvidia-smi", "libcuda1", "libnvidia-encode1", "libnvcuvid1",
 		"linux-headers-" + runtime.GOARCH},
+	toolkit: {toolkit},
 }
 
 // Components are the archive areas beyond main an entry of Installable
@@ -403,8 +404,14 @@ func (m *Manager) InstallPackage(ctx context.Context, name string) error {
 	if _, err := m.enableComponents(Components[name]); err != nil {
 		return &rpc.Error{Code: rpc.CodeFailed, Message: err.Error()}
 	}
-	list := strings.Join(pkgs, " ")
-	return m.start(ctx, "install:"+name, "apt-get update && apt-get "+upgradeOpts+" --no-remove install "+list)
+	script := "apt-get update && apt-get " + upgradeOpts + " --no-remove install " + strings.Join(pkgs, " ")
+	if name == toolkit {
+		if err := m.addNvidiaRepo(); err != nil {
+			return &rpc.Error{Code: rpc.CodeFailed, Message: err.Error()}
+		}
+		script += " && " + restartDocker
+	}
+	return m.start(ctx, "install:"+name, script)
 }
 
 // Job returns the last apt run, nil for none.

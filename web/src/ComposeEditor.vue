@@ -358,7 +358,7 @@ const shownValue = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v
               </label>
               <p v-if="has(s, c, chips) === 'text'" class="pl-6 text-sm text-muted-foreground">Set in the text: <span class="font-mono">{{ s.nvidia || 'deploy' }}</span>.</p>
               <p v-if="noToolkit(c)" :class="['pl-6 text-sm', has(s, c, chips) === 'off' ? 'text-muted-foreground' : 'text-warn']">
-                Needs NVIDIA's container toolkit, which this NAS does not have.
+                Needs NVIDIA's container toolkit, which this NAS does not have yet: see System, Graphics.
               </p>
               <p v-if="c.state === 'setup' || c.state === 'reboot'" class="pl-6 text-sm text-warn">
                 {{ c.state === 'setup' ? 'This chip still needs packages' : 'This chip still needs a restart of the NAS' }}: see System, Graphics.

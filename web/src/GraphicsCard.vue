@@ -185,10 +185,18 @@ async function reboot() {
           <LogView>mokutil --import /var/lib/dkms/mok.pub</LogView>
         </Notice>
 
-        <p v-if="c.kind === 'nvidia' && !status?.toolkit" class="text-sm text-muted-foreground">
-          Giving this card to an app also needs NVIDIA's container toolkit, which Debian does not have. byonas does not add NVIDIA's own
-          package source yet.
-        </p>
+        <Notice v-if="c.driver === 'nvidia' && !status?.toolkit">
+          <p>
+            To give this card to an app, Docker needs NVIDIA's container toolkit, which Debian does not have. byonas adds NVIDIA's own
+            package source, for the toolkit only, and installs it from there. Docker then restarts: every app stops and starts again.
+          </p>
+          <InstallButton
+            name="nvidia-container-toolkit"
+            label="the toolkit"
+            confirm="Install NVIDIA's container toolkit? Docker restarts after it: every app stops and starts again."
+            @done="load"
+          />
+        </Notice>
         <p v-if="c.state === 'virtual'" class="text-sm text-muted-foreground">The emulated card of a virtual machine: it converts no video.</p>
         <p v-if="c.state === 'other'" class="text-sm text-muted-foreground">byonas has no packages for chips of this maker.</p>
       </div>
