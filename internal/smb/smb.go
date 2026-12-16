@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/shares"
@@ -51,10 +52,30 @@ type Status struct {
 	Running   bool `json:"running"`
 	// Fruit: the vfs module Time Machine needs is there
 	// (samba-vfs-modules).
-	Fruit  bool    `json:"fruit"`
-	Shares []Share `json:"shares"`
-	Users  []User  `json:"users"`
-	Groups []Group `json:"groups"`
+	Fruit bool `json:"fruit"`
+	// CanSearch: this Samba can have byonasd search for Finder; Search is how
+	// byonasd's index is.
+	CanSearch bool    `json:"can_search"`
+	Search    Search  `json:"search"`
+	Shares    []Share `json:"shares"`
+	Users     []User  `json:"users"`
+	Groups    []Group `json:"groups"`
+}
+
+// Search is the state of the index behind Spotlight search.
+type Search struct {
+	// On: a share has the search on, so byonasd keeps an index.
+	On bool `json:"on"`
+	// Indexing: byonasd goes through the shares now; what it has passed can
+	// be found already.
+	Indexing bool  `json:"indexing,omitempty"`
+	Files    int64 `json:"files"` // files and folders in the index
+	// Updated is when the index last changed, or was last looked over.
+	Updated *time.Time `json:"updated,omitempty"`
+	// Quiet are mount points in the shares that send no news of changes: the
+	// index goes through them every few hours.
+	Quiet []string `json:"quiet,omitempty"`
+	Error string   `json:"error,omitempty"`
 }
 
 // Manager reads and changes smb.conf and the Samba passwords.
@@ -64,7 +85,14 @@ type Manager struct {
 	Testparm  string // /usr/bin/testparm: Samba counts as installed when it exists
 	GroupFile string // /etc/group
 	Fruit     string // glob of the fruit vfs module
+	Mappings  string // what Samba's search for Macs needs to speak to Elasticsearch
+	Proc      string // /proc
 	Log       *slog.Logger
+
+	// Search is the index behind Spotlight search, and Changed tells it that
+	// the shares changed; nil without one.
+	Search  func() Search
+	Changed func()
 
 	mu sync.Mutex
 	// run runs a command with stdin and returns its output (stdout and
@@ -74,7 +102,7 @@ type Manager struct {
 
 // NewManager returns the Manager of this machine's Samba.
 func NewManager(log *slog.Logger) *Manager {
-	return &Manager{File: "/etc/samba/smb.conf", Passwd: "/etc/passwd", Testparm: "/usr/bin/testparm", GroupFile: "/etc/group", Fruit: "/usr/lib/*/samba/vfs/fruit.so", Log: log, run: run}
+	return &Manager{File: "/etc/samba/smb.conf", Passwd: "/etc/passwd", Testparm: "/usr/bin/testparm", GroupFile: "/etc/group", Fruit: "/usr/lib/*/samba/vfs/fruit.so", Mappings: "/usr/share/samba/mdssvc/elasticsearch_mappings.json", Proc: "/proc", Log: log, run: run}
 }
 
 var errNotInstalled = rpc.Unavailable("Samba is not installed: apt install samba")
@@ -165,7 +193,36 @@ func (m *Manager) List(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	st.Fruit = m.hasFruit()
+	st.CanSearch = m.canSearch()
+	if m.Search != nil {
+		st.Search = m.Search()
+	}
 	return st, nil
+}
+
+func (m *Manager) canSearch() bool {
+	_, err := os.Stat(m.Mappings)
+	return err == nil
+}
+
+// SearchFolders returns the folders of the shares with Spotlight search on.
+func (m *Manager) SearchFolders() ([]string, error) {
+	if _, err := os.Stat(m.Testparm); err != nil {
+		return nil, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, _, list, err := m.read()
+	if err != nil {
+		return nil, err
+	}
+	var folders []string
+	for _, sh := range list {
+		if sh.Spotlight && strings.HasPrefix(sh.Path, "/") && !strings.Contains(sh.Path, "%") {
+			folders = append(folders, filepath.Clean(sh.Path))
+		}
+	}
+	return folders, nil
 }
 
 func (m *Manager) hasFruit() bool {
@@ -312,6 +369,9 @@ func (m *Manager) checkShare(sh Share) error {
 	if sh.TimeMachine && !m.hasFruit() {
 		return rpc.BadRequest("Time Machine needs Samba's fruit module, which is not installed: apt install samba-vfs-modules")
 	}
+	if sh.Spotlight && !m.canSearch() {
+		return rpc.BadRequest("this Samba has no search for Macs: %s is missing", m.Mappings)
+	}
 	if sh.Group != "" {
 		groups, err := m.groups()
 		if err != nil {
@@ -345,6 +405,8 @@ func checkShare(sh Share) error {
 	switch {
 	case sh.TimeMachine && sh.ReadOnly:
 		return rpc.BadRequest("Time Machine needs to write: a read-only share cannot take backups")
+	case sh.TimeMachine && sh.Spotlight:
+		return rpc.BadRequest("a Time Machine share holds backups, which Spotlight search finds nothing in")
 	case sh.TimeMachineMax != "" && !sh.TimeMachine:
 		return rpc.BadRequest("a maximum size is for Time Machine")
 	case sh.TimeMachineMax != "" && !maxSize.MatchString(sh.TimeMachineMax):
@@ -383,7 +445,7 @@ func (m *Manager) change(ctx context.Context, name string, isNew bool, repl []st
 	case i < 0 && !isNew:
 		return rpc.BadRequest("there is no share named %s", name)
 	}
-	next := replace(lines, secs, i, repl)
+	next := setGlobals(replace(lines, secs, i, repl))
 	data := []byte(strings.Join(next, "\n") + "\n")
 
 	mode := os.FileMode(0o644)
@@ -417,7 +479,26 @@ func (m *Manager) change(ctx context.Context, name string, isNew bool, repl []st
 	// smbd reads the file again within a minute anyway; this makes it now.
 	// It fails when smbd does not run, which is no reason to fail here.
 	m.run(ctx, nil, "smbcontrol", "smbd", "reload-config")
+	after := parse(next)
+	if slices.ContainsFunc(list, func(s Share) bool { return s.Spotlight }) || slices.ContainsFunc(after, func(s section) bool { return s.share().Spotlight }) {
+		m.renewSearch(ctx)
+	}
+	if m.Changed != nil {
+		m.Changed()
+	}
 	return nil
+}
+
+// renewSearch ends Samba's search processes: they read smb.conf only when they
+// start, and live as long as a Mac is connected. Samba starts a new one at the
+// next search.
+func (m *Manager) renewSearch(ctx context.Context) {
+	procs, _ := filepath.Glob(filepath.Join(m.Proc, "[0-9]*", "comm"))
+	for _, p := range procs {
+		if b, err := os.ReadFile(p); err == nil && strings.TrimSpace(string(b)) == "rpcd_mdssvc" {
+			m.run(ctx, nil, "smbcontrol", filepath.Base(filepath.Dir(p)), "shutdown")
+		}
+	}
 }
 
 func lastLines(out []byte, n int) string {
@@ -440,6 +521,7 @@ type SetArgs struct {
 	Group          string   `json:"group"`
 	TimeMachine    bool     `json:"time_machine"`
 	TimeMachineMax string   `json:"time_machine_max"`
+	Spotlight      bool     `json:"spotlight"`
 }
 
 // NameArgs are the arguments of smb.delete.
@@ -480,7 +562,7 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 	}
 	sh := Share{
 		Name: strings.TrimSpace(a.Name), Path: a.Path, Comment: strings.TrimSpace(a.Comment), Users: a.Users, ReadOnly: a.ReadOnly, Browseable: a.Browseable,
-		Group: a.Group, TimeMachine: a.TimeMachine, TimeMachineMax: strings.TrimSpace(a.TimeMachineMax),
+		Group: a.Group, TimeMachine: a.TimeMachine, TimeMachineMax: strings.TrimSpace(a.TimeMachineMax), Spotlight: a.Spotlight,
 	}
 	if sh.Users == nil {
 		sh.Users = []string{}
@@ -491,7 +573,7 @@ func (m *Manager) HandleSet(ctx context.Context, raw json.RawMessage) (any, erro
 	if err := m.change(ctx, sh.Name, a.New, format(sh)); err != nil {
 		return nil, err
 	}
-	m.Log.Info("smb share set", "name", sh.Name, "path", sh.Path, "users", sh.Users, "read_only", sh.ReadOnly, "group", sh.Group, "time_machine", sh.TimeMachine)
+	m.Log.Info("smb share set", "name", sh.Name, "path", sh.Path, "users", sh.Users, "read_only", sh.ReadOnly, "group", sh.Group, "time_machine", sh.TimeMachine, "spotlight", sh.Spotlight)
 	return struct{}{}, nil
 }
 

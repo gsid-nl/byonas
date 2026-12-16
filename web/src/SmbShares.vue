@@ -18,7 +18,7 @@ import {
   type SmbStatus,
   type SmbUser,
 } from './api'
-import { NFS_ACCESS, SMB_FILES, SMB_TIME_MACHINE, SMB_VISIBLE, SMB_WHO } from './choices'
+import { NFS_ACCESS, SMB_FILES, SMB_SPOTLIGHT, SMB_TIME_MACHINE, SMB_VISIBLE, SMB_WHO } from './choices'
 import ChoicePicker from './ChoicePicker.vue'
 import EditDialog from './EditDialog.vue'
 import HelpForm from './HelpForm.vue'
@@ -35,6 +35,7 @@ import ListCheck from './components/ListCheck.vue'
 import LogView from './components/LogView.vue'
 import Notice from './components/Notice.vue'
 import StateBadge, { type StateKind } from './components/StateBadge.vue'
+import { ago } from './format'
 import InstallButton from './InstallButton.vue'
 import { useLive } from './live'
 
@@ -66,6 +67,7 @@ interface Form {
   group: string
   tm: string // off, on
   tmMax: string
+  search: string // off, on
 }
 const editing = ref<Form | null>(null)
 const formError = ref('')
@@ -118,6 +120,7 @@ function startNew() {
     group: '',
     tm: 'off',
     tmMax: '',
+    search: 'off',
   }
   formError.value = ''
   loadFolders()
@@ -138,6 +141,7 @@ function startEdit(s: SmbShare) {
     group: s.group,
     tm: s.time_machine ? 'on' : 'off',
     tmMax: s.time_machine_max,
+    search: s.spotlight ? 'on' : 'off',
   }
   formError.value = ''
   loadFolders()
@@ -183,6 +187,7 @@ async function save() {
       group: f.files === 'group' ? f.group : '',
       time_machine: f.tm === 'on',
       time_machine_max: f.tm === 'on' ? f.tmMax.trim().toUpperCase() : '',
+      spotlight: f.tm !== 'on' && f.search === 'on',
     })
     editing.value = null
     await load()
@@ -261,6 +266,7 @@ function state(s: SmbShare): { text: string; cls: StateKind; title: string } {
 
 const groups = computed(() => status.value?.groups ?? [])
 const tmOff = computed(() => (status.value?.fruit ? undefined : { on: 'Needs Samba\'s fruit module: apt install samba-vfs-modules' }))
+const searchOff = computed(() => (status.value?.can_search ? undefined : { on: 'This Samba has no search for Macs' }))
 // Time Machine writes: picking it makes the share read and write.
 watch(
   () => editing.value?.tm,
@@ -275,8 +281,18 @@ function extras(s: SmbShare): string {
   if (!s.browseable) parts.push('not listed')
   if (s.group) parts.push(`files to group ${s.group}`)
   if (s.time_machine) parts.push(`Time Machine${s.time_machine_max ? `, up to ${s.time_machine_max}` : ''}`)
+  if (s.spotlight) parts.push('Spotlight search')
   return parts.join(', ')
 }
+
+const searching = computed(() => {
+  const s = status.value?.search
+  if (!s?.on) return ''
+  const files = `${s.files.toLocaleString('en')} ${s.files === 1 ? 'file or folder' : 'files and folders'}`
+  if (s.indexing) return `Spotlight search: going through the shares, ${files} so far. What is in the list can be found already.`
+  const quiet = s.quiet?.length ? ` No news of changes comes from ${s.quiet.join(', ')}, so byonas looks there every 6 hours.` : ''
+  return `Spotlight search: ${files}${s.updated ? `, last change ${ago(Date.parse(s.updated) / 1000)}` : ''}.${quiet}`
+})
 
 function who(s: SmbShare): string {
   if (s.name.toLowerCase() === 'homes') return 'each account, its own folder'
@@ -393,13 +409,17 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
   <Card v-if="part === 'shares'" class="gap-0 pb-0">
     <CardHeader class="border-b">
       <CardTitle class="font-semibold">SMB</CardTitle>
-      <CardDescription>For Windows, macOS, phones and TVs. Kept in /etc/samba/smb.conf.</CardDescription>
+      <CardDescription>
+        For Windows, macOS, phones and TVs. Kept in /etc/samba/smb.conf.
+        <span v-if="searching" class="block">{{ searching }}</span>
+      </CardDescription>
       <CardAction>
         <Button variant="outline" :disabled="!status?.installed || !!editing?.isNew" @click="startNew"><Plus />New share</Button>
       </CardAction>
     </CardHeader>
-    <CardContent v-if="error || (status && !(status.installed && status.running))" class="grid gap-3 border-b py-4">
+    <CardContent v-if="error || status?.search.error || (status && !(status.installed && status.running))" class="grid gap-3 border-b py-4">
       <Notice v-if="error" kind="bad">{{ error }}</Notice>
+      <Notice v-if="status?.search.error" kind="warn">Spotlight search does not work: {{ status.search.error }}</Notice>
       <Notice v-if="status && !status.installed" kind="warn">
         <p>Samba is not installed.</p>
         <InstallButton name="samba" @done="load">samba</InstallButton>
@@ -525,6 +545,7 @@ const actions = 'flex flex-wrap justify-end gap-1 md:flex-nowrap max-md:justify-
             </p>
           </template>
         </HelpSection>
+        <ChoicePicker v-if="editing.tm !== 'on'" v-model="editing.search" :topic="SMB_SPOTLIGHT" label="Search from a Mac" name="smb-search" :disabled="searchOff" />
         <ChoicePicker v-model="editing.access" :topic="NFS_ACCESS" label="Access" name="smb-access" :disabled="roOff" />
         <ChoicePicker v-model="editing.files" :topic="SMB_FILES" label="Files" name="smb-files" />
         <HelpSection v-if="editing.files === 'group'" title="Group">

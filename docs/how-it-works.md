@@ -157,6 +157,30 @@ mask 0775), or take Time Machine backups from Macs (`vfs objects = catia fruit s
 `fruit:time machine`, an optional maximum size; needs `samba-vfs-modules`). Samba itself is `samba`;
 both are suggested packages.
 
+### Spotlight search
+
+A share can have Spotlight search: the search field of the Finder on a Mac then asks the NAS, where
+it otherwise goes through every folder over the network. Samba can do this when it has an
+Elasticsearch server to ask. byonasd takes that part, without Elasticsearch: it answers the one
+request Samba makes, on 127.0.0.1:29200 and only to Samba's own search process, from a list of names,
+sizes, dates and kinds in an SQLite file (`/var/lib/byonasd/search.db`, 100 to 200 MB for a
+million files). It does not look inside files, so a search for text in a document finds nothing.
+
+byonasd goes through the shares once. After that the kernel tells it which names change (fanotify,
+one watch per file system, also on ZFS), whoever changes them: Samba, NFS, an app. After a restart it
+reads only folders in which something changed. A file system that sends no news, such as FUSE, is gone
+through every 6 hours. Hidden files, what is inside a package that a Mac shows as one file
+(`.photoslibrary`, `.sparsebundle`) and file systems of other machines are left out.
+
+Samba looks at every file that is found as the account that searches, and leaves out what that
+account cannot read. The share gets `spotlight = yes`, `spotlight backend = elasticsearch` and
+`elasticsearch:address`, `port` and `max results`. Two settings can only be in `[global]`, the one
+place where byonas adds lines there: `elasticsearch:ignore unknown attribute` and `ignore unknown
+type`, without which a search fails on any property Samba does not know. They go again with the last
+share that has the search on. Samba's search process reads `smb.conf` only when it starts, so after
+such a change byonas ends it, and Samba starts a new one at the next search. Without such a share
+byonasd keeps no list and listens on no port.
+
 ## Alerts
 
 Alerts go by mail, the way Debian already sends them: zed (ZFS events, and scrub results), smartd

@@ -42,6 +42,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/services"
 	"github.com/gsid-nl/byonas/internal/shares"
 	"github.com/gsid-nl/byonas/internal/smb"
+	"github.com/gsid-nl/byonas/internal/spotlight"
 	"github.com/gsid-nl/byonas/internal/stacks"
 	"github.com/gsid-nl/byonas/internal/statedir"
 	"github.com/gsid-nl/byonas/internal/storage"
@@ -324,6 +325,9 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("shares.set", nfs.HandleSet)
 	srv.Handle("shares.delete", nfs.HandleDelete)
 	samba := smb.NewManager(log)
+	search := spotlight.NewService(log, samba.SearchFolders)
+	samba.Search, samba.Changed = search.Status, search.Changed
+	go search.Run(context.Background())
 	srv.Handle("smb.list", samba.HandleList)
 	srv.Handle("smb.set", samba.HandleSet)
 	srv.Handle("smb.delete", samba.HandleDelete)

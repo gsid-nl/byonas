@@ -121,6 +121,7 @@ func TestFormatReadsBack(t *testing.T) {
 		{Name: "Shared", Path: "/tank/shared", Users: []string{"@family"}, Browseable: true, Group: "family"},
 		{Name: "Backup", Path: "/tank/tm", Users: []string{"guido"}, Browseable: true, TimeMachine: true, TimeMachineMax: "500G"},
 		{Name: "Backup2", Path: "/tank/tm2", Users: []string{}, TimeMachine: true},
+		{Name: "Search", Path: "/tank/s", Users: []string{}, Group: "family", Spotlight: true},
 	} {
 		secs := parse(format(sh))
 		got := secs[0].share()
@@ -327,6 +328,69 @@ func TestGroupAndTimeMachine(t *testing.T) {
 	}
 	if err := call(t, m.HandleSet, SetArgs{New: true, Name: "b", Path: folder, TimeMachine: true, TimeMachineMax: "lots"}); err == nil {
 		t.Error("a size of lots was accepted")
+	}
+}
+
+// Spotlight search takes settings in the share and two in [global], which go
+// again with the last share that needs them.
+func TestSpotlight(t *testing.T) {
+	m, f, conf := newTest(t)
+	m.Proc = t.TempDir()
+	for pid, name := range map[string]string{"12": "smbd", "34": "rpcd_mdssvc"} {
+		os.Mkdir(filepath.Join(m.Proc, pid), 0o755)
+		os.WriteFile(filepath.Join(m.Proc, pid, "comm"), []byte(name+"\n"), 0o644)
+	}
+	folder := t.TempDir()
+	a := SetArgs{New: true, Name: "Docs", Path: folder, Browseable: true, Spotlight: true}
+	if err := call(t, m.HandleSet, a); err == nil {
+		t.Error("accepted without Samba's search")
+	}
+	m.Mappings = conf
+	changed := 0
+	m.Changed = func() { changed++ }
+	for _, name := range []string{"Docs", "More"} {
+		a.Name = name
+		if err := call(t, m.HandleSet, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, _ := os.ReadFile(conf)
+	if !strings.Contains(string(b), "map to guest = bad user\n   elasticsearch:ignore unknown attribute = yes\n   elasticsearch:ignore unknown type = yes\n\n#===") ||
+		strings.Count(string(b), "ignore unknown type") != 1 ||
+		!strings.Contains(string(b), "[Docs]\n   path = "+folder+"\n   read only = no\n   browseable = yes\n   spotlight = yes\n   spotlight backend = elasticsearch\n") {
+		t.Errorf("file:\n%s", b)
+	}
+	if got, err := m.SearchFolders(); err != nil || !slices.Equal(got, []string{folder, folder}) {
+		t.Errorf("folders to search: %q, %v", got, err)
+	}
+	for _, name := range []string{"Docs", "More"} {
+		if err := call(t, m.HandleDelete, NameArgs{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(conf); string(b) != debian {
+		t.Errorf("not as it was:\n%s", b)
+	}
+	renewed := 0
+	for _, c := range f.calls {
+		if strings.HasSuffix(c, " shutdown") {
+			renewed++
+		}
+	}
+	if renewed != 4 || !slices.Contains(f.calls, "smbcontrol 34 shutdown") {
+		t.Errorf("Samba's search process heard of %d changes, want 4: %q", renewed, f.calls)
+	}
+	if changed != 4 {
+		t.Errorf("the index heard of %d changes, want 4", changed)
+	}
+	a.TimeMachine = true
+	if err := call(t, m.HandleSet, a); err == nil {
+		t.Error("accepted on a Time Machine share")
+	}
+	// Someone's own Elasticsearch is none of byonas's business.
+	own := parse(strings.Split("[x]\n path = /x\n spotlight = yes\n spotlight backend = elasticsearch\n elasticsearch:address = 10.0.0.2", "\n"))[0].share()
+	if own.Spotlight || own.Editable {
+		t.Errorf("%+v", own)
 	}
 }
 

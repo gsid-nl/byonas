@@ -549,6 +549,7 @@ export interface SmbShare {
   group: string // new files belong to this group, which may change them
   time_machine: boolean
   time_machine_max: string // such as 500G; empty: no cap
+  spotlight: boolean // Finder's search field searches it through byonasd's index
   editable: boolean
   why?: string
   line: number
@@ -570,10 +571,22 @@ export interface SmbUser {
   share_only?: boolean // cannot log in on the NAS: an account for the shares, byonas may remove it
 }
 
+// The index behind Spotlight search.
+export interface SmbSearch {
+  on: boolean // a share has it on
+  indexing?: boolean
+  files: number
+  updated?: string
+  quiet?: string[] // mount points that send no news of changes
+  error?: string
+}
+
 export interface SmbStatus {
   installed: boolean
   running: boolean
   fruit: boolean // the vfs module Time Machine needs (samba-vfs-modules)
+  can_search: boolean // this Samba can search for Macs
+  search: SmbSearch
   shares: SmbShare[]
   users: SmbUser[]
   groups: SmbGroup[]
@@ -589,6 +602,7 @@ export interface SmbShareInput {
   group: string
   time_machine: boolean
   time_machine_max: string
+  spotlight: boolean
 }
 
 export const getSmb = () => request<SmbStatus>('GET', '/api/smb')

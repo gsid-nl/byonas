@@ -31,6 +31,9 @@ type Share struct {
 	// the backups take, such as 500G.
 	TimeMachine    bool   `json:"time_machine"`
 	TimeMachineMax string `json:"time_machine_max"`
+	// Spotlight: Finder's search field on a Mac searches the share through
+	// byonasd's index, instead of the Mac going through every folder.
+	Spotlight bool `json:"spotlight"`
 	// Editable: byonas understands every line of the section, so it can
 	// write it again without losing anything; Why says why not.
 	Editable bool   `json:"editable"`
@@ -134,6 +137,7 @@ func (s section) share() Share {
 		refuse(s.odd)
 	}
 	seen := map[string]bool{}
+	spotlight := 0 // of the settings in searchParams, those that are there
 	for _, p := range s.params {
 		k := normKey(p.key)
 		switch k {
@@ -194,8 +198,20 @@ func (s section) share() Share {
 				sh.Browseable = b
 			}
 		default:
-			refuse(fmt.Sprintf("it sets %s, which byonas does not handle", p.key))
+			i := slices.IndexFunc(searchParams, func(q param) bool { return normKey(q.key) == k })
+			switch {
+			case i < 0:
+				refuse(fmt.Sprintf("it sets %s, which byonas does not handle", p.key))
+			case strings.EqualFold(p.value, searchParams[i].value):
+				spotlight++
+			default:
+				refuse(fmt.Sprintf("%s = %s is not what byonas writes for Spotlight search", p.key, p.value))
+			}
 		}
+	}
+	sh.Spotlight = spotlight == len(searchParams)
+	if spotlight > 0 && !sh.Spotlight {
+		refuse("it sets Spotlight settings apart; byonas writes them together")
 	}
 	if sh.Path == "" && !sh.Special {
 		refuse("it has no path")
@@ -213,6 +229,62 @@ func (s section) share() Share {
 // fruitObjects are the modules Time Machine needs, in the order Samba's
 // vfs_fruit manual gives them.
 const fruitObjects = "catia fruit streams_xattr"
+
+// Where byonasd answers Samba's searches.
+const (
+	SearchAddress = "127.0.0.1"
+	SearchPort    = "29200"
+)
+
+// searchParams have Samba pass on the searches in a share to byonasd, which
+// answers as an Elasticsearch server does. Samba stops at 100 files unless
+// told otherwise.
+var searchParams = []param{
+	{"spotlight", "yes"},
+	{"spotlight backend", "elasticsearch"},
+	{"elasticsearch:address", SearchAddress},
+	{"elasticsearch:port", SearchPort},
+	{"elasticsearch:max results", "5000"},
+}
+
+// searchGlobals are for [global], the only place Samba reads them: without
+// them a search fails as soon as Finder names a property or a kind of file
+// Samba does not know.
+var searchGlobals = []param{
+	{"elasticsearch:ignore unknown attribute", "yes"},
+	{"elasticsearch:ignore unknown type", "yes"},
+}
+
+// setGlobals puts searchGlobals in [global] when a share has Spotlight search
+// on, unless they are there already, and takes out the lines it put there
+// when no share has it any more.
+func setGlobals(lines []string) []string {
+	secs := parse(lines)
+	g := slices.IndexFunc(secs, func(s section) bool { return strings.EqualFold(s.name, "global") })
+	if g < 0 {
+		return lines
+	}
+	on, used := false, false
+	for _, s := range secs {
+		on = on || s.share().Spotlight
+		used = used || slices.ContainsFunc(s.params, func(p param) bool { return normKey(p.key) == "spotlight" })
+	}
+	next := slices.Clone(lines)
+	for _, p := range searchGlobals {
+		line := "   " + p.key + " = " + p.value
+		there := slices.ContainsFunc(secs[g].params, func(q param) bool { return normKey(q.key) == normKey(p.key) })
+		switch {
+		case on && !there:
+			next = slices.Insert(next, secs[g].last+1, line)
+		case !used && there:
+			if i := slices.Index(next, line); i > secs[g].first && i <= secs[g].last {
+				next = slices.Delete(next, i, i+1)
+			}
+		}
+		secs = parse(next)
+	}
+	return next
+}
 
 var maxSize = regexp.MustCompile(`^[1-9][0-9]{0,5}[MGT]$`)
 
@@ -246,6 +318,11 @@ func format(sh Share) []string {
 		add("fruit:time machine", "yes")
 		if sh.TimeMachineMax != "" {
 			add("fruit:time machine max size", sh.TimeMachineMax)
+		}
+	}
+	if sh.Spotlight {
+		for _, p := range searchParams {
+			add(p.key, p.value)
 		}
 	}
 	return lines

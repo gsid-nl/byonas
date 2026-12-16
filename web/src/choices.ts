@@ -773,6 +773,38 @@ export const SMB_TIME_MACHINE: Topic = {
   note: 'Macs find the share by themselves when avahi-daemon runs on the NAS (apt install avahi-daemon). Without it, open the share once in the Finder (Go, Connect to Server) and it shows up in Time Machine\'s settings.',
 }
 
+export const SMB_SPOTLIGHT: Topic = {
+  title: 'Search from a Mac',
+  intro: 'What happens when someone types in the search field of the Finder on a Mac, in a folder of this share.',
+  choices: [
+    {
+      value: 'off',
+      name: 'By the Mac',
+      summary: 'The Mac goes through the folders of the share itself.',
+      pros: ['Nothing to keep up to date on the NAS'],
+      cons: ['Slow in a share with many files: the Mac asks for every folder over the network, at every search'],
+      best: 'Small shares, and homes without a Mac.',
+    },
+    {
+      value: 'on',
+      name: 'By the NAS',
+      summary: 'The NAS keeps a list of the names and answers at once: Spotlight search.',
+      pros: [
+        'Finds a file among hundreds of thousands right away, by any part of its name, its kind, size or date',
+        'New and renamed files are in the list within seconds, however they got there',
+        'Shows an account only the files it may open',
+      ],
+      cons: [
+        'Looks at names, not at the text inside files',
+        'The first time byonas goes through all folders, which keeps the disks busy for a while',
+        'The list takes space on the system disk, 100 to 200 MB for a million files',
+      ],
+      best: 'Shares with many files that people on a Mac search in.',
+    },
+  ],
+  note: 'A Mac that has the share open notices after it has connected again. Windows, phones and TVs search as before. Hidden files are not in the list.',
+}
+
 export const NET_V4: Topic = {
   title: 'IPv4',
   intro: 'How the port gets its IPv4 address.',
