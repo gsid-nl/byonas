@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import FormField from './components/FormField.vue'
 import Notice from './components/Notice.vue'
-import { setVpnServer, Unauthorized, type VpnServer } from './api'
+import { setVpnName, setVpnServer, Unauthorized, type VpnServer } from './api'
 import ChoicePicker from './ChoicePicker.vue'
 import { VPN_REACH } from './choices'
 import EditDialog from './EditDialog.vue'
@@ -17,13 +18,28 @@ const props = defineProps<{ server: VpnServer }>()
 const emit = defineEmits<{ close: []; saved: []; unauthorized: [] }>()
 
 const s = props.server
-const form = reactive({ endpoint: s.endpoint, port: String(s.port), reach: s.reach as string, lan: s.lan.join(' '), dns: s.dns.join(' ') })
+const form = reactive({ endpoint: s.endpoint, port: String(s.port), reach: s.reach as string, lan: s.lan.join(' '), dns: s.dns.join(' '), follow: !!s.name.host })
 const error = ref('')
 const busy = ref(false)
 const split = (v: string) => v.split(/[\s,]+/).filter(Boolean)
 
 // An address of a home network: from outside nobody gets there.
 const atHome = computed(() => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|f[cd][0-9a-f]{2}:|fe80:)|\.(local|lan|home|internal)$/i.test(form.endpoint.trim()))
+// Only a name can follow the address.
+const isName = computed(() => /^([a-z0-9-]+\.)+[a-z]{2,}\.?$/i.test(form.endpoint.trim()) && !atHome.value)
+
+// Before the rest, as this can be refused: the name may not be in the DNS
+// provider's account, or be in use for something else.
+async function follow(): Promise<boolean> {
+  const host = form.follow && isName.value ? form.endpoint.trim() : ''
+  if (host === (s.name.host ?? '') && !s.name.error) return true
+  const r = await setVpnName(host)
+  if (!r.elsewhere) return true
+  if (!window.confirm(`${host} leads to ${r.elsewhere} now, and your address on the internet is ${r.address}. Is something else there, such as a website, then it can no longer be found by this name. Change it?`)) return false
+  await setVpnName(host, true)
+  return true
+}
+
 // What is in the codes that devices have, so a change asks for new ones.
 const stale = computed(
   () =>
@@ -35,6 +51,7 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
+    if (!(await follow())) return
     await setVpnServer({ endpoint: form.endpoint.trim(), port: Number(form.port), reach: form.reach as VpnServer['reach'], lan: form.reach === 'lan' ? split(form.lan) : [], dns: split(form.dns) })
     emit('saved')
     emit('close')
@@ -66,9 +83,25 @@ async function save() {
             </FormField>
           </div>
           <Notice v-if="atHome" kind="warn">This is an address inside a home network: devices outside cannot find it.</Notice>
+          <template v-if="isName">
+            <label v-if="s.name.provider || s.name.host" class="flex items-center gap-2 text-sm">
+              <Checkbox v-model="form.follow" />
+              Keep this name on my address, at {{ s.name.provider ?? 'the DNS provider' }}
+            </label>
+            <p v-else class="text-sm text-muted-foreground">
+              byonas can keep this name on your address when the domain is at ClouDNS: fill in its login under
+              <a class="text-primary underline" href="#system/https">System, HTTPS</a> first.
+            </p>
+          </template>
           <template #help>
             <p>Where devices find your house: a name that points to your address on the internet, or that address itself. Your router shows it, as its WAN or internet address.</p>
-            <p>Does your provider change the address now and then, use a name that follows it (dynamic DNS, which many routers can keep up to date).</p>
+            <p>
+              Does your provider change the address now and then, use a name that follows it (dynamic DNS). byonas can do that for a domain at ClouDNS, with the
+              login it uses for the certificate: it looks every five minutes and changes the name's A record. Many routers can do it too.
+            </p>
+            <p v-if="form.follow && isName" class="text-muted-foreground">
+              Does that ClouDNS user accept only certain IP addresses, take that limit away: with a new address byonas could not log in to tell it.
+            </p>
             <p>
               The port has to come through your router: forward UDP {{ form.port || s.port }} to this NAS<template v-if="s.local">, <span class="font-mono">{{ s.local }}</span></template
               >. 51820 is the usual one.

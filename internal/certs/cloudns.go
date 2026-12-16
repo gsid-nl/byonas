@@ -76,11 +76,11 @@ func (c *cloudns) call(ctx context.Context, path string, params url.Values, v an
 }
 
 // zone finds the zone of fqdn in the account: the longest suffix that is
-// one.
-func (c *cloudns) zone(ctx context.Context, fqdn string) (string, error) {
+// one, without its first skip labels.
+func (c *cloudns) zone(ctx context.Context, fqdn string, skip int) (string, error) {
 	labels := strings.Split(fqdn, ".")
 	var last error
-	for i := 1; i < len(labels)-1; i++ {
+	for i := skip; i < len(labels)-1; i++ {
 		z := strings.Join(labels[i:], ".")
 		var info struct {
 			Name string `json:"name"`
@@ -103,7 +103,7 @@ func (c *cloudns) zone(ctx context.Context, fqdn string) (string, error) {
 }
 
 func (c *cloudns) present(ctx context.Context, fqdn, value string, log func(string, ...any)) (func(), error) {
-	zone, err := c.zone(ctx, fqdn)
+	zone, err := c.zone(ctx, fqdn, 1)
 	if err != nil {
 		return nil, err
 	}

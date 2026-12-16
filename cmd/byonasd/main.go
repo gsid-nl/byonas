@@ -24,6 +24,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/dyndns"
 	"github.com/gsid-nl/byonas/internal/foldersync"
 	"github.com/gsid-nl/byonas/internal/gpu"
 	"github.com/gsid-nl/byonas/internal/hardware"
@@ -185,7 +186,7 @@ var reads = []string{
 	"system.info", "hardware.info", "hardware.history", "hardware.disks", "gpu.status",
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job", "byonas.status", "byonas.check",
-	"network.status", "netconf.list", "wireguard.list", "vpnserver.status", "openvpn.list", "openvpn.logs",
+	"network.status", "netconf.list", "wireguard.list", "vpnserver.status", "dyndns.status", "openvpn.list", "openvpn.logs",
 	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery", "foldersync.syncs", "foldersync.watch",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions", "stacks.image", "stacks.search", "nextcloud.status", "nextcloud.folders",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
@@ -251,6 +252,11 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("certs.status", acme.HandleStatus)
 	srv.Handle("certs.set", acme.HandleSet)
 	srv.Handle("certs.renew", acme.HandleRenew)
+	// Dynamic DNS, with the DNS provider's API of the certificate.
+	dyn := dyndns.NewManager(log, acme)
+	srv.Handle("dyndns.status", dyn.HandleStatus)
+	srv.Handle("dyndns.set", dyn.HandleSet)
+	go dyn.Run(context.Background())
 	wg := wireguard.NewManager(log)
 	srv.Handle("wireguard.list", wg.HandleList)
 	srv.Handle("wireguard.set", wg.HandleSet)

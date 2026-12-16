@@ -265,6 +265,7 @@ func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (h
 		func(v *wireguard.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
 	mux.HandleFunc("GET /api/vpn", a.requireSession(a.vpnServer))
 	mux.HandleFunc("PUT /api/vpn", a.requireSession(a.tellAgents(act[wireguard.ServerArgs](a, "vpnserver.set", nil))))
+	mux.HandleFunc("PUT /api/vpn/name", a.requireSession(a.vpnName))
 	mux.HandleFunc("PUT /api/vpn/up", a.requireSession(act[wireguard.TurnArgs](a, "vpnserver.turn", nil)))
 	mux.HandleFunc("POST /api/vpn/devices", a.requireSession(a.vpnDevice))
 	mux.HandleFunc("DELETE /api/vpn/devices/{name}", a.requireSession(a.tellAgents(act(a, "vpnserver.remove",

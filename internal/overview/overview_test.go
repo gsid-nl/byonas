@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/certs"
+	"github.com/gsid-nl/byonas/internal/dyndns"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
@@ -182,6 +183,23 @@ func TestCertNotes(t *testing.T) {
 		a, n := strings.Join(att, "|"), strings.Join(notes, "|")
 		if !strings.Contains(a, tc.att) || (tc.att == "") != (a == "") || !strings.Contains(n, tc.note) || (tc.note == "") != (n == "") {
 			t.Errorf("%d days, last %+v: attention %q, notes %q", tc.days, tc.last, a, n)
+		}
+	}
+}
+
+func TestNameStuck(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	for _, tc := range []struct {
+		n    *dyndns.Status
+		want string
+	}{
+		{nil, ""},
+		{&dyndns.Status{Host: "home.example.com"}, ""},
+		{&dyndns.Status{Host: "home.example.com", Error: "no answer", Since: now.Add(-time.Hour).Unix()}, ""},
+		{&dyndns.Status{Host: "home.example.com", Error: "no answer", Since: now.Add(-25 * time.Hour).Unix()}, "home.example.com no longer follows your address on the internet: no answer."},
+	} {
+		if got := nameStuck(now, tc.n); !strings.HasPrefix(got, tc.want) || (tc.want == "") != (got == "") {
+			t.Errorf("%+v: %q", tc.n, got)
 		}
 	}
 }

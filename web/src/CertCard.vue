@@ -174,7 +174,7 @@ async function renew() {
             </FormField>
           </div>
           <template #help>
-            <p>The API credentials of ClouDNS, under API &amp; Resellers. A sub-user limited to the domain's zone is the safer choice: byonas only needs to add and remove a TXT record.</p>
+            <p>The API credentials of ClouDNS, under API &amp; Resellers. A sub-user limited to the domain's zone is the safer choice: byonas adds and removes a TXT record, and changes the address of one name when you ask for that under VPN.</p>
             <p class="text-muted-foreground">The password stays on the NAS, in a file only root reads; this page never gets it back.</p>
           </template>
         </HelpSection>

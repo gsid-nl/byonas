@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/agentproto"
+	"github.com/gsid-nl/byonas/internal/dyndns"
 	"github.com/gsid-nl/byonas/internal/wireguard"
 )
 
@@ -39,10 +40,12 @@ func (a *app) tellAgents(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // vpnPage is the VPN page: the server and its devices from byonasd, with
-// the machines that have the agent.
+// the machines that have the agent, and the name that follows the house's
+// address (dynamic DNS).
 type vpnPage struct {
 	wireguard.ServerStatus
 	Agents map[string]vpnAgent `json:"agents"`
+	Name   dyndns.Status       `json:"name"`
 }
 
 type vpnAgent struct {
@@ -55,10 +58,25 @@ type vpnAgent struct {
 	State    *agentproto.VPNState `json:"state,omitempty"`
 }
 
+// vpnName makes a name follow the house's address, or stops that.
+func (a *app) vpnName(w http.ResponseWriter, r *http.Request) {
+	var args dyndns.SetArgs
+	if !readBody(w, r, &args) {
+		return
+	}
+	var out dyndns.SetResult
+	if a.call(w, r, "dyndns.set", args, &out) {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
 func (a *app) vpnServer(w http.ResponseWriter, r *http.Request) {
 	out := vpnPage{Agents: map[string]vpnAgent{}}
 	if !a.call(w, r, "vpnserver.status", nil, &out.ServerStatus) {
 		return
+	}
+	if err := a.daemon.Call(r.Context(), "dyndns.status", nil, &out.Name); err != nil {
+		a.log.Warn("dynamic DNS", "err", err)
 	}
 	for name, i := range a.agents.info() {
 		able := i.VPN != nil && slices.Contains(i.Features, agentproto.FeatureVPN)

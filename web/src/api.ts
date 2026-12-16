@@ -972,12 +972,28 @@ export interface VpnServer {
   local?: string // the NAS at home: where the router sends the port
   devices: VpnDevice[]
   agents: Record<string, VpnAgent>
+  name: VpnName
+}
+
+// VpnName is the name byonas keeps on the house's address (dynamic DNS).
+export interface VpnName {
+  provider?: string // the DNS provider byonas has a login for
+  host?: string // absent: off
+  address?: string
+  changed?: number
+  checked?: number
+  error?: string
+  since?: number
+  ipv6?: string[]
 }
 
 export type VpnServerInput = Pick<VpnServer, 'endpoint' | 'port' | 'reach' | 'lan' | 'dns'>
 
 export const getVpnServer = () => request<VpnServer>('GET', '/api/vpn')
 export const setVpnServer = (v: VpnServerInput) => request<void>('PUT', '/api/vpn', v)
+// An empty host stops it. With elsewhere in the answer nothing was changed: the
+// name leads there now, so ask, and send it again with replace.
+export const setVpnName = (host: string, replace = false) => request<{ elsewhere?: string; address?: string }>('PUT', '/api/vpn/name', { host, replace })
 export const turnVpnServer = (on: boolean) => request<void>('PUT', '/api/vpn/up', { on })
 export const addVpnDevice = (name: string, renew = false) => request<{ name: string; conf: string }>('POST', '/api/vpn/devices', { name, renew })
 export const allowVpnAgent = (machine: string) => request<void>('PUT', `/api/vpn/agents/${encodeURIComponent(machine)}`, {})

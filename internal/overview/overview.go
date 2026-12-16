@@ -19,6 +19,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/cloudsync"
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/dyndns"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
@@ -110,6 +111,9 @@ type Input struct {
 	Hardware *hardware.Info
 	// Cert is the Let's Encrypt certificate; nil when unknown.
 	Cert *certs.Status
+	// Name is the name that follows the house's address (dynamic DNS); nil
+	// when unknown.
+	Name *dyndns.Status
 	// Backups are the other machines that back up to the NAS; nil when
 	// unknown.
 	Backups *backup.Status
@@ -156,6 +160,9 @@ func Build(in Input) Overview {
 		attention, notes := certNotes(now, in.Cert)
 		o.Attention = append(o.Attention, attention...)
 		o.Notes = append(o.Notes, notes...)
+	}
+	if n := nameStuck(now, in.Name); n != "" {
+		o.Attention = append(o.Attention, n)
 	}
 	if in.Alerts != nil {
 		o.Notes = append(o.Notes, in.Alerts.Notes()...)
@@ -525,4 +532,13 @@ func certNotes(now time.Time, c *certs.Status) (attention, notes []string) {
 		notes = append(notes, fmt.Sprintf("The HTTPS certificate for %s is valid for %d more days.%s", c.Host, days, failed))
 	}
 	return attention, notes
+}
+
+// nameStuck: the name of the house no longer follows its address. An hour
+// without internet is not worth a line.
+func nameStuck(now time.Time, n *dyndns.Status) string {
+	if n == nil || n.Error == "" || now.Sub(time.Unix(n.Since, 0)) < 24*time.Hour {
+		return ""
+	}
+	return fmt.Sprintf("%s no longer follows your address on the internet: %s. When your provider changes that address, devices outside cannot find home.", n.Host, n.Error)
 }

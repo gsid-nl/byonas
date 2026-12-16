@@ -82,6 +82,11 @@ func Gather(ctx context.Context, call Caller) (Input, error) {
 		}
 	})
 	part(func(call Caller) {
+		if err := call(ctx, "dyndns.status", nil, &in.Name); err != nil {
+			in.Name = nil
+		}
+	})
+	part(func(call Caller) {
 		if err := call(ctx, "backup.status", nil, &in.Backups); err != nil {
 			in.Backups = nil
 		}

@@ -282,6 +282,15 @@ route back. Turning the VPN off takes the rules away. The router has to send the
 NAS; byonas does not change the router, and a firewall you set up on the NAS yourself has to let that
 port in.
 
+The name of the house can follow its internet address (dynamic DNS), with the DNS provider's API that
+the certificate uses, ClouDNS. Every five minutes byonasd asks that API which address the NAS comes
+from, over the home network's own interface, so the address of a VPN the NAS is in does not count. Only
+when it is another one does it change the A record of the name, to a lifetime of five minutes; once a day
+it reads the record back. No other service on the internet is asked, and the router takes no part. A
+name that is a CNAME or has several A records is refused, and one that leads somewhere else only goes
+over after a question. Only IPv4: the page warns when the name has an AAAA record too. The name and
+the last address are in `/etc/byonas/dyndns.json`; when it fails for a day, the overview says so.
+
 A machine with byonas-agent makes its own key and sends only the public one with its check-ins, once
 it is allowed on the VPN page; the answer has the rest, so a change of the settings reaches it too.
 Every minute, and within seconds after a change of network, the agent looks whether the NAS answers

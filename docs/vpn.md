@@ -12,6 +12,11 @@ System, VPN, From outside to this NAS, Set up.
   internet address, or the address itself, which your router shows as WAN or internet address. Only
   the name: the port has its own field. A name that works only at home, such as `nas.home`, does not
   work here; the page warns you when it sees one.
+- **Keep this name on my address**: for when your provider changes your internet address now and
+  then (dynamic DNS). byonas changes the address of the name within about five minutes, when the domain
+  is at ClouDNS and its login is filled in under System, HTTPS. It asks first when the name leads
+  somewhere else now. With another DNS provider, look for dynamic DNS in your router. The ClouDNS user
+  must not be limited to certain IP addresses, or it is locked out when yours changes.
 - **UDP port**: leave it at 51820.
 - **What devices reach**: the home network, or only this NAS.
 - **DNS server**: empty, or the DNS server at home if you want to use names that exist only there.

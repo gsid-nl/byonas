@@ -137,7 +137,28 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
           >. Trouble connecting? The <a class="font-medium text-primary underline-offset-4 hover:underline" :href="GUIDE" target="_blank" rel="noopener">guide</a> says what to
           check.
         </p>
-        <Notice v-if="status.inside" kind="warn" title="Does this name work outside?">
+        <p v-if="status.name.host && !status.name.error" class="text-sm text-muted-foreground">
+          byonas keeps <span :class="code">{{ status.name.host }}</span> on your address on the internet, {{ status.name.address }}<template v-if="status.name.checked">
+            (checked {{ ago(status.name.checked) }}<template v-if="status.name.changed">, changed {{ ago(status.name.changed) }}</template>)</template
+          >.
+        </p>
+        <Notice v-if="status.name.host && status.name.error" kind="warn" :title="`${status.name.host} does not follow your address now`">
+          <p>
+            {{ status.name.error }} (first seen {{ ago(status.name.since!) }}). byonas tries again every five minutes. Devices still get in as long as your address
+            is {{ status.name.address }}.
+            <template v-if="/authentication/i.test(status.name.error)">
+              ClouDNS refused the login: check the password under <a class="text-primary underline" href="#system/https">System, HTTPS</a>, and in ClouDNS that
+              the user may come from any IP address.
+            </template>
+          </p>
+        </Notice>
+        <Notice v-if="status.name.host && status.name.ipv6?.length" kind="warn" title="The name has an IPv6 address too">
+          <p>
+            Devices may go to <span :class="code">{{ status.name.ipv6.join(', ') }}</span
+            >, which byonas does not keep up to date. Remove the AAAA record of <span :class="code">{{ status.name.host }}</span> when that is not this NAS.
+          </p>
+        </Notice>
+        <Notice v-if="status.inside && !(status.name.host === status.endpoint && !status.name.error)" kind="warn" title="Does this name work outside?">
           <p>
             At home <span :class="code">{{ status.endpoint }}</span> points to {{ status.inside }}, an address inside the house. Devices outside need a name
             that points to your address on the internet. Look it up on a phone with its Wi-Fi off, or change it under Settings; devices then need a new code.
