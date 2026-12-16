@@ -39,6 +39,13 @@ async function load() {
 }
 const live = useLive(load, 5_000)
 
+// The first time, the QR code is what comes next: ask for the device.
+async function saved() {
+  const first = !status.value?.set_up
+  await live.now()
+  if (first && status.value?.active) device.value = { renew: null }
+}
+
 async function step(fn: () => Promise<void>) {
   busy.value = true
   error.value = ''
@@ -114,6 +121,12 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
           {{ status.reach === 'lan' ? `this NAS and ${status.lan.join(', ')}` : 'only this NAS' }}. In the VPN this NAS is
           <span :class="code">{{ status.address }}</span>, which works from any network.
         </p>
+        <Notice v-if="status.inside" kind="warn" title="Does this name work outside?">
+          <p>
+            At home <span :class="code">{{ status.endpoint }}</span> points to {{ status.inside }}, an address inside the house. Devices outside need a name
+            that points to your address on the internet. Look it up on a phone with its Wi-Fi off, or change it under Settings; devices then need a new code.
+          </p>
+        </Notice>
         <Notice v-if="unseen" title="Open the port in your router">
           <p>
             Send UDP port {{ status.port }} on to <span :class="code">{{ status.local || 'this NAS' }}</span
@@ -129,7 +142,10 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
     </CardContent>
     <CardContent v-else-if="error" class="py-4"><Notice kind="bad">{{ error }}</Notice></CardContent>
 
-    <p v-if="status?.set_up && !status.devices.length" class="border-t p-4 text-muted-foreground">No devices yet. Add device makes a code for a phone or laptop.</p>
+    <div v-if="status?.installed && status.set_up && !status.devices.length" class="grid justify-items-start gap-3 border-t p-4">
+      <p class="text-muted-foreground">No devices yet. Every phone and laptop gets a QR code of its own: add one, and the code shows.</p>
+      <Button :disabled="busy" @click="device = { renew: null }"><Plus />Add your first device</Button>
+    </div>
     <Table v-if="status?.devices.length" class="border-t max-md:block">
       <TableHeader class="max-md:hidden">
         <TableRow>
@@ -164,7 +180,7 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
       </TableBody>
     </Table>
 
-    <VpnServerDialog v-if="settings && status" :server="status" @close="settings = false" @saved="live.now()" @unauthorized="emit('unauthorized')" />
+    <VpnServerDialog v-if="settings && status" :server="status" @close="settings = false" @saved="saved" @unauthorized="emit('unauthorized')" />
     <VpnDeviceDialog v-if="device" :renew="device.renew" @close="device = null" @saved="live.now()" @unauthorized="emit('unauthorized')" />
   </Card>
 </template>

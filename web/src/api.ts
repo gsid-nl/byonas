@@ -943,6 +943,7 @@ export interface VpnServer {
   reach: 'nas' | 'lan'
   lan: string[]
   dns: string[]
+  inside?: string // the endpoint points to this address inside the house, when asked at home
   local?: string // the NAS at home: where the router sends the port
   devices: VpnDevice[]
 }

@@ -31,7 +31,10 @@ func testServer(t *testing.T) (*Server, *fake) {
 			picks++
 			return []netip.Prefix{netip.MustParsePrefix("10.70.3.0/24"), netip.MustParsePrefix("10.91.7.0/24")}[min(picks, 2)-1]
 		},
-		taken: func(port int) bool { return port == 53 }}, f
+		taken: func(port int) bool { return port == 53 },
+		look: func(_ context.Context, host string) ([]netip.Addr, error) {
+			return map[string][]netip.Addr{"home.example.com": {netip.MustParseAddr("198.51.100.7")}, "nas.home.example.com": {netip.MustParseAddr("192.168.1.35")}}[host], nil
+		}}, f
 }
 
 func TestServer(t *testing.T) {
@@ -82,6 +85,11 @@ func TestServer(t *testing.T) {
 	}
 	if calls := strings.Join(f.calls, "\n"); !strings.Contains(calls, "wg syncconf byonas-vpn ") || strings.Contains(calls, "restart") {
 		t.Errorf("calls:\n%s", calls)
+	}
+	for name, want := range map[string]string{"home.example.com": "", "nas.home.example.com": "192.168.1.35", "nowhere.example.com": ""} {
+		if got := s.inside(ctx, name); got != want {
+			t.Errorf("%s points inside to %q, want %q", name, got, want)
+		}
 	}
 	kept, _ := os.ReadFile(s.File)
 	st, _ = s.Status(ctx)

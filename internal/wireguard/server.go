@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -42,12 +43,31 @@ type Server struct {
 	read  func(ctx context.Context) (network.Status, error)
 	pick  func() netip.Prefix // a network for the VPN
 	taken func(port int) bool // is a UDP port in use?
+	look  func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // NewServer returns the Server of this machine, next to its tunnels.
 func NewServer(m *Manager) *Server {
 	return &Server{M: m, File: "/etc/byonas/vpn-server.json", Iptables: "/usr/sbin/iptables",
-		read: network.NewReader().Read, pick: pickNetwork, taken: portTaken}
+		read: network.NewReader().Read, pick: pickNetwork, taken: portTaken,
+		look: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		}}
+}
+
+// inside looks the public name up from here, and returns an address inside
+// the house when it points to one: a name of the DNS server at home, which
+// may not exist outside.
+func (s *Server) inside(ctx context.Context, name string) string {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	addrs, _ := s.look(ctx, name)
+	for _, a := range addrs {
+		if a = a.Unmap(); a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() {
+			return a.String()
+		}
+	}
+	return ""
 }
 
 func portTaken(port int) bool {
@@ -92,6 +112,9 @@ type ServerStatus struct {
 	Reach    string   `json:"reach"`
 	LAN      []string `json:"lan"`
 	DNS      []string `json:"dns"`
+	// Inside: what Endpoint points to when asked at home, when that is an
+	// address inside the house. Looked up until a device has connected.
+	Inside string `json:"inside,omitempty"`
 	// Local is the NAS's address at home: where the router sends Port.
 	Local   string         `json:"local,omitempty"`
 	Devices []ServerDevice `json:"devices"`
@@ -388,6 +411,9 @@ func (s *Server) Status(ctx context.Context) (ServerStatus, error) {
 			v.Handshake, v.RX, v.TX = n[0], n[1], n[2]
 		}
 		out.Devices = append(out.Devices, v)
+	}
+	if !slices.ContainsFunc(out.Devices, func(d ServerDevice) bool { return d.Handshake > 0 }) {
+		out.Inside = s.inside(ctx, c.Endpoint)
 	}
 	return out, nil
 }
