@@ -81,6 +81,9 @@ const server = computed<{ label: string; kind: StateKind }>(() => {
 // Nobody ever came in: most likely the router does not send the port on.
 const unseen = computed(() => !!status.value?.active && !status.value.devices.some((d) => d.handshake))
 
+const url = computed(() => `https://${status.value?.address}${window.location.port ? `:${window.location.port}` : ''}/`)
+const GUIDE = 'https://github.com/gsid-nl/byonas/blob/main/docs/vpn.md'
+
 const code = 'font-mono text-[0.9em] break-all'
 const sub = 'block text-xs font-normal text-muted-foreground'
 const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4 max-md:[&>td]:p-0!'
@@ -118,8 +121,10 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
       <template v-else>
         <p class="text-sm text-muted-foreground">
           Devices connect to <span :class="code">{{ status.endpoint }}</span>, UDP port {{ status.port }}, and reach
-          {{ status.reach === 'lan' ? `this NAS and ${status.lan.join(', ')}` : 'only this NAS' }}. In the VPN this NAS is
-          <span :class="code">{{ status.address }}</span>, which works from any network.
+          {{ status.reach === 'lan' ? `this NAS and ${status.lan.join(', ')}` : 'only this NAS' }}. With the VPN on, this page is at
+          <a class="font-medium text-primary underline-offset-4 hover:underline" :href="url">{{ url }}</a
+          >. Trouble connecting? The <a class="font-medium text-primary underline-offset-4 hover:underline" :href="GUIDE" target="_blank" rel="noopener">guide</a> says what to
+          check.
         </p>
         <Notice v-if="status.inside" kind="warn" title="Does this name work outside?">
           <p>
@@ -181,6 +186,6 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
     </Table>
 
     <VpnServerDialog v-if="settings && status" :server="status" @close="settings = false" @saved="saved" @unauthorized="emit('unauthorized')" />
-    <VpnDeviceDialog v-if="device" :renew="device.renew" @close="device = null" @saved="live.now()" @unauthorized="emit('unauthorized')" />
+    <VpnDeviceDialog v-if="device && status" :renew="device.renew" :server="status" @close="device = null" @saved="live.now()" @unauthorized="emit('unauthorized')" />
   </Card>
 </template>

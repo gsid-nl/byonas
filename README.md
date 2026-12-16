@@ -24,7 +24,8 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
   Let's Encrypt and passkeys, and the graphics chips: whether driver, firmware and video in hardware
   work, with one click for the packages that are missing.
 - **VPN**: your phone and laptop reach home from anywhere, with a QR code per device (WireGuard),
-  and the NAS connects to other networks as a WireGuard or OpenVPN client.
+  and the NAS connects to other networks as a WireGuard or OpenVPN client. Step by step:
+  [docs/vpn.md](docs/vpn.md).
 
 ## How it stays out of your way
 
