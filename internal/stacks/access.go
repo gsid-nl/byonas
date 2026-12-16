@@ -108,17 +108,16 @@ func composeAccess(data []byte) []Access {
 		if s.NetworkMode == "host" {
 			add(false, "uses the NAS's network directly, not just the ports it publishes")
 		}
-		if len(s.Devices) > 0 {
-			var devs []string
-			for _, d := range s.Devices {
-				if src := deviceSource(d); src != "" {
-					devs = append(devs, src)
-				}
+		// A graphics chip is not among them: it converts video and opens
+		// nothing else of the NAS. Stack.Graphics names it.
+		var devs []string
+		for _, d := range s.Devices {
+			if src := deviceSource(d); src != "" && !isGraphics(src) {
+				devs = append(devs, src)
 			}
-			add(false, "uses the devices %s", strings.Join(devs, ", "))
 		}
-		if len(nvidiaCards(s)) > 0 {
-			add(false, "uses the NVIDIA graphics card")
+		if len(devs) > 0 {
+			add(false, "uses the devices %s", strings.Join(devs, ", "))
 		}
 	}
 	return out

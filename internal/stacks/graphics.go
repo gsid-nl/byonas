@@ -22,8 +22,7 @@ func composeGraphics(data []byte) []Graphics {
 		s := services[n]
 		var devs []string
 		for _, d := range s.Devices {
-			src := strings.TrimSuffix(deviceSource(d), "/")
-			if src == "/dev/dri" || strings.HasPrefix(src, "/dev/dri/renderD") {
+			if src := strings.TrimSuffix(deviceSource(d), "/"); isRender(src) {
 				devs = append(devs, src)
 			}
 		}
@@ -32,6 +31,20 @@ func composeGraphics(data []byte) []Graphics {
 		}
 	}
 	return out
+}
+
+// isRender says whether a device is a chip's render node, or the folder with
+// all of them.
+func isRender(src string) bool {
+	return src == "/dev/dri" || strings.HasPrefix(src, "/dev/dri/renderD")
+}
+
+// isCDI says whether a device is an NVIDIA card by its CDI name.
+func isCDI(src string) bool { return strings.HasPrefix(src, "nvidia.com/gpu=") }
+
+// isGraphics says whether a device is a graphics chip, in any of its nodes.
+func isGraphics(src string) bool {
+	return src == "/dev/dri" || strings.HasPrefix(src, "/dev/dri/") || isCDI(src)
 }
 
 // nvidiaCards are the NVIDIA cards a service has through NVIDIA's container
@@ -47,7 +60,7 @@ func nvidiaCards(s composeService) []string {
 		}
 		out = append(out, d.DeviceIDs...)
 	}
-	cdi := slices.ContainsFunc(s.Devices, func(d any) bool { return strings.HasPrefix(deviceSource(d), "nvidia.com/gpu=") })
+	cdi := slices.ContainsFunc(s.Devices, func(d any) bool { return isCDI(deviceSource(d)) })
 	if s.Runtime == "nvidia" || s.GPUs != nil || cdi {
 		out = append(out, "nvidia")
 	}

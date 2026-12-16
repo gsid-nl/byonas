@@ -446,16 +446,11 @@ export function access(text: string): Access[] {
       if (UNCONFINED.includes(String(o))) add(true, `runs without the kernel's limits on containers (${o})`)
     }
     if (s.network_mode === 'host') add(false, "uses the NAS's network directly, not just the ports it publishes")
-    if (Array.isArray(s.devices) && s.devices.length) {
-      const devs = s.devices.map(deviceSource).filter((d) => d)
-      add(false, `uses the devices ${devs.join(', ')}`)
-    }
-    const nvidia =
-      s.gpus != null ||
-      s.runtime === 'nvidia' ||
-      list(s.devices).some((d) => deviceSource(d).startsWith('nvidia.com/gpu=')) ||
-      list(valueAt(s, RESERVATIONS)).some(isNvidiaReservation)
-    if (nvidia) add(false, 'uses the NVIDIA graphics card')
+    // Not a graphics chip: it converts video and opens nothing else of the NAS.
+    const devs = list(s.devices)
+      .map(deviceSource)
+      .filter((d) => d && !/^(\/dev\/dri(\/|$)|nvidia\.com\/gpu=)/.test(d))
+    if (devs.length) add(false, `uses the devices ${devs.join(', ')}`)
   }
   return out
 }

@@ -24,8 +24,8 @@ func TestComposeAccess(t *testing.T) {
 		{"services:\n  b:\n    cap_add: [net_admin, CAP_SYS_ADMIN]\n", "b full has extra powers: NET_ADMIN, SYS_ADMIN"},
 		{"services:\n  b:\n    security_opt: [\"seccomp:unconfined\", \"no-new-privileges:true\"]\n", "b full runs without the kernel's limits on containers (seccomp:unconfined)"},
 		{"services:\n  b:\n    network_mode: host\n", "b note uses the NAS's network directly, not just the ports it publishes"},
-		{"services:\n  b:\n    devices:\n      - /dev/dri:/dev/dri\n      - source: /dev/ttyUSB0\n        target: /dev/ttyUSB0\n", "b note uses the devices /dev/dri, /dev/ttyUSB0"},
-		{"services:\n  b:\n    gpus: all\n", "b note uses the NVIDIA graphics card"},
+		{"services:\n  b:\n    devices:\n      - /dev/dri:/dev/dri\n      - source: /dev/ttyUSB0\n        target: /dev/ttyUSB0\n", "b note uses the devices /dev/ttyUSB0"},
+		{"services:\n  b:\n    gpus: all\n    devices: [\"/dev/dri/renderD128:/dev/dri/renderD128\", \"/dev/dri/card0\", \"nvidia.com/gpu=all\"]\n", ""},
 		{"services:\n  z:\n    privileged: true\n  a:\n    network_mode: host\n", "a note uses the NAS's network directly, not just the ports it publishes; z full runs privileged: it can do anything root can on the NAS"},
 		{"not: [valid", ""},
 	} {
