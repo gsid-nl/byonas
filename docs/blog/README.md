@@ -39,6 +39,8 @@ on the site; the language can still be changed in the CeeMS editor.
    without Elasticsearch: the one request Samba makes, a list in SQLite, fanotify on ZFS
 9. Build Your Own NAS: a laptop that finds its way home (draft: 09-a-laptop-that-finds-its-way-home.md),
    the VPN in byonas-agent: one button on the NAS, knowing when you are home, trying before turning on
+10. Build Your Own NAS: pulling the plug (draft: 10-pulling-the-plug.md), the failure tests: full disks,
+    power cuts during a network change and an update, pulled disks, and the save that emptied smb.conf
 
 Topic posts, still to write:
 
