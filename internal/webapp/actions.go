@@ -170,7 +170,7 @@ func (a *app) shares(w http.ResponseWriter, r *http.Request) {
 }
 
 // hardwareHistory is the last hour (range=hour) or day (range=day) of the
-// processor, memory and graphics chips.
+// processor, memory, graphics chips and disks.
 func (a *app) hardwareHistory(w http.ResponseWriter, r *http.Request) {
 	span := r.URL.Query().Get("range")
 	if span != "day" {
@@ -179,6 +179,14 @@ func (a *app) hardwareHistory(w http.ResponseWriter, r *http.Request) {
 	var h hardware.History
 	if a.call(w, r, "hardware.history", hardware.HistoryArgs{Range: span}, &h) {
 		writeJSON(w, http.StatusOK, h)
+	}
+}
+
+// disksActivity is what each disk did over the last few seconds.
+func (a *app) disksActivity(w http.ResponseWriter, r *http.Request) {
+	var act hardware.Activity
+	if a.call(w, r, "hardware.disks", nil, &act) {
+		writeJSON(w, http.StatusOK, act)
 	}
 }
 

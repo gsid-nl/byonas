@@ -155,6 +155,7 @@ func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (h
 	mux.HandleFunc("POST /api/pools/{pool}/scrub", a.requireSession(act(a, "pools.scrub",
 		func(v *storage.ScrubArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("GET /api/disks", a.requireSession(a.disks))
+	mux.HandleFunc("GET /api/disks/activity", a.requireSession(a.disksActivity))
 	mux.HandleFunc("POST /api/disks/{disk}/test", a.requireSession(act(a, "disks.test",
 		func(v *disks.TestArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
 	mux.HandleFunc("GET /api/services", a.requireSession(a.services))

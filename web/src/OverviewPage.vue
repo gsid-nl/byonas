@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { getHardwareHistory, getOverview, Unauthorized, type Gpu, type HardwareHistory, type Overview, type RaidArray } from './api'
+import { getHardwareHistory, getOverview, Unauthorized, type DiskLoad, type Gpu, type HardwareHistory, type Overview, type RaidArray } from './api'
 import { CircleCheck, CircleX, RefreshCw, TriangleAlert, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,7 +9,7 @@ import MeterBar from './components/MeterBar.vue'
 import PageHead from './components/PageHead.vue'
 import Segmented from './components/Segmented.vue'
 import StateBadge from './components/StateBadge.vue'
-import { bytes, clock, uptime } from './format'
+import { bytes, clock, rate, uptime } from './format'
 import TimeChart, { type Series } from './TimeChart.vue'
 import UsageBar from './UsageBar.vue'
 import { fromOverview, hide, hideAll, hiddenCount, showAll, shownNotes } from './notes'
@@ -86,6 +86,33 @@ const tempSeries = computed<Series[]>(() => [{ name: 'Temperature', color: 'var(
 const gpuSeries = computed<Series[]>(() =>
   (history.value?.gpus ?? []).map((g, i) => ({ name: g.name, color: `var(--series-${Math.min(i + 1, 3)})`, values: g.busy })),
 )
+const diskSeries = computed<Series[]>(() => {
+  const d = history.value?.disks
+  if (!d) return []
+  const list: Series[] = [{ name: 'Busiest disk', color: 'var(--series-1)', values: d.busiest }]
+  if (d.waiting) list.push({ name: 'Programs waiting', color: 'var(--series-2)', values: d.waiting })
+  return list
+})
+const trafficSeries = computed<Series[]>(() => {
+  const d = history.value?.disks
+  if (!d) return []
+  return [
+    { name: 'Read', color: 'var(--series-1)', values: d.read },
+    { name: 'Written', color: 'var(--series-2)', values: d.write },
+  ]
+})
+// The disks now: the busiest one, and what all of them do together.
+const disksNow = computed(() => {
+  const a = overview.value?.hardware?.disks
+  if (!a?.disks.length) return null
+  const sum = (f: (d: DiskLoad) => number) => a.disks.reduce((n, d) => n + f(d), 0)
+  return {
+    busiest: a.disks.reduce((m, d) => (d.busy > m.busy ? d : m)),
+    read: sum((d) => d.read),
+    write: sum((d) => d.write),
+    waiting: a.waiting,
+  }
+})
 // Each part keeps its colour, also when there is no ZFS cache.
 const memSeries = computed<Series[]>(() => {
   const h = history.value
@@ -361,6 +388,39 @@ const factRow = 'grid grid-cols-[7rem_1fr] gap-4'
           <p v-if="!overview.hardware.gpus.length" class="text-sm text-muted-foreground">
             No graphics chip found: apps that convert video, such as Jellyfin, do it on the processor.
           </p>
+        </CardContent>
+      </Card>
+
+      <Card v-if="disksNow">
+        <CardHeader :class="head">
+          <CardTitle :class="title">Disk activity</CardTitle>
+          <CardAction><a href="#disks" class="text-sm text-primary underline">Per disk</a></CardAction>
+        </CardHeader>
+        <CardContent class="grid grid-cols-1 gap-4">
+          <MeterBar :value="disksNow.busiest.busy" label="Busiest disk">
+            <span class="font-mono">{{ disksNow.busiest.name }}</span>, the busiest disk, had work {{ Math.round(disksNow.busiest.busy) }}% of the last seconds
+          </MeterBar>
+          <dl class="grid gap-2">
+            <div :class="factRow">
+              <dt class="text-muted-foreground">Read</dt>
+              <dd class="tabular-nums">{{ rate(disksNow.read) }} <span class="text-sm text-muted-foreground">all disks together</span></dd>
+            </div>
+            <div :class="factRow">
+              <dt class="text-muted-foreground">Written</dt>
+              <dd class="tabular-nums">{{ rate(disksNow.write) }}</dd>
+            </div>
+            <div v-if="disksNow.waiting !== undefined" :class="factRow">
+              <dt class="text-muted-foreground">Waiting</dt>
+              <dd class="tabular-nums">
+                {{ Math.round(disksNow.waiting) }}%
+                <span class="text-sm text-muted-foreground">of the time a program waited for a disk; a quiet processor does not show this</span>
+              </dd>
+            </div>
+          </dl>
+          <div v-if="history?.disks" :class="['grid gap-4 transition-opacity', { 'opacity-60': histLoading }]">
+            <TimeChart label="Busy" :times="history.times" :series="diskSeries" :format="pct" :max="100" legend />
+            <TimeChart label="Read and written" :times="history.times" :series="trafficSeries" :format="rate" legend />
+          </div>
         </CardContent>
       </Card>
 

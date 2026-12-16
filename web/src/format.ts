@@ -10,6 +10,9 @@ export function bytes(n: number): string {
   return `${n.toFixed(i === 0 || n >= 100 ? 0 : 1)} ${units[i]}`
 }
 
+// rate is a speed: "12.3 MiB/s".
+export const rate = (n: number): string => `${bytes(n)}/s`
+
 export function uptime(seconds: number): string {
   const days = Math.floor(seconds / 86400)
   const hours = Math.floor((seconds % 86400) / 3600)

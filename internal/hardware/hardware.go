@@ -1,5 +1,5 @@
-// Package hardware reads what the processor and the graphics chips are and
-// how busy and warm they are, from /proc and /sys, and from nvidia-smi when
+// Package hardware reads what the processor and the graphics chips are, how
+// busy and warm they are, and how busy the disks are, from /proc and /sys, and from nvidia-smi when
 // NVIDIA's driver brought it along. Nothing here needs extra packages; a
 // value the machine does not expose is left out.
 package hardware
@@ -64,7 +64,10 @@ type Info struct {
 	CPU    CPU    `json:"cpu"`
 	Memory Memory `json:"memory"`
 	GPUs   []GPU  `json:"gpus"`
-	Board  *Board `json:"board,omitempty"`
+	// Disks is what the disks did over the last few seconds; nil until two
+	// samples are in.
+	Disks *Activity `json:"disks,omitempty"`
+	Board *Board    `json:"board,omitempty"`
 }
 
 // Reader reads Info, and samples it every few seconds for the processor's
@@ -79,6 +82,8 @@ type Reader struct {
 	usage    *float64
 	hist     *history
 	gpuNames []gpuName
+	prevIO   *diskCounters
+	disks    *diskUse
 	total    uint64
 
 	pciOnce sync.Once
@@ -167,6 +172,7 @@ func (r *Reader) Sample() {
 	}
 	info := Info{Memory: r.memory(), GPUs: r.gpus(context.Background())}
 	info.CPU.Temp, _, _ = r.cpuTemp()
+	io := r.diskCounters()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cpu := math.NaN()
@@ -179,7 +185,12 @@ func (r *Reader) Sample() {
 	if r.hist == nil {
 		r.hist = newHistory()
 	}
-	r.record(r.clock(), cpu, info)
+	use := io.since(r.prevIO)
+	if r.prevIO != nil {
+		r.disks = &use
+	}
+	r.prevIO = &io
+	r.record(r.clock(), cpu, info, use)
 }
 
 // Read returns what the processor and graphics chips are, and how they do.
@@ -188,6 +199,9 @@ func (r *Reader) Read(ctx context.Context) Info {
 	r.mu.Lock()
 	info.CPU.Usage = r.usage
 	r.mu.Unlock()
+	if a := r.Activity(); len(a.Disks) > 0 {
+		info.Disks = &a
+	}
 	return info
 }
 

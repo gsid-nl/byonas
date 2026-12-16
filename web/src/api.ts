@@ -101,7 +101,22 @@ export interface Hardware {
   }
   memory: Memory
   gpus: Gpu[]
+  disks?: DiskActivity // from the second sample on
   board?: Board
+}
+
+// What the disks did over the last few seconds.
+export interface DiskActivity {
+  disks: DiskLoad[]
+  waiting?: number // percent of the time that programs waited for a disk
+}
+
+export interface DiskLoad {
+  name: string // sda
+  busy: number // percent of the time with work to do
+  read: number // bytes a second
+  write: number
+  wait?: number // ms a request took on average, queue included
 }
 
 // The machine itself, from the firmware's DMI table.
@@ -242,6 +257,9 @@ export interface HardwareHistory {
   cache: number[]
   total: number
   gpus: { name: string; slot: string; busy: (number | null)[] }[]
+  // The busiest disk and programs waiting in percent, all disks together in
+  // bytes a second.
+  disks?: { busiest: (number | null)[]; waiting?: (number | null)[]; read: (number | null)[]; write: (number | null)[] }
 }
 
 export const getHardwareHistory = (range: 'hour' | 'day', signal?: AbortSignal) =>
@@ -427,6 +445,7 @@ export interface Disk {
   smart?: Smart
 }
 
+export const getDiskActivity = () => request<DiskActivity>('GET', '/api/disks/activity')
 export const getDisks = () => request<Disk[]>('GET', '/api/disks')
 export const startSelfTest = (disk: string, test: 'short' | 'long') =>
   request<void>('POST', `/api/disks/${encodeURIComponent(disk)}/test`, { test })

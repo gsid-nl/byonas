@@ -19,6 +19,9 @@ type sample struct {
 	cpu, temp        float64
 	apps, zfs, cache uint64
 	gpu              map[string]float64 // busy per slot
+	// The disks: the busiest one and programs waiting, in percent; what all
+	// of them read and wrote, in bytes a second.
+	busiest, waiting, read, write float64
 }
 
 type ring struct {
@@ -73,6 +76,10 @@ func average(ss []sample) sample {
 	out.apps = uint64(mean(func(s sample) float64 { return float64(s.apps) }))
 	out.zfs = uint64(mean(func(s sample) float64 { return float64(s.zfs) }))
 	out.cache = uint64(mean(func(s sample) float64 { return float64(s.cache) }))
+	out.busiest = mean(func(s sample) float64 { return s.busiest })
+	out.waiting = mean(func(s sample) float64 { return s.waiting })
+	out.read = mean(func(s sample) float64 { return s.read })
+	out.write = mean(func(s sample) float64 { return s.write })
 	for slot := range ss[len(ss)-1].gpu {
 		out.gpu[slot] = mean(func(s sample) float64 {
 			if v, ok := s.gpu[slot]; ok {
@@ -96,6 +103,7 @@ type History struct {
 	Cache []uint64   `json:"cache"`
 	Total uint64     `json:"total"`
 	GPUs  []GPUBusy  `json:"gpus"` // the chips with a busy share
+	Disks *DiskBusy  `json:"disks,omitempty"`
 }
 
 // GPUBusy is how busy one graphics chip was.
@@ -103,6 +111,16 @@ type GPUBusy struct {
 	Name string     `json:"name"`
 	Slot string     `json:"slot"`
 	Busy []*float64 `json:"busy"`
+}
+
+// DiskBusy is how busy the disks were: the busiest one and the time that
+// programs waited for a disk (nil when the kernel does not keep it) in
+// percent, and what all of them read and wrote in bytes a second.
+type DiskBusy struct {
+	Busiest []*float64 `json:"busiest"`
+	Waiting []*float64 `json:"waiting,omitempty"`
+	Read    []*float64 `json:"read"`
+	Write   []*float64 `json:"write"`
 }
 
 func num(v float64) *float64 {
@@ -140,6 +158,7 @@ func (r *Reader) History(span string) History {
 	if !hasTemp {
 		h.Temp = nil
 	}
+	h.Disks = diskHistory(g.points)
 	for _, gpu := range r.gpuNames {
 		b := GPUBusy{Name: gpu.name, Slot: gpu.slot}
 		any := false
@@ -158,9 +177,31 @@ func (r *Reader) History(span string) History {
 	return h
 }
 
+// diskHistory is nil when no sample knows a disk.
+func diskHistory(points []sample) *DiskBusy {
+	d := &DiskBusy{}
+	disks, waiting := false, false
+	for _, s := range points {
+		d.Busiest = append(d.Busiest, num(s.busiest))
+		d.Waiting = append(d.Waiting, num(s.waiting))
+		d.Read = append(d.Read, num(s.read))
+		d.Write = append(d.Write, num(s.write))
+		disks = disks || !math.IsNaN(s.busiest)
+		waiting = waiting || !math.IsNaN(s.waiting)
+	}
+	if !disks {
+		return nil
+	}
+	if !waiting {
+		d.Waiting = nil
+	}
+	return d
+}
+
 // record adds what Sample read to the history.
-func (r *Reader) record(now time.Time, cpu float64, info Info) {
-	s := sample{t: now.Unix(), cpu: cpu, temp: math.NaN(), apps: info.Memory.Apps, zfs: info.Memory.ZFS, cache: info.Memory.Cache, gpu: map[string]float64{}}
+func (r *Reader) record(now time.Time, cpu float64, info Info, io diskUse) {
+	s := sample{t: now.Unix(), cpu: cpu, temp: math.NaN(), apps: info.Memory.Apps, zfs: info.Memory.ZFS, cache: info.Memory.Cache, gpu: map[string]float64{},
+		busiest: io.busiest, waiting: io.waiting, read: io.read, write: io.write}
 	if info.CPU.Temp != nil {
 		s.temp = *info.CPU.Temp
 	}

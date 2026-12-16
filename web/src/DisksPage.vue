@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { eraseDisk, getDisks, startSelfTest, Unauthorized, type Disk, type DiskUse } from './api'
-import { ago, bytes, diskKind, hours } from './format'
+import { eraseDisk, getDiskActivity, getDisks, startSelfTest, Unauthorized, type Disk, type DiskLoad, type DiskUse } from './api'
+import { ago, bytes, diskKind, hours, rate } from './format'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import MeterBar from './components/MeterBar.vue'
 import Notice from './components/Notice.vue'
 import PageHead from './components/PageHead.vue'
 import StateBadge, { type StateKind } from './components/StateBadge.vue'
@@ -154,6 +155,20 @@ function testFacts(d: Disk): Record<string, string[]> {
 
 // SMART is read at most every 10 minutes (byonasd keeps it), the rest is cheap.
 useLive(load, 15_000)
+
+// What each disk does now, by name. The kernel counts it, so asking does not
+// wake a disk up.
+const activity = ref<Record<string, DiskLoad>>({})
+async function loadActivity() {
+  try {
+    activity.value = Object.fromEntries((await getDiskActivity()).disks.map((d) => [d.name, d]))
+  } catch (e) {
+    // The page works without it; only a lost session matters.
+    if (e instanceof Unauthorized) emit('unauthorized')
+    activity.value = {}
+  }
+}
+useLive(loadActivity, 5_000)
 </script>
 
 <template>
@@ -179,6 +194,27 @@ useLive(load, 15_000)
           <p v-if="d.model || d.serial" class="text-sm break-words text-muted-foreground">
             {{ d.model }}<template v-if="d.serial">, serial {{ d.serial }}</template>
           </p>
+        </div>
+
+        <div v-if="activity[d.name]" class="grid gap-2">
+          <h3 :class="eyebrow">Now</h3>
+          <MeterBar :value="activity[d.name].busy" :label="`${d.name} busy`" :full="d.rotational ? 90 : 101">
+            {{ Math.round(activity[d.name].busy) }}% of the time busy<template v-if="!d.rotational">; an SSD does many things at once, so 100% is not its limit</template>
+          </MeterBar>
+          <dl class="grid grid-cols-3 gap-3">
+            <div class="rounded-lg bg-muted px-3 py-2">
+              <dt class="text-xs text-muted-foreground">Read</dt>
+              <dd class="font-semibold tabular-nums">{{ rate(activity[d.name].read) }}</dd>
+            </div>
+            <div class="rounded-lg bg-muted px-3 py-2">
+              <dt class="text-xs text-muted-foreground">Written</dt>
+              <dd class="font-semibold tabular-nums">{{ rate(activity[d.name].write) }}</dd>
+            </div>
+            <div class="rounded-lg bg-muted px-3 py-2" title="How long a read or write took on average, its time in the queue included">
+              <dt class="text-xs text-muted-foreground">Per request</dt>
+              <dd class="font-semibold tabular-nums">{{ activity[d.name].wait === undefined ? '–' : `${activity[d.name].wait!.toFixed(activity[d.name].wait! < 10 ? 1 : 0)} ms` }}</dd>
+            </div>
+          </dl>
         </div>
 
         <div class="grid gap-2">

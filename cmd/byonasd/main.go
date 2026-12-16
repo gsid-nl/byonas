@@ -156,7 +156,7 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker, readOnly
 // ones byonasd runs. auth.login and auth.account check a login.
 var reads = []string{
 	"daemon.mode", "auth.login", "auth.account",
-	"system.info", "hardware.info", "hardware.history", "gpu.status",
+	"system.info", "hardware.info", "hardware.history", "hardware.disks", "gpu.status",
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job",
 	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
@@ -334,6 +334,12 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 			return nil, err
 		}
 		return hw.Read(ctx), nil
+	})
+	srv.Handle("hardware.disks", func(ctx context.Context, args json.RawMessage) (any, error) {
+		if err := rpc.DecodeArgs(args, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return hw.Activity(), nil
 	})
 	srv.Handle("gpu.status", gpu.NewChecker(hw).HandleStatus)
 	srv.Handle("hardware.history", func(ctx context.Context, args json.RawMessage) (any, error) {
