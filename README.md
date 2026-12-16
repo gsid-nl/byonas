@@ -21,8 +21,10 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
   update.
 - **Alerts**: by mail, for what needs attention: a failing disk, a full pool, a missed backup.
 - **System**: updates, services, the network (with a rollback if you lock yourself out),
-  WireGuard and OpenVPN clients, Let's Encrypt and passkeys, and the graphics chips: whether
-  driver, firmware and video in hardware work, with one click for the packages that are missing.
+  Let's Encrypt and passkeys, and the graphics chips: whether driver, firmware and video in hardware
+  work, with one click for the packages that are missing.
+- **VPN**: your phone and laptop reach home from anywhere, with a QR code per device (WireGuard),
+  and the NAS connects to other networks as a WireGuard or OpenVPN client.
 
 ## How it stays out of your way
 

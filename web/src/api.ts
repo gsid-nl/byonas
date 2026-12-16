@@ -921,6 +921,40 @@ export const bootWireguard = (name: string, on: boolean) => request<void>('PUT',
 export const keepWireguard = (name: string) => request<void>('POST', wg(name, '/keep'), {})
 export const deleteWireguard = (name: string) => request<void>('DELETE', wg(name), {})
 
+// The NAS as a WireGuard server: phones and laptops connect to it from
+// outside. A device's file holds its private key and is given once.
+export interface VpnDevice {
+  name: string
+  address: string
+  added: number // unix seconds
+  handshake?: number // unix seconds
+  rx: number
+  tx: number
+}
+
+export interface VpnServer {
+  installed: boolean
+  set_up: boolean // before that, the rest is a proposal
+  active: boolean
+  failed?: boolean
+  endpoint: string
+  port: number
+  address?: string // the NAS in the VPN
+  reach: 'nas' | 'lan'
+  lan: string[]
+  dns: string[]
+  local?: string // the NAS at home: where the router sends the port
+  devices: VpnDevice[]
+}
+
+export type VpnServerInput = Pick<VpnServer, 'endpoint' | 'port' | 'reach' | 'lan' | 'dns'>
+
+export const getVpnServer = () => request<VpnServer>('GET', '/api/vpn')
+export const setVpnServer = (v: VpnServerInput) => request<void>('PUT', '/api/vpn', v)
+export const turnVpnServer = (on: boolean) => request<void>('PUT', '/api/vpn/up', { on })
+export const addVpnDevice = (name: string, renew = false) => request<{ name: string; conf: string }>('POST', '/api/vpn/devices', { name, renew })
+export const removeVpnDevice = (name: string) => request<void>('DELETE', `/api/vpn/devices/${encodeURIComponent(name)}`, {})
+
 export const eraseDisk = (disk: string, confirm: string) =>
   request<void>('POST', `/api/disks/${encodeURIComponent(disk)}/erase`, { confirm })
 

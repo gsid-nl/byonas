@@ -4,7 +4,7 @@ import { bootWireguard, deleteWireguard, getWireguard, keepWireguard, turnWiregu
 import { ago, bytes } from './format'
 import { Download, Play, Plus, Square } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
@@ -96,7 +96,8 @@ const numName = 'text-muted-foreground xl:hidden'
 <template>
   <Card class="gap-0 pb-0">
     <CardHeader class="border-b">
-      <CardTitle class="font-semibold">WireGuard</CardTitle>
+      <CardTitle class="font-semibold">This NAS to another network: WireGuard</CardTitle>
+      <CardDescription>The NAS connects out, to a VPN provider, an office or another house.</CardDescription>
       <CardAction v-if="status?.installed" class="flex flex-wrap justify-end gap-2">
         <Button variant="outline" size="sm" @click="open = { mode: 'import', tunnel: null }"><Download />Import file</Button>
         <Button variant="outline" size="sm" @click="open = { mode: 'new', tunnel: null }"><Plus />New tunnel</Button>

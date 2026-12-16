@@ -135,6 +135,9 @@ func checkName(name string) error {
 	if !validName.MatchString(name) || name == "." || name == ".." {
 		return rpc.BadRequest("a tunnel's name is 1 to 15 letters, digits, _ . or -, such as wg0")
 	}
+	if name == serverName {
+		return rpc.BadRequest("%s is the NAS's own VPN server: choose another name", name)
+	}
 	return nil
 }
 
@@ -274,7 +277,7 @@ func (m *Manager) list(ctx context.Context) (Status, error) {
 	}
 	var others []string
 	for name := range kernel {
-		if _, ok := confs[name]; !ok {
+		if _, ok := confs[name]; !ok && name != serverName {
 			others = append(others, name)
 		}
 	}

@@ -892,6 +892,29 @@ export const WG_ROUTES: Topic = {
   ],
 }
 
+export const VPN_REACH: Topic = {
+  title: 'What devices reach',
+  intro: 'The NAS enforces this, whatever a device has in its own settings. The rest of what a phone or laptop does on the internet never goes through the NAS.',
+  choices: [
+    {
+      value: 'lan',
+      name: 'The home network',
+      summary: 'Devices reach the NAS and everything else in the networks you name, as if they were at home.',
+      pros: ['Printers, cameras, Home Assistant: whatever is at home works outside too', 'Names keep working when the DNS server at home is used'],
+      cons: ['A lost phone or laptop opens the whole home network until you remove it here'],
+      best: 'Your own devices.',
+    },
+    {
+      value: 'nas',
+      name: 'Only this NAS',
+      summary: 'Devices reach the NAS: its shares, its apps and this page. Nothing else at home.',
+      pros: ['A lost device opens the NAS at most, and there it still needs a password'],
+      cons: ['Other machines at home stay out of reach'],
+      best: 'When the NAS is all you need outside, or when others use the VPN too.',
+    },
+  ],
+}
+
 export const POWER_BUTTON: Topic = {
   title: 'The power button',
   intro: 'What a short press on the power button of the NAS does. systemd-logind handles the press; byonas only tells it what to do.',

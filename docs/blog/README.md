@@ -33,6 +33,8 @@ on the site; the language can still be changed in the CeeMS editor.
 6. Build Your Own NAS: keeping a folder in sync with the NAS (draft: 06-folder-sync.md), byonas's
    own two-way sync in the agent: three-way compare with an archive, trash and delete guard,
    inotify on both sides, the Folder sync card
+7. Build Your Own NAS: reaching it from outside (draft: 07-reach-the-nas-from-outside.md), the NAS as a
+   WireGuard server: why not Headscale, a QR code per device, rules that hold next to Docker's
 
 Topic posts, still to write:
 

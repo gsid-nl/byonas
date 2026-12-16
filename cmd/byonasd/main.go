@@ -184,7 +184,7 @@ var reads = []string{
 	"system.info", "hardware.info", "hardware.history", "hardware.disks", "gpu.status",
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "services.list", "services.logs", "updates.status", "packages.job", "byonas.status", "byonas.check",
-	"network.status", "netconf.list", "wireguard.list", "openvpn.list", "openvpn.logs",
+	"network.status", "netconf.list", "wireguard.list", "vpnserver.status", "openvpn.list", "openvpn.logs",
 	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery", "foldersync.syncs", "foldersync.watch",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions", "stacks.image", "stacks.search", "nextcloud.status", "nextcloud.folders",
 	// byonas's own certificate: its files in /etc/byonas and a TXT record
@@ -258,6 +258,12 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("wireguard.keep", wg.HandleKeep)
 	srv.Handle("wireguard.boot", wg.HandleBoot)
 	srv.Handle("wireguard.delete", wg.HandleDelete)
+	vpn := wireguard.NewServer(wg)
+	srv.Handle("vpnserver.status", vpn.HandleStatus)
+	srv.Handle("vpnserver.set", vpn.HandleSet)
+	srv.Handle("vpnserver.turn", vpn.HandleTurn)
+	srv.Handle("vpnserver.device", vpn.HandleDevice)
+	srv.Handle("vpnserver.remove", vpn.HandleRemove)
 	ovpn := openvpn.NewManager(log)
 	srv.Handle("openvpn.list", ovpn.HandleList)
 	srv.Handle("openvpn.import", ovpn.HandleImport)

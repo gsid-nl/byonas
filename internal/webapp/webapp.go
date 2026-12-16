@@ -263,6 +263,12 @@ func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (h
 		func(v *wireguard.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
 	mux.HandleFunc("DELETE /api/wireguard/{name}", a.requireSession(act(a, "wireguard.delete",
 		func(v *wireguard.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
+	mux.HandleFunc("GET /api/vpn", a.requireSession(a.vpnServer))
+	mux.HandleFunc("PUT /api/vpn", a.requireSession(act[wireguard.ServerArgs](a, "vpnserver.set", nil)))
+	mux.HandleFunc("PUT /api/vpn/up", a.requireSession(act[wireguard.TurnArgs](a, "vpnserver.turn", nil)))
+	mux.HandleFunc("POST /api/vpn/devices", a.requireSession(a.vpnDevice))
+	mux.HandleFunc("DELETE /api/vpn/devices/{name}", a.requireSession(act(a, "vpnserver.remove",
+		func(v *wireguard.NameArgs, r *http.Request) { v.Name = r.PathValue("name") })))
 	mux.HandleFunc("GET /api/openvpn", a.requireSession(a.openvpn))
 	mux.HandleFunc("PUT /api/openvpn/{name}/file", a.requireSession(act(a, "openvpn.import",
 		func(v *openvpn.ImportArgs, r *http.Request) { v.Name = r.PathValue("name") })))

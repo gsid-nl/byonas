@@ -243,6 +243,21 @@ file per tunnel), with the same rollback for turning one on or off; OpenVPN opti
 programs on the NAS, or read and write files on it (`tls-export-cert`, a proxy password from a file),
 are refused.
 
+From outside, phones and laptops come in on the NAS's own WireGuard server: the interface
+`byonas-vpn`, brought up by `wg-quick@byonas-vpn`. It is set up in `/etc/byonas/vpn-server.json`, and
+byonas makes `/etc/wireguard/byonas-vpn.conf` from that; both are readable by root only. The VPN gets
+a random /24 between 10.64.0.0 and 10.191.255.0, so that it seldom meets the network of a hotel, and
+the NAS is its first address. Each device has keys of its own. Its private key is made on the NAS,
+shown once as a QR code or a file, and not kept: a device that lost it gets a new one. Adding or
+removing a device does not disturb the others, and a removed one is out at once.
+
+What a device reaches is enforced on the NAS, in an iptables chain `BYONAS-VPN`, whatever the device
+has in its own file: only the NAS (with the ports its apps publish), or also the networks you name.
+For those the NAS forwards the traffic and stands in for the device, so the machines at home need no
+route back. Turning the VPN off takes the rules away. The router has to send the UDP port on to the
+NAS; byonas does not change the router, and a firewall you set up on the NAS yourself has to let that
+port in.
+
 ## Automatic snapshots
 
 Automatic snapshots follow the ZFS user property `byonas:snapshots`, for example

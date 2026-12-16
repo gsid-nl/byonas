@@ -31,6 +31,7 @@ import HelpForm from './HelpForm.vue'
 import InstallButton from './InstallButton.vue'
 import NetworkCard from './NetworkCard.vue'
 import VpnCard from './VpnCard.vue'
+import VpnServerCard from './VpnServerCard.vue'
 import OpenVpnCard from './OpenVpnCard.vue'
 import ByonasCard from './ByonasCard.vue'
 import CertCard from './CertCard.vue'
@@ -348,6 +349,7 @@ const sub = 'block text-xs font-normal text-muted-foreground'
 
   <NetworkCard v-else-if="tab === 'network' && network" :network="network" @unauthorized="emit('unauthorized')" @changed="load" />
   <template v-else-if="tab === 'vpn'">
+    <VpnServerCard @unauthorized="emit('unauthorized')" />
     <VpnCard @unauthorized="emit('unauthorized')" />
     <OpenVpnCard @unauthorized="emit('unauthorized')" />
   </template>

@@ -365,6 +365,7 @@ func (m *Manager) Install(ctx context.Context, what string) error {
 // NAS has no use for. The container toolkit comes from NVIDIA: nvidia.go.
 var Installable = map[string][]string{
 	"wireguard-tools":     {"wireguard-tools"},
+	"wireguard-server":    {"wireguard-tools", "iptables"},
 	"openvpn":             {"openvpn"},
 	"nfs-kernel-server":   {"nfs-kernel-server"},
 	"samba":               {"samba"},

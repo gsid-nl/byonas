@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { bootOpenvpn, deleteOpenvpn, getOpenvpn, getOpenvpnLogs, keepOpenvpn, turnOpenvpn, Unauthorized, type OvpnClient, type OvpnStatus } from './api'
 import { Download, Play, Square } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
@@ -96,7 +96,8 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
 <template>
   <Card class="gap-0 pb-0">
     <CardHeader class="border-b">
-      <CardTitle class="font-semibold">OpenVPN</CardTitle>
+      <CardTitle class="font-semibold">This NAS to another network: OpenVPN</CardTitle>
+      <CardDescription>The same, for a provider or office that uses OpenVPN.</CardDescription>
       <CardAction v-if="status?.installed">
         <Button variant="outline" size="sm" @click="open = { client: null }"><Download />Import file</Button>
       </CardAction>

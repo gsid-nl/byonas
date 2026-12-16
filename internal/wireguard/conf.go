@@ -164,8 +164,13 @@ func list(v string) []string {
 
 // format writes c as wg-quick reads it.
 func (c conf) format() string {
+	return "# Written by byonas. It rewrites this file when the tunnel is changed on its page.\n" + c.lines()
+}
+
+// lines is format without its comment.
+func (c conf) lines() string {
 	var b strings.Builder
-	b.WriteString("# Written by byonas. It rewrites this file when the tunnel is changed on its page.\n[Interface]\n")
+	b.WriteString("[Interface]\n")
 	line := func(k, v string) {
 		if v != "" {
 			fmt.Fprintf(&b, "%s = %s\n", k, v)
