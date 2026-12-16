@@ -2,18 +2,22 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- The VPN tells you what to do. Add device asks what it is (a phone, a Linux computer, Windows or a
-  Mac) and shows only the steps for that device, with a link to try at the end.
-- A Linux desktop is set up with one file and one command. After that there is an entry in the
-  applications menu that turns the VPN on and off, and leaving it on at home does no harm. It needs
-  NetworkManager, which most desktops have.
-- After setting up the VPN the page asks for your first device right away, and it warns when the name
-  you filled in exists only at home.
-- A guide, with what to check when a device does not connect:
-  [docs/vpn.md](https://github.com/gsid-nl/byonas/blob/main/docs/vpn.md).
+- Searching a share from a Mac: the NAS can answer the search field of the Finder itself, where a Mac
+  otherwise goes through every folder over the network. Turn it on per share, under Shares, SMB, Edit:
+  Search from a Mac. It is off until you do.
+- It finds files by any part of their name, and by kind, size and date, and not by the text inside
+  them. New and renamed files can be found within seconds, however they got there, and an account
+  finds only the files it may open.
+- No Elasticsearch needed: byonas answers Samba itself, with a list of names in one file on the system
+  disk. [How it works](https://github.com/gsid-nl/byonas/blob/main/docs/how-it-works.md#spotlight-search).
 
-New in 0.4.0, if you skipped it: your phone and laptop reach your NAS from outside, with the NAS as a
-WireGuard server. See [the notes of 0.4.0](https://github.com/gsid-nl/byonas/releases/tag/0.4.0).
+This was tested with Samba's own search client, not yet with a real Mac. If you have one,
+[tell me](https://github.com/gsid-nl/byonas/issues) whether it works for you.
+
+New in 0.4.1 and 0.4.0, if you skipped them: your phone and laptop reach your NAS from outside, with
+the NAS as a WireGuard server and the steps for each device. See the notes of
+[0.4.0](https://github.com/gsid-nl/byonas/releases/tag/0.4.0) and
+[0.4.1](https://github.com/gsid-nl/byonas/releases/tag/0.4.1).
 
 Coming from a version before 0.3.4? Update soon: 0.3.4 closed a security hole, and this version has
 that fix too. What it was is in [the notes of

@@ -1,7 +1,7 @@
 Notes (not published): eighth post, about Spotlight search on SMB shares, built on 2026-12-16 (card
 "SMB: Spotlight-zoeken voor Macs"). Numbers are from the dev VM: 300,000 empty files in 3,000 folders
-on ext4, on an NVMe disk, with Samba's own mdsearch playing the Mac. Not tried with a real Mac yet:
-do that before publishing, and add a sentence about it. First person singular, English, about 900
+on ext4, on an NVMe disk, with Samba's own mdsearch playing the Mac. Guido has no Mac, so the post
+says it was not tried with one. Released in 0.5.0. First person singular, English, about 900
 words. Screenshot to make: the SMB card with the line about the search, and the choice in the form.
 
 ---
@@ -56,4 +56,6 @@ It doesn't look inside files. That needs a program that can read every kind of d
 
 It's off until you want it: Shares, SMB, edit a share, and choose that the NAS does the searching. A Mac that has the share open needs to connect again before it notices. When the last share with the search on goes, the list is deleted and the two lines byonas added to the general part of `smb.conf` go with it.
 
-No Mac in the house? Then you don't need any of this. Windows, phones and TVs search the way they always did.
+There's one thing I have to admit: I don't have a Mac. I tested all of this with the search client that comes with Samba, which speaks the same language as the Finder. If you have a Mac and try it, tell me how it goes.
+
+No Mac in the house either? Then you don't need any of this. Windows, phones and TVs search the way they always did.

@@ -40,20 +40,21 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 ## Status
 
-0.4.1. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.4.0: the VPN
-shows the steps per device, and sets up a Linux desktop with one command. 0.4.0 brought the NAS as a
-WireGuard server, so that your phone and laptop reach home from outside. 0.3.4 brought signed
-releases, and byonas saying when there is a new version and installing it with one button. 0.3.3
-brought how busy the disks are, on the Overview and per disk, and a tray icon that opens its own
-menu instead of the browser. 0.3.2 brought a graphics chip for an app with one tick, and NVIDIA's
-container toolkit with one click. 0.3.0 brought packages for arm64 (a Raspberry Pi 4 or 5 with the
-64-bit Raspberry Pi OS, or another 64-bit ARM machine with Debian 13), and agents that keep trusting
-the NAS when its certificate is renewed or moves to Let's Encrypt. 0.2.0 brought the backup agent
-for Windows, agents that update themselves, folder sync between a machine and the NAS, a tray icon
-with notifications on the machines that back up, the off-site copy, Nextcloud in a few questions,
-the graphics chips, install.sh, and a new look that fits a phone. The plan is in
-[docs/plan.md](docs/plan.md); the build is written up step by step on the [GSID
-blog](https://gsid.nl/en/blog/tag/byonas).
+0.5.0. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.4.1: the search
+field of the Finder on a Mac is answered by the NAS, per SMB share (tested with Samba's own search
+client, not yet with a real Mac). 0.4.1 brought the steps per device for the VPN, and a Linux
+desktop set up with one command. 0.4.0 brought the NAS as a WireGuard server, so that your phone and
+laptop reach home from outside. 0.3.4 brought signed releases, and byonas saying when there is a new
+version and installing it with one button. 0.3.3 brought how busy the disks are, on the Overview and
+per disk, and a tray icon that opens its own menu instead of the browser. 0.3.2 brought a graphics
+chip for an app with one tick, and NVIDIA's container toolkit with one click. 0.3.0 brought packages
+for arm64 (a Raspberry Pi 4 or 5 with the 64-bit Raspberry Pi OS, or another 64-bit ARM machine with
+Debian 13), and agents that keep trusting the NAS when its certificate is renewed or moves to Let's
+Encrypt. 0.2.0 brought the backup agent for Windows, agents that update themselves, folder sync
+between a machine and the NAS, a tray icon with notifications on the machines that back up, the
+off-site copy, Nextcloud in a few questions, the graphics chips, install.sh, and a new look that
+fits a phone. The plan is in [docs/plan.md](docs/plan.md); the build is written up step by step on
+the [GSID blog](https://gsid.nl/en/blog/tag/byonas).
 
 ## Installing
 
