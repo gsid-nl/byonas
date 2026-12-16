@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -691,15 +692,44 @@ func (m *Manager) certSource() (kind, cert, key string) {
 	return "self-signed", filepath.Join(m.SelfDir, "selfsigned.crt"), filepath.Join(m.SelfDir, "selfsigned.key")
 }
 
+// readCert reads the certificate byonas-web serves, and its key. The
+// self-signed one is in byonas-web's own folder: a link there leads nowhere
+// outside it, and only a certificate with its key counts, so that byonas-web
+// cannot have root copy another file.
+func (m *Manager) readCert() (cert, key []byte, err error) {
+	kind, certFile, keyFile := m.certSource()
+	read := os.ReadFile
+	if kind == "self-signed" {
+		base := filepath.Dir(m.SelfDir)
+		root, err := os.OpenRoot(base)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer root.Close()
+		read = func(file string) ([]byte, error) {
+			name, err := filepath.Rel(base, file)
+			if err != nil {
+				return nil, err
+			}
+			return root.ReadFile(name)
+		}
+	}
+	if cert, err = read(certFile); err != nil {
+		return nil, nil, fmt.Errorf("byonas has no certificate yet (%w): start byonas-web once", err)
+	}
+	if key, err = read(keyFile); err != nil {
+		return nil, nil, err
+	}
+	if _, err := tls.X509KeyPair(cert, key); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", certFile, err)
+	}
+	return cert, key, nil
+}
+
 // syncTLS gives the server a copy of byonas's certificate it may read:
 // rest-server runs as its own account, which cannot read byonas's files.
 func (m *Manager) syncTLS(r *runner) (bool, error) {
-	_, certFile, keyFile := m.certSource()
-	cert, err := os.ReadFile(certFile)
-	if err != nil {
-		return false, fmt.Errorf("byonas has no certificate yet (%w): start byonas-web once", err)
-	}
-	key, err := os.ReadFile(keyFile)
+	cert, key, err := m.readCert()
 	if err != nil {
 		return false, err
 	}

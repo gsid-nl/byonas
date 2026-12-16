@@ -32,6 +32,7 @@ import (
 
 	"github.com/gsid-nl/byonas/internal/agentproto"
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/statedir"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
 
@@ -180,7 +181,7 @@ func NewManager(log *slog.Logger) *Manager {
 		Log:          log,
 		ConfigFile:   "/etc/byonas/offsite.json",
 		Dir:          "/etc/byonas/offsite",
-		StateFile:    "/var/lib/byonas/offsite.json",
+		StateFile:    filepath.Join(statedir.Dir, "offsite.json"),
 		ProgressFile: "/run/byonas/offsite-progress.json",
 		CacheDir:     "/var/cache/byonas/restic",
 		DropIn:       "/etc/systemd/system/" + Unit + ".timer.d/byonas.conf",

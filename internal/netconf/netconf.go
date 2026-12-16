@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/statedir"
 )
 
 // Family is how an interface gets its IPv4 or IPv6 addresses.
@@ -90,7 +91,7 @@ type Manager struct {
 	// earlier one hiding one of the same name in a later one; just
 	// NetworkDir when nil.
 	NetdevDirs []string
-	StateDir   string // /var/lib/byonas/network
+	StateDir   string // /var/lib/byonasd/network
 	Interfaces string // /etc/network/interfaces, of ifupdown
 	Ifup       string // /usr/sbin/ifup: there when ifupdown is installed
 	// NetplanDirs: /lib, /etc and /run/netplan, each shadowing the one
@@ -112,7 +113,7 @@ type Manager struct {
 func NewManager(log *slog.Logger) *Manager {
 	return &Manager{NetworkDir: "/etc/systemd/network",
 		NetdevDirs: []string{"/etc/systemd/network", "/run/systemd/network", "/usr/local/lib/systemd/network", "/usr/lib/systemd/network"},
-		StateDir:   "/var/lib/byonas/network", Interfaces: "/etc/network/interfaces", Ifup: "/usr/sbin/ifup",
+		StateDir:   filepath.Join(statedir.Dir, "network"), Interfaces: "/etc/network/interfaces", Ifup: "/usr/sbin/ifup",
 		NetplanDirs: []string{"/lib/netplan", "/etc/netplan", "/run/netplan"}, NMConfDir: "/etc/NetworkManager/conf.d", Log: log,
 		Delay: 2 * time.Second, Window: 2 * time.Minute, run: run, now: time.Now}
 }

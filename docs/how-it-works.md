@@ -10,6 +10,10 @@ byonasd runs as root and listens only on a unix socket (`/run/byonas/byonasd.soc
 else is refused. Every call is logged with the uid that made it. It shares the system's mount
 namespace (no PrivateTmp): a pool or dataset it creates is mounted for everyone.
 
+What byonasd has to remember is in `/var/lib/byonasd`, which only root can enter. `/var/lib/byonas`
+belongs to byonas-web, so byonasd writes nothing there and trusts nothing in it: the one thing it
+reads is byonas-web's self-signed certificate, for the backup server, and only when it is one.
+
 ## byonas-web
 
 byonas-web runs as the unprivileged user `byonas`, serves the Vue app and a small JSON API, and asks
@@ -170,7 +174,7 @@ the overview finds wrong now, so they close by themselves once fixed.
 System shows the apt updates (`apt-get -s dist-upgrade`, security fixes marked) and installs the
 security ones or all of them. apt runs in a transient unit, `byonas-apt.service` (systemd-run), not
 under byonasd: an upgrade that restarts byonasd must not take apt down with it. Its output goes to
-`/var/lib/byonas/apt.log`, which ends with apt's exit code, so the page follows the run and knows
+`/var/lib/byonasd/apt.log`, which ends with apt's exit code, so the page follows the run and knows
 how it ended. A changed configuration file keeps your version, and needrestart only lists what to
 restart. When a newer kernel is installed the page asks for a reboot, and refuses it while there is
 no ZFS module for that kernel yet: the pools would not import. Automatic security updates are

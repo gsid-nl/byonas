@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/statedir"
 )
 
 // The NAS side: byonasd keeps the list of synced folders and does every
@@ -68,7 +69,7 @@ type Store struct {
 
 // NewStore returns the store of this machine.
 func NewStore(log *slog.Logger) *Store {
-	return &Store{File: "/var/lib/byonas/foldersync.json", Log: log, now: time.Now}
+	return &Store{File: filepath.Join(statedir.Dir, "foldersync.json"), Log: log, now: time.Now}
 }
 
 func (s *Store) read() ([]Sync, error) {

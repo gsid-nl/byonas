@@ -31,6 +31,7 @@ import (
 	"unicode"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/statedir"
 )
 
 // Package is an update waiting to be installed.
@@ -98,7 +99,7 @@ type Manager struct {
 func NewManager(log *slog.Logger) *Manager {
 	return &Manager{
 		Lists:      "/var/lib/apt/lists",
-		LogFile:    "/var/lib/byonas/apt.log",
+		LogFile:    filepath.Join(statedir.Dir, "apt.log"),
 		AutoConf:   "/etc/apt/apt.conf.d/20auto-upgrades",
 		Unattended: "/usr/bin/unattended-upgrade",
 		Boot:       "/boot",

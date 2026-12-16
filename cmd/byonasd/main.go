@@ -43,6 +43,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/shares"
 	"github.com/gsid-nl/byonas/internal/smb"
 	"github.com/gsid-nl/byonas/internal/stacks"
+	"github.com/gsid-nl/byonas/internal/statedir"
 	"github.com/gsid-nl/byonas/internal/storage"
 	"github.com/gsid-nl/byonas/internal/system"
 	"github.com/gsid-nl/byonas/internal/updates"
@@ -63,6 +64,9 @@ func main() {
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if os.Geteuid() == 0 {
+		statedir.Move(log)
+	}
 	if *backupRun {
 		if *readOnly {
 			log.Info("read-only: no backups removed")

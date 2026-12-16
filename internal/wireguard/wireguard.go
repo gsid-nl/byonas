@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/statedir"
 )
 
 // Status is what wireguard.list returns.
@@ -102,7 +103,7 @@ type Manager struct {
 
 // NewManager returns the Manager of this machine's tunnels.
 func NewManager(log *slog.Logger) *Manager {
-	return &Manager{Dir: "/etc/wireguard", StateDir: "/var/lib/byonas/wireguard", NetDir: "/sys/class/net",
+	return &Manager{Dir: "/etc/wireguard", StateDir: filepath.Join(statedir.Dir, "wireguard"), NetDir: "/sys/class/net",
 		WgQuick: "/usr/bin/wg-quick", Resolvconf: []string{"/usr/sbin/resolvconf", "/sbin/resolvconf"},
 		Log: log, Window: 45 * time.Second, run: run, now: time.Now}
 }

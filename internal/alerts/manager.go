@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
+	"github.com/gsid-nl/byonas/internal/statedir"
 )
 
 // Mail is how mail leaves the NAS.
@@ -122,7 +123,7 @@ func NewManager(log *slog.Logger) *Manager {
 		SendmailPath: "/usr/sbin/sendmail",
 		Msmtp:        "/usr/bin/msmtp",
 		MailCmd:      "/usr/bin/mail",
-		WatchFile:    "/var/lib/byonas/alerts.json",
+		WatchFile:    filepath.Join(statedir.Dir, "alerts.json"),
 		Log:          log,
 		run:          run,
 	}
