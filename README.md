@@ -5,7 +5,8 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 ## What it does
 
-- **Storage**: ZFS pools, datasets and automatic snapshots; disks with their SMART health.
+- **Storage**: ZFS pools, datasets and automatic snapshots; disks with their SMART health and how
+  busy they are.
 - **Shares**: NFS and SMB, accounts for housemates, Time Machine for Macs.
 - **Apps**: Docker Compose stacks in `/opt/stacks`, with update checks per container, and a
   graphics chip for the apps that convert video.
@@ -35,16 +36,16 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 ## Status
 
-0.3.2. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.3.0: a graphics
-chip for an app with one tick, and NVIDIA's container toolkit with one click. 0.3.0 brought packages
-for arm64 (a Raspberry Pi 4 or 5 with the 64-bit Raspberry Pi OS, or another 64-bit ARM machine
-with Debian 13), and agents that keep trusting the NAS when its certificate is renewed or moves to
-Let's Encrypt. 0.2.0 brought the backup agent for Windows, agents that update themselves, folder
-sync between a machine and the NAS, a tray icon with notifications on the machines that back up,
-the off-site copy, Nextcloud in a few questions, the graphics chips, install.sh, and a new look
-that fits a phone. The plan is in
-[docs/plan.md](docs/plan.md); the build is written up step by step on the
-[GSID blog](https://gsid.nl/en/blog/tag/byonas).
+0.3.3. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.3.2: how busy the
+disks are, on the Overview and per disk, and a tray icon that opens its own menu instead of the
+browser. 0.3.2 brought a graphics chip for an app with one tick, and NVIDIA's container toolkit with
+one click. 0.3.0 brought packages for arm64 (a Raspberry Pi 4 or 5 with the 64-bit Raspberry Pi OS,
+or another 64-bit ARM machine with Debian 13), and agents that keep trusting the NAS when its
+certificate is renewed or moves to Let's Encrypt. 0.2.0 brought the backup agent for Windows, agents
+that update themselves, folder sync between a machine and the NAS, a tray icon with notifications on
+the machines that back up, the off-site copy, Nextcloud in a few questions, the graphics chips,
+install.sh, and a new look that fits a phone. The plan is in [docs/plan.md](docs/plan.md); the build
+is written up step by step on the [GSID blog](https://gsid.nl/en/blog/tag/byonas).
 
 ## Installing
 

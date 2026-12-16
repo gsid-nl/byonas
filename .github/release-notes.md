@@ -2,15 +2,14 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- An app gets a graphics chip with one tick in its compose form, to convert video in hardware
-  (Jellyfin, Plex, Immich). For Intel and AMD byonas writes the chip's device and its group, for
-  NVIDIA a reservation. System, Graphics names the apps that use each chip.
-- NVIDIA's container toolkit, which Debian does not have, installs with one click from NVIDIA's own
-  repository, pinned to the toolkit alone. Docker restarts after it, and so do the apps.
-- Fewer warnings: an HTTPS certificate that is fine, a graphics chip in an app and the powers
-  Docker gives every container are no longer pointed out. The certificate is when renewing it
-  keeps failing, or in its last week.
-- A compose file with an empty list in it is no longer rewritten when you only open its form.
+- How busy the disks are. The Overview shows the busiest disk, how much of the time programs waited
+  for a disk, and what is read and written, now and over the last hour or day. Disks shows it per
+  disk, with the time a read or write takes. Before, a NAS held up by its disks looked idle, because
+  waiting for a disk counts as idle time of the processor. Measuring does not wake a sleeping disk.
+- A click on the tray icon of the backup agent opens its menu instead of the browser. The menu now
+  also says when the next backup starts, which NAS the agent talks to and whether it is connected,
+  and the version of the agent. "Open the Backups page" still goes to byonas, and
+  `byonas-agent status` prints the same.
 
 ## Install
 
