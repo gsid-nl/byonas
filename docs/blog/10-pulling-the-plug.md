@@ -20,7 +20,20 @@ I filled the system disk completely and then added a shared folder. byonas said:
 
 It had not saved anything. It had emptied the file with all my Samba settings, from 8,603 bytes to zero. Every share gone, with a green tick.
 
-The cause was one line. byonas writes a new file first and then puts it in the place of the old one, so that you never end up with half a file. A good plan, but the line that checked whether the writing had worked put its answer in a place nobody looked at. So it took an empty file, and neatly put it in the place of the good one. The same line was in the part that writes the network settings.
+byonas writes a new file first and then puts it in the place of the old one, so that you never end up with half a file. A good plan, but look at the second line:
+
+```go
+tmp, err := os.CreateTemp(dir, ".byonas-*")
+if _, err := tmp.Write(data); err == nil {
+	err = tmp.Chmod(mode)
+}
+if err != nil {
+	return err
+}
+return os.Rename(tmp.Name(), file)
+```
+
+That `:=` makes a second `err`, which only exists inside the `if`. The disk is full, the writing fails, and the error is thrown away one line later. The `err` that gets checked is the first one, and that one is fine. So byonas took an empty file and neatly put it in the place of the good one. The same lines were in the part that writes the network settings.
 
 It was there in version 0.5.0, and all my tests passed. None of them had a full disk.
 
