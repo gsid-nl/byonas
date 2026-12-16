@@ -2,16 +2,20 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- Security: update soon. Someone who had broken into byonas-web, the part that serves the pages,
-  could have byonasd run code as root, through files byonasd kept in byonas-web's folder. byonasd
-  now keeps them in a folder of its own, `/var/lib/byonasd`, and moves the old ones there at the
-  first start. A change to the network or a WireGuard tunnel that waits to be confirmed during the
-  update is taken back.
-- byonas says when there is a new version, on the System page, on About and on the Overview, and
-  installs it with one button. It looks once a day, and sends nothing about the NAS; System, Updates
-  turns that off. This update is the last one that needs the install command.
-- Releases are signed. byonas installs only a release that is signed with the byonas release key,
-  and so does `install.sh`. The private key is not at GitHub.
+- Reach your NAS from outside. The NAS can be a WireGuard server now: System, VPN makes a QR code for
+  each phone or laptop, and with it that device is home from anywhere. You choose whether devices
+  reach only the NAS or the home network too, and a lost phone is removed with one click. It needs a
+  name or address for your house on the internet, and one UDP port forwarded in the router.
+- The WireGuard and OpenVPN clients are still there, under "This NAS to another network".
+- byonas says why ZFS is installed but not loaded, and what to do: no module for the running kernel,
+  or a key that Secure Boot does not know yet.
+- `install.sh` with Secure Boot on: whoever misses the blue screen at the restart (it waits 10
+  seconds) runs it again and gets another chance.
+- Shares: no more "No Samba password yet: %S" at the homes share.
+
+Coming from a version before 0.3.4? Update soon: 0.3.4 closed a security hole, and this version has
+that fix too. What it was is in [the notes of
+0.3.4](https://github.com/gsid-nl/byonas/releases/tag/0.3.4).
 
 ## Install
 
