@@ -5,6 +5,7 @@ import { Download } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import FormField from './components/FormField.vue'
+import LogView from './components/LogView.vue'
 import Notice from './components/Notice.vue'
 import { addVpnDevice, Unauthorized, type VpnDevice } from './api'
 import EditDialog from './EditDialog.vue'
@@ -47,10 +48,13 @@ const qr = computed(() => {
 })
 
 // The app names the tunnel after the file: at most 15 plain characters.
+const tunnel = window.location.hostname.split('.')[0]!.replace(/[^A-Za-z0-9_-]/g, '').replace(/^\d+$/, '').slice(0, 15) || 'nas'
+const fileName = `${tunnel}.conf`
+
 function download() {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([conf.value], { type: 'text/plain' }))
-  a.download = `${window.location.hostname.split('.')[0]!.replace(/[^A-Za-z0-9_-]/g, '').replace(/^\d+$/, '').slice(0, 15) || 'nas'}.conf`
+  a.download = fileName
   a.click()
   URL.revokeObjectURL(a.href)
 }
@@ -96,11 +100,18 @@ function close() {
           </Notice>
           <div class="grid gap-1.5">
             <h3 class="font-semibold">On a phone or tablet</h3>
-            <p>Install WireGuard from the app store, tap +, choose Scan from QR code, and give it a name. Turn it on when you need home, or leave it on: only traffic for home goes through it.</p>
+            <p>Install WireGuard from the app store, tap +, choose Scan from QR code, and give it a name. Turn it on when you are away, and off at home. Only traffic for home goes through it.</p>
           </div>
           <div class="grid gap-1.5">
             <h3 class="font-semibold">On a laptop</h3>
-            <p>Install WireGuard from wireguard.com/install, save the file and import it in the app. On Linux, put it in /etc/wireguard.</p>
+            <p>On Windows and macOS: install WireGuard from wireguard.com/install, save the file and import it in the app. Turn it off at home.</p>
+            <p>On Linux with a desktop, NetworkManager takes the file. In the folder it was saved in:</p>
+            <LogView>{{ `sudo nmcli connection import type wireguard file ${fileName}\nsudo nmcli connection modify ${tunnel} connection.autoconnect no` }}</LogView>
+            <p>
+              Then <code class="font-mono text-[0.9em]">nmcli connection up {{ tunnel }}</code> turns it on and
+              <code class="font-mono text-[0.9em]">nmcli connection down {{ tunnel }}</code> off. A file in /etc/wireguard works too, with wg-quick, but the desktop does
+              not show it.
+            </p>
             <div><Button variant="outline" type="button" @click="download"><Download />Save the file</Button></div>
           </div>
         </div>

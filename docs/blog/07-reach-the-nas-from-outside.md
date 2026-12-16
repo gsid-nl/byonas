@@ -32,7 +32,7 @@ WireGuard can change its list of devices while it runs (`wg syncconf`), so addin
 
 ## Only home goes through it
 
-A phone with this VPN on doesn't send everything through your house. Only traffic for the NAS and the networks you named goes into the tunnel, and the rest goes straight to the internet. So you can leave it on.
+A phone with this VPN on doesn't send everything through your house. Only traffic for the NAS and the networks you named goes into the tunnel, and the rest goes straight to the internet. At home you turn it off: there's nothing to tunnel to.
 
 That list is in the file on the phone, and whoever has the phone can change it. So the NAS doesn't trust it. The limits are in firewall rules on the NAS, and a phone that asks for more than it may have gets nothing. In my test I gave a phone a file that sends all its traffic to the NAS: the rest of the world stayed out of reach, and so did the containers of the apps. The ports those apps publish on the NAS do work, because that's how you use them at home.
 
