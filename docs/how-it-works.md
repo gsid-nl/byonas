@@ -282,6 +282,17 @@ route back. Turning the VPN off takes the rules away. The router has to send the
 NAS; byonas does not change the router, and a firewall you set up on the NAS yourself has to let that
 port in.
 
+A machine with byonas-agent makes its own key and sends only the public one with its check-ins, once
+it is allowed on the VPN page; the answer has the rest, so a change of the settings reaches it too.
+Every minute, and within seconds after a change of network, the agent looks whether the NAS answers
+directly: a TLS handshake with byonas-web at the NAS's home address, over each network interface by
+itself, with the certificate it already trusts. If not, it asks the WireGuard server for a session
+from its own process, without touching the machine's network, and only when that answers the tunnel
+comes up: `byonas-home`, made by NetworkManager on Linux (a connection in `/run`, gone after a
+restart) and by WireGuard for Windows on Windows. When the NAS stops answering through the tunnel,
+it goes down again, so a VPN that does not work never takes the DNS with it. While it is on, the agent
+reaches byonas-web at the NAS's address in the VPN, whatever its name leads to outside.
+
 ## Automatic snapshots
 
 Automatic snapshots follow the ZFS user property `byonas:snapshots`, for example
@@ -343,7 +354,9 @@ Linux, the Run key of the machine on Windows, both written by the service): its 
 worst of the status (green, blue while busy, grey away from home, amber when something waits,
 red when something failed). A click opens its menu, which says it line by line, with the next
 backup, the NAS it talks to and the agent's version below; only "Open the Backups page" goes to
-byonas. It notifies when a backup fails, a restore ends, deletes wait to be allowed, both sides
+byonas. The one thing it can change is the switch of the VPN: it asks the service for that over a
+socket (`/run/byonas-agent/control.sock`, the pipe `byonas-agent` on Windows) that everyone at the
+machine may use and that takes nothing else. It notifies when a backup fails, a restore ends, deletes wait to be allowed, both sides
 changed a file, a sync keeps failing or the service is gone. On Windows the tray is `byonas-agent-tray.exe`, a copy of the agent the service
 makes with its header marked as a windowed program, so no console window opens; when the agent
 updates itself, the tray sees the new version in `status.json` and starts the new copy.

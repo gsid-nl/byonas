@@ -35,6 +35,9 @@ const usage = `byonas-agent backs up this machine to a NAS with byonas.
   byonas-agent backup    back up once now, in the foreground
   byonas-agent status [-json]
         how the backups and folder syncs of this machine go (any user)
+  byonas-agent vpn [auto|off]
+        the way home from outside, once byonas allows it: on by itself when
+        this machine is away (auto), or switched off (any user)
   byonas-agent tray      the tray icon, which also says when something needs you
   byonas-agent uninstall stop and remove the service; the backups on the NAS stay
   byonas-agent version
@@ -72,6 +75,8 @@ func main() {
 		err = tray(ctx, dirs)
 	case "status":
 		err = status(os.Stdout, dirs, os.Args[2:])
+	case "vpn":
+		err = vpn(ctx, os.Stdout, dirs, os.Args[2:])
 	case "uninstall":
 		err = uninstall(ctx)
 	case "version":
@@ -199,6 +204,37 @@ func status(w io.Writer, dirs agent.Dirs, args []string) error {
 	}
 	for _, l := range append(s.Lines(now), s.About(now)...) {
 		fmt.Fprintf(w, "  %s\n", l.Text)
+	}
+	return nil
+}
+
+// vpn switches the VPN, and says how it goes.
+func vpn(ctx context.Context, w io.Writer, dirs agent.Dirs, args []string) error {
+	if len(args) > 1 || len(args) == 1 && args[0] != "auto" && args[0] != "off" {
+		return errors.New("byonas-agent vpn, vpn auto or vpn off")
+	}
+	if len(args) == 1 {
+		if err := agent.Ask(ctx, dirs, agent.Control{VPN: args[0]}); err != nil {
+			return err
+		}
+		if args[0] == "off" {
+			fmt.Fprintln(w, "The VPN stays off.")
+		} else {
+			fmt.Fprintln(w, "The VPN turns on by itself when this machine is away from home.")
+		}
+		return nil
+	}
+	s, err := agent.ReadStatus(dirs)
+	if err != nil {
+		return err
+	}
+	if s.VPN == nil {
+		return agent.ErrNoVPN
+	}
+	for _, l := range s.Lines(time.Now()) {
+		if strings.HasPrefix(l.Text, "VPN: ") {
+			fmt.Fprintln(w, strings.TrimPrefix(l.Text, "VPN: "))
+		}
 	}
 	return nil
 }

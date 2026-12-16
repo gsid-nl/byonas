@@ -944,6 +944,17 @@ export interface VpnDevice {
   handshake?: number // unix seconds
   rx: number
   tx: number
+  agent?: string // the machine whose byonas agent keeps this device
+  waiting?: boolean // that agent did not send its key yet
+}
+
+// A machine with the byonas agent, which connects it without a code or file.
+export interface VpnAgent {
+  os: string
+  seen?: string
+  able: boolean
+  outdated?: boolean // not able, but byonas has a newer agent, which it fetches by itself
+  state?: { off?: boolean; on?: string; home?: boolean; error?: string }
 }
 
 export interface VpnServer {
@@ -960,6 +971,7 @@ export interface VpnServer {
   inside?: string // the endpoint points to this address inside the house, when asked at home
   local?: string // the NAS at home: where the router sends the port
   devices: VpnDevice[]
+  agents: Record<string, VpnAgent>
 }
 
 export type VpnServerInput = Pick<VpnServer, 'endpoint' | 'port' | 'reach' | 'lan' | 'dns'>
@@ -968,6 +980,7 @@ export const getVpnServer = () => request<VpnServer>('GET', '/api/vpn')
 export const setVpnServer = (v: VpnServerInput) => request<void>('PUT', '/api/vpn', v)
 export const turnVpnServer = (on: boolean) => request<void>('PUT', '/api/vpn/up', { on })
 export const addVpnDevice = (name: string, renew = false) => request<{ name: string; conf: string }>('POST', '/api/vpn/devices', { name, renew })
+export const allowVpnAgent = (machine: string) => request<void>('PUT', `/api/vpn/agents/${encodeURIComponent(machine)}`, {})
 export const removeVpnDevice = (name: string) => request<void>('DELETE', `/api/vpn/devices/${encodeURIComponent(name)}`, {})
 
 export const eraseDisk = (disk: string, confirm: string) =>
@@ -1123,6 +1136,7 @@ export interface AgentSettings {
   excludes: string[]
   every_hours: number
   limit_upload_kib: number
+  over_vpn?: boolean // back up over the VPN too, not only at home
 }
 
 export interface AgentRun {

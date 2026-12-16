@@ -27,7 +27,7 @@ const atHome = computed(() => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.
 // What is in the codes that devices have, so a change asks for new ones.
 const stale = computed(
   () =>
-    s.devices.length > 0 &&
+    s.devices.some((d) => !d.agent) &&
     (form.endpoint.trim() !== s.endpoint || Number(form.port) !== s.port || form.reach !== s.reach || (form.reach === 'lan' && split(form.lan).join() !== s.lan.join()) || split(form.dns).join() !== s.dns.join()),
 )
 
@@ -98,7 +98,10 @@ async function save() {
         </HelpSection>
 
         <Notice v-if="stale" kind="warn" title="Devices need a new code">
-          <p>What you change here is in the code a device scanned. After saving, use New code for each device, or it keeps trying the old way.</p>
+          <p>
+            What you change here is in the code a device scanned. After saving, use New code for each device, or it keeps trying the old way. Machines with the
+            byonas agent get it by themselves, as soon as they are home.
+          </p>
         </Notice>
         <p v-if="s.active" class="text-sm text-muted-foreground">Saving restarts the VPN: connected devices are back by themselves within half a minute.</p>
         <Notice v-if="error" kind="bad"><pre class="font-mono text-xs whitespace-pre-wrap">{{ error }}</pre></Notice>

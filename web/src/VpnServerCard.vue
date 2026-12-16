@@ -70,8 +70,19 @@ function remove(d: VpnDevice) {
 // WireGuard says nothing while there is no traffic; with traffic there is a
 // handshake every two minutes.
 function state(d: VpnDevice): { label: string; kind: StateKind } {
+  if (agentOf(d)?.error) return { label: 'Error', kind: 'bad' }
+  if (d.waiting) return { label: 'Waiting', kind: 'warn' }
   if (d.handshake && Date.now() / 1000 - d.handshake < 180) return { label: 'Connected', kind: 'ok' }
+  if (d.agent && agentOf(d)?.off) return { label: 'Switched off', kind: '' }
+  if (d.agent) return { label: agentOf(d)?.home ? 'At home' : 'Away', kind: '' }
   return d.handshake ? { label: 'Away', kind: '' } : { label: 'Never seen', kind: 'warn' }
+}
+
+// How the VPN goes on a machine with the byonas agent, which it says itself.
+// What it said last counts for a few minutes: then it is asleep, or away.
+function agentOf(d: VpnDevice) {
+  const a = d.agent ? status.value?.agents[d.agent] : undefined
+  return a?.seen && Date.now() - Date.parse(a.seen) < 180_000 ? a.state : undefined
 }
 
 const server = computed<{ label: string; kind: StateKind }>(() => {
@@ -148,7 +159,9 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
     <CardContent v-else-if="error" class="py-4"><Notice kind="bad">{{ error }}</Notice></CardContent>
 
     <div v-if="status?.installed && status.set_up && !status.devices.length" class="grid justify-items-start gap-3 border-t p-4">
-      <p class="text-muted-foreground">No devices yet. Every phone and laptop gets a QR code of its own: add one, and the code shows.</p>
+      <p class="text-muted-foreground">
+        No devices yet. Every phone and laptop gets a QR code of its own: add one, and the code shows. A machine with the byonas agent does not even need that.
+      </p>
       <Button :disabled="busy" @click="device = { renew: null }"><Plus />Add your first device</Button>
     </div>
     <Table v-if="status?.devices.length" class="border-t max-md:block">
@@ -166,6 +179,8 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
           <TableCell>
             <strong>{{ d.name }}</strong>
             <span :class="cn(sub, 'font-mono')">{{ d.address }}</span>
+            <span v-if="d.agent" :class="sub">{{ d.waiting ? 'The byonas agent there sets it up within a minute, once the machine is on and at home' : 'By the byonas agent: on when away, off at home' }}</span>
+            <span v-if="agentOf(d)?.error" :class="cn(sub, 'text-bad')">{{ agentOf(d)!.error }}</span>
           </TableCell>
           <TableCell class="max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
             <StateBadge :kind="state(d).kind">{{ state(d).label }}</StateBadge>
@@ -177,7 +192,7 @@ const row = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
           <TableCell class="tabular-nums max-md:col-span-2 max-md:text-sm">{{ bytes(d.tx) }} to it, {{ bytes(d.rx) }} from it</TableCell>
           <TableCell class="max-md:col-span-2">
             <div class="flex justify-end gap-1 max-md:justify-start">
-              <Button variant="ghost" size="sm" :disabled="busy" @click="device = { renew: d }">New code</Button>
+              <Button v-if="!d.agent" variant="ghost" size="sm" :disabled="busy" @click="device = { renew: d }">New code</Button>
               <Button variant="ghost" size="sm" class="text-bad" :disabled="busy" @click="remove(d)">Remove</Button>
             </div>
           </TableCell>

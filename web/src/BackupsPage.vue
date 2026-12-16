@@ -66,8 +66,10 @@ const added = ref<BackupAdded | null>(null)
 const pairing = ref<Pairing | null>(null)
 // The system and processor of the machine an agent is for, as os/arch.
 const platform = ref('linux/amd64')
+// What the agent says of a backup it stopped when the machine went outside.
+const LEFT_HOME = 'this machine left home'
 // The settings form: folders and excludes one per line.
-const editing = ref<{ name: string; paths: string; excludes: string; every: number; limit: number; tree: boolean; error: string } | null>(null)
+const editing = ref<{ name: string; paths: string; excludes: string; every: number; limit: number; vpn: boolean; tree: boolean; error: string } | null>(null)
 const removing = ref<{ machine: BackupMachine; data: boolean; error: string } | null>(null)
 // The machine whose backups are open to get files back from.
 const restoreFrom = ref<string | null>(null)
@@ -165,6 +167,7 @@ function startSettings(name: string) {
     excludes: s.excludes.join('\n'),
     every: s.every_hours,
     limit: s.limit_upload_kib,
+    vpn: !!s.over_vpn,
     tree: canBrowse(name),
     error: '',
   }
@@ -199,7 +202,7 @@ async function saveSettings() {
   e.error = ''
   busy.value = 'settings'
   try {
-    await setBackupSettings(e.name, { paths: lines(e.paths), excludes: lines(e.excludes), every_hours: e.every, limit_upload_kib: e.limit })
+    await setBackupSettings(e.name, { paths: lines(e.paths), excludes: lines(e.excludes), every_hours: e.every, limit_upload_kib: e.limit, over_vpn: e.vpn })
     editing.value = null
     await load()
   } catch (err) {
@@ -487,7 +490,7 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
                 </div>
                 <template v-if="!agent(m.name)?.running">
                   <span v-if="agent(m.name)?.last?.stopped" :class="cn(sub, 'text-warn')">
-                    Last backup stopped {{ ago(unix(agent(m.name)!.last!.end)) }}; the next starts on schedule, or with Back up now
+                    Last backup stopped {{ ago(unix(agent(m.name)!.last!.end)) }}{{ agent(m.name)!.last!.error === LEFT_HOME ? ', as it left home; it goes on when it is back' : '; the next starts on schedule, or with Back up now' }}
                   </span>
                   <span v-else-if="agent(m.name)?.last?.error" :class="cn(sub, agent(m.name)!.last!.ok ? 'text-warn' : 'text-bad')">
                     {{ agent(m.name)!.last!.ok ? '' : 'Last try failed: ' }}{{ clean(agent(m.name)!.last!.error!) }}
@@ -715,6 +718,18 @@ useLive(load, () => (anyRunning.value ? 5_000 : 30_000))
             <p>
               Caps what a backup sends, so it leaves room on the network. The agent already runs with the lowest priority for processor and disk, so the
               machine stays usable either way.
+            </p>
+          </template>
+        </HelpSection>
+        <HelpSection v-if="agent(editing.name)?.features.includes('vpn')" title="Away from home">
+          <label class="flex items-center gap-2 text-sm">
+            <Checkbox v-model="editing.vpn" />
+            Also back up over the VPN
+          </label>
+          <template #help>
+            <p>
+              For a machine that may connect from outside (System, VPN). Without this, backups wait until it is home: what it is connected to on the way may be
+              slow, or paid by the gigabyte. Back up now always works, and synced folders stay in sync over the VPN either way.
             </p>
           </template>
         </HelpSection>

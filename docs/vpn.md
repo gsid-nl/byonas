@@ -35,6 +35,22 @@ Add device, give it a name, and choose what it is. The page shows the steps for 
 The code or file is shown once, because the NAS does not keep it. Lost it? New code makes another,
 and the old one stops working.
 
+### A computer that backs up with the byonas agent
+
+That one needs no file and no command: Add device lists it, and Give access is all. The agent on the
+computer does the rest, within a minute when the computer is on and at home.
+
+- Away from home it turns the VPN on by itself, and at home off again. It knows it is at home when
+  the NAS answers directly, with the NAS's own certificate.
+- It only turns the VPN on when the NAS answers from where you are. On a network that lets nothing
+  through, or before you passed the login page of a hotel, it stays off and the agent tries again.
+- The menu of the tray icon has a switch, VPN when away from home. Without a tray icon:
+  `byonas-agent vpn off` and `byonas-agent vpn auto`.
+- Backups wait until the computer is home, as you may pay for the connection on the way. Change that
+  per computer on the Backups page, or press Back up now. Synced folders do stay in sync.
+- On Linux this needs NetworkManager. On Windows the agent installs WireGuard for Windows. On a Mac
+  the agent cannot do it yet: use the steps above.
+
 ## 4. Try it
 
 Not over your own Wi-Fi: turn the phone's Wi-Fi off, or use the phone as a hotspot for the laptop.
@@ -54,7 +70,8 @@ Look at the VPN page of byonas instead: it knows whether the device ever got in.
 1. The rule in the router: UDP, the right port, the right address of the NAS.
 2. The name: on a phone without Wi-Fi, does it lead to your internet address? Compare with what the
    router shows.
-3. After a change under Settings, the device needs a new code: the old name is still in it.
+3. After a change under Settings, the device needs a new code: the old name is still in it. A computer
+   with the byonas agent gets the change by itself, the next time it is home.
 4. You are trying it at home. Many routers do not let you in from the inside. Use mobile data.
 5. A firewall you set up on the NAS yourself: let the UDP port in.
 6. The address your router shows starts with 10., 192.168., 172.16 to 172.31, or 100.64 to 100.127.
@@ -77,5 +94,6 @@ first with `sudo wg-quick down nas`.
 ## Undo it
 
 - One device: Remove on the VPN page. It is out at once.
-- On a Linux computer: `sudo nas-vpn remove` (the command is named after your NAS).
+- On a Linux computer: `sudo nas-vpn remove` (the command is named after your NAS). With the byonas
+  agent, Remove on the VPN page is enough.
 - The whole VPN: Turn off on the VPN page, and take the rule out of the router.

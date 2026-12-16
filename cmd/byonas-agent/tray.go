@@ -32,6 +32,8 @@ const (
 	trayLines = 16
 	// trayAbout is how many lines Status.About has at most.
 	trayAbout = 3
+	// traySwitch is the VPN's switch in the menu.
+	traySwitch = "VPN when away from home"
 	// trayRestarted is set for a tray that a tray started for the version
 	// in it, so it does not start itself again when its version is not
 	// that one after all.
@@ -46,7 +48,7 @@ func tray(ctx context.Context, dirs agent.Dirs) error {
 	if err := trayLock(); err != nil {
 		return err
 	}
-	t := &trayApp{dirs: dirs, sent: map[string]time.Time{}, conflicts: map[string]int{}, failing: map[string]time.Time{}}
+	t := &trayApp{dirs: dirs, look: make(chan struct{}, 1), sent: map[string]time.Time{}, conflicts: map[string]int{}, failing: map[string]time.Time{}}
 	go func() {
 		<-ctx.Done()
 		systray.Quit()
@@ -66,6 +68,11 @@ type trayApp struct {
 	header *systray.MenuItem
 	items  []*systray.MenuItem
 	about  []*systray.MenuItem
+	// vpn is the VPN's switch, vpnOff what it says now; look makes the
+	// tray read the status at once.
+	vpn    *systray.MenuItem
+	vpnOff bool
+	look   chan struct{}
 
 	// For the notifications: when each was sent, by key; what was seen
 	// at the poll before.
@@ -99,6 +106,9 @@ func (t *trayApp) ready() {
 		t.about = append(t.about, it)
 	}
 	systray.AddSeparator()
+	t.vpn = systray.AddMenuItemCheckbox(traySwitch, "Connect this machine to home by itself when it is outside", false)
+	t.vpn.Hide()
+	go t.switches()
 	open := systray.AddMenuItem("Open the Backups page", "")
 	go func() {
 		for range open.ClickedCh {
@@ -114,7 +124,10 @@ func (t *trayApp) ready() {
 	go func() {
 		for {
 			t.poll()
-			time.Sleep(trayEvery)
+			select {
+			case <-time.After(trayEvery):
+			case <-t.look:
+			}
 		}
 	}()
 }
@@ -131,6 +144,28 @@ func (t *trayApp) clicks(it *systray.MenuItem, line int) {
 		t.mu.Unlock()
 		if folder != "" {
 			openPath(folder)
+		}
+	}
+}
+
+// switches turns the VPN's switch over at each click.
+func (t *trayApp) switches() {
+	for range t.vpn.ClickedCh {
+		t.mu.Lock()
+		to := "off"
+		if t.vpnOff {
+			to = "auto"
+		}
+		t.mu.Unlock()
+		if err := agent.Ask(context.Background(), t.dirs, agent.Control{VPN: to}); err != nil {
+			notify("The VPN was not switched", err.Error(), agent.LevelError)
+			continue
+		}
+		// The service writes its status right after its answer.
+		time.Sleep(300 * time.Millisecond)
+		select {
+		case t.look <- struct{}{}:
+		default:
 		}
 	}
 }
@@ -200,13 +235,30 @@ func (t *trayApp) show(s *agent.Status, now time.Time) {
 	if len(tip) > 120 {
 		tip = tip[:117] + "..."
 	}
-	shown := slices.Concat([]string{tip}, texts(lines), []string{""}, texts(about))
+	vpn := ""
+	if s != nil && s.VPN != nil && !s.Stale && !s.Unknown {
+		vpn = "on"
+		if t.vpnOff = s.VPN.Off; t.vpnOff {
+			vpn = "off"
+		}
+	}
+	shown := slices.Concat([]string{tip, vpn}, texts(lines), []string{""}, texts(about))
 	if slices.Equal(shown, t.shown) {
 		return
 	}
 	t.shown = shown
 	systray.SetTooltip(tip)
 	t.header.SetTitle(tip)
+	switch vpn {
+	case "on":
+		t.vpn.Check()
+		t.vpn.Show()
+	case "off":
+		t.vpn.Uncheck()
+		t.vpn.Show()
+	default:
+		t.vpn.Hide()
+	}
 	for i, it := range t.items {
 		if i < len(lines) {
 			it.SetTitle(lines[i].Text)

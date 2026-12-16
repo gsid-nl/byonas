@@ -55,6 +55,8 @@ type Status struct {
 	// Restore is the restore that runs, or the last one.
 	Restore *agentproto.RestoreRun `json:"restore,omitempty"`
 	Syncs   []SyncStatus           `json:"syncs,omitempty"`
+	// VPN is the way home from outside, nil when this machine has none.
+	VPN *VPNStatus `json:"vpn,omitempty"`
 	// Stale is set by ReadStatus, never written: the service wrote the
 	// file longer than StaleAfter ago, so it does not run.
 	Stale bool `json:"stale,omitempty"`
@@ -66,6 +68,19 @@ type SyncStatus struct {
 	agentproto.SyncState
 	Local    string `json:"local"`
 	Troubles int    `json:"troubles,omitempty"`
+}
+
+// VPNStatus is how the VPN home goes.
+type VPNStatus struct {
+	// Off: switched off at this machine.
+	Off bool `json:"off,omitempty"`
+	// On is since when it is on, nil when it is not.
+	On *time.Time `json:"on,omitempty"`
+	// Home: the NAS answers without it.
+	Home  bool   `json:"home,omitempty"`
+	Error string `json:"error,omitempty"`
+	// Waits: no backup starts by itself while the VPN is on.
+	Waits bool `json:"waits,omitempty"`
 }
 
 // StatusFile is where the service keeps status.json.
@@ -103,6 +118,9 @@ func (a *Agent) Status() Status {
 			ss.Local = r.local
 		}
 		s.Syncs = append(s.Syncs, ss)
+	}
+	if c := a.cfg.VPN; a.vpnNow.able && c != nil && c.Net.Allowed {
+		s.VPN = &VPNStatus{Off: c.Off, On: a.vpnNow.on, Home: a.vpnNow.home, Error: a.vpnNow.err, Waits: a.backupWaits()}
 	}
 	return s
 }
@@ -151,7 +169,16 @@ func (a *Agent) statusLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-a.statusNow:
 		}
+	}
+}
+
+// tellStatus makes statusLoop look now, not at its next tick.
+func (a *Agent) tellStatus() {
+	select {
+	case a.statusNow <- struct{}{}:
+	default:
 	}
 }
 

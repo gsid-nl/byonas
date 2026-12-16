@@ -34,7 +34,8 @@ const DefaultPort = 51820
 // outside. File is where it is set up; the wg-quick file is made from it.
 //
 // A device's private key is made here, shown once and not kept: a device
-// that lost it gets a new one.
+// that lost it gets a new one. A machine with byonas-agent makes its own
+// key and sends only the public one, see agent.go.
 type Server struct {
 	M        *Manager
 	File     string // /etc/byonas/vpn-server.json
@@ -97,6 +98,9 @@ type device struct {
 	PublicKey    string `json:"public_key"`
 	PresharedKey string `json:"preshared_key"`
 	Added        int64  `json:"added"`
+	// Agent is the machine on the Backups page whose agent keeps this
+	// device; PublicKey is "" until that agent sent it.
+	Agent string `json:"agent,omitempty"`
 }
 
 // ServerStatus is what vpnserver.status returns: no keys.
@@ -128,6 +132,10 @@ type ServerDevice struct {
 	Handshake int64  `json:"handshake,omitempty"`
 	RX        int64  `json:"rx"`
 	TX        int64  `json:"tx"`
+	// Agent is the machine whose agent keeps this device; Waiting: that
+	// agent did not send its key yet.
+	Agent   string `json:"agent,omitempty"`
+	Waiting bool   `json:"waiting,omitempty"`
 }
 
 // ServerArgs are the arguments of vpnserver.set.
@@ -243,6 +251,9 @@ func (c *serverConf) format() string {
 		p("PostDown = iptables -t %s -X %s 2>/dev/null || true", t[0], chain)
 	}
 	for _, d := range c.Devices {
+		if d.PublicKey == "" {
+			continue
+		}
 		p("\n# %s\n[Peer]", d.Name)
 		p("PublicKey = %s", d.PublicKey)
 		p("PresharedKey = %s", d.PresharedKey)
@@ -405,8 +416,8 @@ func (s *Server) Status(ctx context.Context) (ServerStatus, error) {
 		out.Active = k != nil
 	}
 	for _, d := range c.Devices {
-		v := ServerDevice{Name: d.Name, Address: d.Address, Added: d.Added}
-		if k != nil {
+		v := ServerDevice{Name: d.Name, Address: d.Address, Added: d.Added, Agent: d.Agent, Waiting: d.PublicKey == ""}
+		if k != nil && d.PublicKey != "" {
 			n := k.peers[d.PublicKey]
 			v.Handshake, v.RX, v.TX = n[0], n[1], n[2]
 		}
@@ -541,6 +552,8 @@ func (s *Server) Device(ctx context.Context, a DeviceArgs) (DeviceFile, error) {
 	switch {
 	case a.Renew && i < 0:
 		return DeviceFile{}, rpc.BadRequest("there is no device %s", name)
+	case a.Renew && c.Devices[i].Agent != "":
+		return DeviceFile{}, rpc.BadRequest("the byonas agent on %s keeps its own key", c.Devices[i].Agent)
 	case !a.Renew && i >= 0:
 		return DeviceFile{}, rpc.BadRequest("there is a device %s already: choose another name, or give that one a new code", c.Devices[i].Name)
 	case i < 0:

@@ -81,6 +81,9 @@ type Settings struct {
 	EveryHours int `json:"every_hours"`
 	// LimitUploadKiB caps the upload in KiB/s; 0 is no cap.
 	LimitUploadKiB int `json:"limit_upload_kib"`
+	// OverVPN: backups start by themselves over the VPN too; otherwise
+	// they wait until the machine is home.
+	OverVPN bool `json:"over_vpn,omitempty"`
 }
 
 // DefaultSettings are what a new machine backs up: the users' folders,
@@ -116,7 +119,7 @@ type CheckinRequest struct {
 	// Last is the last backup that ended, nil before the first.
 	Last *Run `json:"last,omitempty"`
 	// Features are what this agent can do beyond the first version:
-	// FeatureWait, FeatureBrowse, FeatureStop.
+	// the Feature constants below.
 	Features []string `json:"features,omitempty"`
 	// WaitSeconds: byonas may hold its answer this long, until it has
 	// something for the agent. The agent then checks in again at once,
@@ -129,6 +132,9 @@ type CheckinRequest struct {
 	Restore *RestoreRun `json:"restore,omitempty"`
 	// Syncs is how each synced folder goes.
 	Syncs []SyncState `json:"syncs,omitempty"`
+	// VPN is the agent's side of the VPN; nil when this machine cannot
+	// (see FeatureVPN).
+	VPN *VPNState `json:"vpn,omitempty"`
 }
 
 // What an agent can do, in CheckinRequest.Features.
@@ -144,6 +150,9 @@ const (
 	// FeatureUpdate: the agent replaces itself with the agent byonas
 	// serves, when that one is newer (CheckinResponse.Update).
 	FeatureUpdate = "update"
+	// FeatureVPN: the agent connects the machine to home when it is
+	// away, once byonas allows it (CheckinResponse.VPN).
+	FeatureVPN = "vpn"
 )
 
 // MaxWait is the longest byonas holds a check-in.
@@ -222,6 +231,39 @@ type CheckinResponse struct {
 	// TLS is how the agent knows byonas and the backup server now: nil
 	// when byonas does not say.
 	TLS *TLS `json:"tls,omitempty"`
+	// VPN is how this machine gets home from outside, not Allowed when it
+	// may not; nil when byonas does not say, and the agent keeps what it
+	// has.
+	VPN *VPN `json:"vpn,omitempty"`
+}
+
+// VPN is how a machine connects to the NAS's WireGuard server. The private
+// key is the agent's own: byonas has only VPNState.PublicKey.
+type VPN struct {
+	Allowed      bool     `json:"allowed"`
+	Address      string   `json:"address,omitempty"` // of the machine, in the VPN
+	DNS          []string `json:"dns,omitempty"`
+	Endpoint     string   `json:"endpoint,omitempty"`
+	PublicKey    string   `json:"public_key,omitempty"` // of the server
+	PresharedKey string   `json:"preshared_key,omitempty"`
+	AllowedIPs   []string `json:"allowed_ips,omitempty"`
+	// NAS is the NAS's address in the VPN, Home its address at home: the
+	// agent is home when the NAS answers there.
+	NAS  string `json:"nas,omitempty"`
+	Home string `json:"home,omitempty"`
+}
+
+// VPNState is how the VPN goes on the machine.
+type VPNState struct {
+	PublicKey string `json:"public_key"`
+	// Off: the person at the machine switched it off.
+	Off bool `json:"off,omitempty"`
+	// On is since when the machine is connected, nil when it is not.
+	On *time.Time `json:"on,omitempty"`
+	// Home: the NAS answers without the VPN.
+	Home bool `json:"home,omitempty"`
+	// Error is why the VPN does not work on this machine.
+	Error string `json:"error,omitempty"`
 }
 
 // TLS goes with every check-in, so a renewed self-signed certificate, or

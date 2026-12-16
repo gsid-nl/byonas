@@ -265,6 +265,8 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("vpnserver.turn", vpn.HandleTurn)
 	srv.Handle("vpnserver.device", vpn.HandleDevice)
 	srv.Handle("vpnserver.remove", vpn.HandleRemove)
+	srv.Handle("vpnserver.allow", vpn.HandleAllow)
+	srv.Handle("vpnserver.agent", vpn.HandleAgent)
 	ovpn := openvpn.NewManager(log)
 	srv.Handle("openvpn.list", ovpn.HandleList)
 	srv.Handle("openvpn.import", ovpn.HandleImport)

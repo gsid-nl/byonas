@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import FormField from './components/FormField.vue'
 import LogView from './components/LogView.vue'
 import Notice from './components/Notice.vue'
-import { addVpnDevice, Unauthorized, type VpnDevice, type VpnServer } from './api'
+import { addVpnDevice, allowVpnAgent, Unauthorized, type VpnAgent, type VpnDevice, type VpnServer } from './api'
 import EditDialog from './EditDialog.vue'
 import linuxSetup from './vpn-linux.sh?raw'
 
@@ -41,6 +41,36 @@ async function make() {
     name.value = d.name
     conf.value = d.conf
     emit('saved')
+  } catch (e) {
+    if (e instanceof Unauthorized) emit('unauthorized')
+    else error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+// Machines that back up with the byonas agent, and are not in yet: they
+// need no code or file.
+const machines = computed(() =>
+  Object.entries(props.server.agents)
+    .filter(([m]) => !props.server.devices.some((d) => d.agent === m))
+    .map(([m, a]) => ({ name: m, able: a.able, why: a.able ? '' : why(a) }))
+    .sort((a, b) => a.name.localeCompare(b.name)),
+)
+function why(a: VpnAgent): string {
+  if (a.outdated) return 'its agent is older, and updates itself when the machine is on'
+  if (a.os === 'darwin') return 'the agent cannot do this on a Mac yet: use the steps below'
+  if (!a.seen) return 'not heard of since byonas started: is it on?'
+  return a.os === 'linux' ? 'this needs NetworkManager on the machine' : 'the agent cannot do this here'
+}
+
+async function allow(machine: string) {
+  busy.value = true
+  error.value = ''
+  try {
+    await allowVpnAgent(machine)
+    emit('saved')
+    emit('close')
   } catch (e) {
     if (e instanceof Unauthorized) emit('unauthorized')
     else error.value = (e as Error).message
@@ -95,11 +125,26 @@ const link = 'font-medium text-primary underline-offset-4 hover:underline'
 <template>
   <EditDialog :title="renew ? `New code for ${renew.name}` : conf ? name : 'Add a device'" @close="close">
     <form v-if="!conf" class="grid gap-4 p-5" @submit.prevent="make">
+      <div v-if="!renew && machines.length" class="grid gap-3 border-b pb-5">
+        <h3 class="font-semibold">A machine with the byonas agent</h3>
+        <p>One click, nothing to do on the machine. The agent turns the VPN on when the machine is away, and off at home; the tray icon there has a switch for it.</p>
+        <ul class="grid gap-2">
+          <li v-for="m in machines" :key="m.name" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <span>
+              <strong>{{ m.name }}</strong>
+              <span v-if="m.why" class="block text-xs text-muted-foreground">{{ m.why }}</span>
+            </span>
+            <Button v-if="m.able" type="button" size="sm" :disabled="busy" @click="allow(m.name)">Give access</Button>
+          </li>
+        </ul>
+        <p class="text-sm text-muted-foreground">On Windows the agent installs WireGuard for Windows, when it is not there yet.</p>
+      </div>
+      <h3 v-if="!renew && machines.length" class="font-semibold">A phone, or another device</h3>
       <p v-if="renew">This makes new keys for {{ renew.name }}. What it uses now stops working at once, so do this with the device at hand.</p>
       <template v-else>
         <p>One entry per device, so that a lost phone can be removed without touching the others. The steps for your device come next.</p>
         <FormField label="Name">
-          <Input v-model="name" required maxlength="40" placeholder="for example: Phone of Anna" autofocus />
+          <Input v-model="name" required maxlength="40" placeholder="for example: Phone of Anna" :autofocus="!machines.length" />
         </FormField>
       </template>
       <Notice v-if="error" kind="bad"><pre class="font-mono text-xs whitespace-pre-wrap">{{ error }}</pre></Notice>

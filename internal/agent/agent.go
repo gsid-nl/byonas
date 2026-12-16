@@ -28,9 +28,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/agentproto"
@@ -57,6 +59,12 @@ type Config struct {
 	Settings   agentproto.Settings   `json:"settings"`
 	Last       *agentproto.Run       `json:"last,omitempty"`
 	LastGood   time.Time             `json:"last_good"`
+	// VPN is the way home from outside, nil on a machine that cannot.
+	VPN *VPNConfig `json:"vpn,omitempty"`
+
+	// way is the NAS's address in the VPN while that is on: byonas-web is
+	// there then, whatever its name in URL leads to outside.
+	way *atomic.Pointer[string]
 }
 
 // Dirs are where the agent keeps its files on this system.
@@ -139,6 +147,25 @@ func (c *Config) Save(d Dirs) error {
 // trusts for the name in the URL (Let's Encrypt came); without, it must be
 // one the system trusts.
 func client(c *Config) *http.Client {
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 15 * time.Second}
+	dial := dialer.DialContext
+	if u, err := url.Parse(c.URL); err == nil && c.way != nil {
+		nas := hostPort(u)
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if ip := c.way.Load(); ip != nil && addr == nas {
+				_, port, _ := net.SplitHostPort(addr)
+				addr = net.JoinHostPort(*ip, port)
+			}
+			return dialer.DialContext(ctx, network, addr)
+		}
+	}
+	// Long enough for a check-in byonas holds (agentproto.MaxWait).
+	return &http.Client{Timeout: agentproto.MaxWait + 30*time.Second,
+		Transport: &http.Transport{TLSClientConfig: tlsConfig(c), Proxy: http.ProxyFromEnvironment, DialContext: dial}}
+}
+
+// tlsConfig is how the agent knows that it talks to byonas-web, see client.
+func tlsConfig(c *Config) *tls.Config {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if c.Fingerprint != "" {
 		cfg.InsecureSkipVerify = true
@@ -152,8 +179,7 @@ func client(c *Config) *http.Client {
 		}
 		cfg.VerifyPeerCertificate = pinned(c.Fingerprint, keyPin, host)
 	}
-	// Long enough for a check-in byonas holds (agentproto.MaxWait).
-	return &http.Client{Timeout: agentproto.MaxWait + 30*time.Second, Transport: &http.Transport{TLSClientConfig: cfg, Proxy: http.ProxyFromEnvironment}}
+	return cfg
 }
 
 // pinned accepts the certificate with this SHA-256, one with the public
@@ -302,9 +328,11 @@ type Agent struct {
 	// wake cuts the loop's held check-in short when a backup or restore
 	// begins or ends, so byonas hears of it at once.
 	wake chan struct{}
-	// stop ends the running backup; stopped says byonas asked for it.
+	// stop ends the running backup; stopped is why, when it was stopped.
 	stop    context.CancelFunc
-	stopped bool
+	stopped string
+	// asked: the person asked for the running backup.
+	asked bool
 	// restore is the restore that runs, or the last one.
 	restore *agentproto.RestoreRun
 	// syncs are the synced folders that run, by ID.
@@ -319,6 +347,11 @@ type Agent struct {
 	unreachable *time.Time
 	reachErr    string
 	unknown     bool
+	// The VPN home, see vpn.go, and how it goes.
+	vpn    *vpn
+	vpnNow vpnSay
+	// statusNow makes the service write status.json at once.
+	statusNow chan struct{}
 }
 
 // Features are what this agent tells byonas it can do.
@@ -337,7 +370,9 @@ func New(log *slog.Logger, d Dirs, restic string) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{Dirs: d, Restic: restic, Log: log, cfg: cfg, now: time.Now, wake: make(chan struct{}, 1), started: time.Now()}, nil
+	cfg.way = &atomic.Pointer[string]{}
+	return &Agent{Dirs: d, Restic: restic, Log: log, cfg: cfg, now: time.Now, wake: make(chan struct{}, 1), started: time.Now(),
+		vpn: newVPN(d), statusNow: make(chan struct{}, 1)}, nil
 }
 
 // wakeUp cuts a held check-in short.
@@ -356,14 +391,15 @@ func due(now time.Time, s agentproto.Settings, lastGood time.Time, last *agentpr
 // nextBackup is when a backup should start: at once (the zero time) when
 // there is none yet, else when the last good one is EveryHours old, but not
 // within RetryAfter of a failed one, nor within EveryHours of one byonas
-// stopped ("Back up now" still starts one).
+// stopped ("Back up now" still starts one). One that stopped because the
+// machine left home goes on as soon as it is back.
 func nextBackup(s agentproto.Settings, lastGood time.Time, last *agentproto.Run) time.Time {
 	every := time.Duration(max(s.EveryHours, 1)) * time.Hour
 	var next time.Time
 	if !lastGood.IsZero() {
 		next = lastGood.Add(every)
 	}
-	if last == nil || last.OK && !last.Stopped {
+	if last == nil || last.OK && !last.Stopped || last.Stopped && last.Error == LeftHome {
 		return next
 	}
 	wait := RetryAfter
@@ -400,9 +436,23 @@ func (a *Agent) Run(ctx context.Context) error {
 			os.Remove(StatusFile(a.Dirs))
 		}
 	}()
+	vctx, stopVPN := context.WithCancel(ctx)
+	vpnDone := make(chan struct{})
+	go func() {
+		a.vpnLoop(vctx)
+		close(vpnDone)
+	}()
+	defer func() {
+		stopVPN()
+		<-vpnDone
+	}()
+	go a.controlLoop(vctx)
 	done := make(chan struct{}, 1)
 	var folders []agentproto.Folder
 	pause := time.Duration(0)
+	// fresh: the agent may have missed something, so byonas must not hold
+	// this check-in until there is news.
+	fresh := true
 	for {
 		if pause > 0 {
 			select {
@@ -424,6 +474,9 @@ func (a *Agent) Run(ctx context.Context) error {
 			// Progress goes along with each check-in.
 			wait = agentproto.ProgressEvery
 		}
+		if fresh {
+			wait = 0
+		}
 		// A backup or restore that starts or ends cuts a held check-in
 		// short, so byonas hears of it at once.
 		cctx, cancel := context.WithCancel(ctx)
@@ -444,6 +497,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		resp, err := a.checkin(cctx, int(wait/time.Second), folders)
 		cancel()
 		<-exited
+		fresh = err != nil
 		if woken && err != nil {
 			pause = 0
 			continue
@@ -453,6 +507,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
 			a.mu.Lock()
 			a.reach(err, true)
+			a.takeVPN(&agentproto.VPN{})
 			a.mu.Unlock()
 			a.Log.Error("byonas does not know this machine (any more)", "err", err)
 			pause = 10 * time.Minute
@@ -495,7 +550,10 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.reconcileSyncs(ctx, resp.Syncs)
 		}
 		a.mu.Lock()
-		start := a.running == nil && (resp.RunNow || due(a.now(), a.cfg.Settings, a.cfg.LastGood, a.cfg.Last))
+		start := a.running == nil && (resp.RunNow || !a.backupWaits() && due(a.now(), a.cfg.Settings, a.cfg.LastGood, a.cfg.Last))
+		if start {
+			a.asked = resp.RunNow
+		}
 		restore := resp.Restore != nil && (a.restore == nil || (a.restore.End != nil && a.restore.ID != resp.Restore.ID))
 		a.mu.Unlock()
 		if restore {
@@ -521,16 +579,26 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 }
 
-// Stop ends the running backup, if one runs.
-func (a *Agent) Stop() {
+// LeftHome is why a backup stopped when the machine went outside.
+const LeftHome = "this machine left home"
+
+// Stop ends the running backup, if one runs, as byonas asks.
+func (a *Agent) Stop() { a.stopBackup("stopped from byonas") }
+
+func (a *Agent) stopBackup(why string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.stop != nil && !a.stopped {
-		a.Log.Info("stopping the backup, as byonas asks")
-		a.stopped = true
+	if a.stop != nil && a.stopped == "" {
+		a.Log.Info("stopping the backup", "why", why)
+		a.stopped = why
 		a.stop()
 	}
 }
+
+// backupWaits: the machine is connected over the VPN, and backups wait until
+// it is home: what is on the way may be slow, or paid by the gigabyte.
+// a.mu is held.
+func (a *Agent) backupWaits() bool { return a.vpnNow.on != nil && !a.cfg.Settings.OverVPN }
 
 func (a *Agent) checkin(ctx context.Context, waitSeconds int, folders []agentproto.Folder) (agentproto.CheckinResponse, error) {
 	a.mu.Lock()
@@ -541,6 +609,9 @@ func (a *Agent) checkin(ctx context.Context, waitSeconds int, folders []agentpro
 		req.Restore = &r
 	}
 	req.Syncs = a.syncStates()
+	if req.VPN = a.vpnState(); req.VPN != nil {
+		req.Features = append(slices.Clone(Features), agentproto.FeatureVPN)
+	}
 	cfg := *a.cfg
 	a.mu.Unlock()
 	var resp agentproto.CheckinResponse
@@ -562,6 +633,7 @@ func (a *Agent) checkin(ctx context.Context, waitSeconds int, folders []agentpro
 		}
 		a.Log.Info("took over what byonas says about its certificates", "for", changed)
 	}
+	a.takeVPN(resp.VPN)
 	return resp, nil
 }
 
@@ -685,7 +757,7 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	cfg := *a.cfg
 	bctx, stop := context.WithCancel(ctx)
 	defer stop()
-	a.stop, a.stopped = stop, false
+	a.stop, a.stopped = stop, ""
 	a.mu.Unlock()
 	a.wakeUp()
 
@@ -731,9 +803,9 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	stopped := a.stopped
 	a.mu.Unlock()
 	switch {
-	case stopped:
+	case stopped != "":
 		run.Stopped = true
-		run.Error = "stopped from byonas"
+		run.Error = stopped
 	case err == nil:
 		run.OK = true
 	case errors.As(err, &exit) && exit.ExitCode() == 3 && run.Snapshot != "":
@@ -745,7 +817,7 @@ func (a *Agent) Backup(ctx context.Context) agentproto.Run {
 	}
 	a.mu.Lock()
 	a.running, a.progress = nil, nil
-	a.stop, a.stopped = nil, false
+	a.stop, a.stopped = nil, ""
 	a.cfg.Last = &run
 	if run.OK {
 		a.cfg.LastGood = run.End

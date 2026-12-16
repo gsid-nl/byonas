@@ -282,13 +282,6 @@ func (a *app) wireguard(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *app) vpnServer(w http.ResponseWriter, r *http.Request) {
-	var st wireguard.ServerStatus
-	if a.call(w, r, "vpnserver.status", nil, &st) {
-		writeJSON(w, http.StatusOK, st)
-	}
-}
-
 // vpnDevice answers with the device's file: its private key is in it, and
 // is not shown again.
 func (a *app) vpnDevice(w http.ResponseWriter, r *http.Request) {

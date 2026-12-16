@@ -24,6 +24,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/agentproto"
 	"github.com/gsid-nl/byonas/internal/backup"
 	"github.com/gsid-nl/byonas/internal/certs"
+	"github.com/gsid-nl/byonas/internal/wireguard"
 )
 
 // The machines that run byonas-agent. byonas-web keeps them in
@@ -82,6 +83,8 @@ type agentStore struct {
 	restores   map[string]*agentproto.RestoreRun
 	// syncs: how the agent says its synced folders go.
 	syncs map[string][]agentproto.SyncState
+	// vpn: how the agent says its VPN goes, see agentvpn.go.
+	vpn map[string]*agentproto.VPNState
 }
 
 // AgentInfo is what the Backups page shows of a machine's agent.
@@ -105,6 +108,8 @@ type AgentInfo struct {
 	RestorePending *agentproto.Restore    `json:"restore_pending,omitempty"`
 	// Syncs: how its synced folders go.
 	Syncs []agentproto.SyncState `json:"syncs,omitempty"`
+	// VPN is how its way home from outside goes, for the VPN page.
+	VPN *agentproto.VPNState `json:"vpn,omitempty"`
 	// Outdated: byonas serves a newer agent than this one.
 	Outdated bool `json:"outdated,omitempty"`
 }
@@ -122,7 +127,7 @@ func openAgents(log *slog.Logger, file string) *agentStore {
 		pairings: map[string]pairing{}, features: map[string][]string{}, stop: map[string]bool{}, stopping: map[string]bool{},
 		listing: map[string]map[string]bool{}, folders: map[string]map[string]agentproto.Folder{}, pokes: map[string]chan struct{}{},
 		restoreReq: map[string]*agentproto.Restore{}, restores: map[string]*agentproto.RestoreRun{},
-		syncs: map[string][]agentproto.SyncState{}}
+		syncs: map[string][]agentproto.SyncState{}, vpn: map[string]*agentproto.VPNState{}}
 	if file == "" {
 		return s
 	}
@@ -263,6 +268,7 @@ func (s *agentStore) remove(name string) {
 		delete(s.listing, name)
 		delete(s.folders, name)
 		delete(s.syncs, name)
+		delete(s.vpn, name)
 		delete(s.restoreReq, name)
 		delete(s.restores, name)
 		s.save()
@@ -296,6 +302,7 @@ func (s *agentStore) checkin(name string, req agentproto.CheckinRequest) (resp a
 	s.progress[name] = req.Progress
 	s.features[name] = req.Features
 	s.syncs[name] = req.Syncs
+	s.vpn[name] = req.VPN
 	if req.Running == nil {
 		s.progress[name] = nil
 		s.stop[name], s.stopping[name] = false, false
@@ -443,7 +450,7 @@ func (s *agentStore) info() map[string]AgentInfo {
 		i := AgentInfo{Hostname: rec.Hostname, OS: rec.OS, Version: rec.Version, Paired: rec.Paired, Last: rec.Last,
 			Settings: rec.Settings, RunNow: rec.RunNow, Running: s.running[name], Progress: s.progress[name],
 			Features: s.features[name], Stopping: (s.stop[name] || s.stopping[name]) && s.running[name] != nil,
-			Restore: s.restores[name], RestorePending: s.restoreReq[name], Syncs: s.syncs[name]}
+			Restore: s.restores[name], RestorePending: s.restoreReq[name], Syncs: s.syncs[name], VPN: s.vpn[name]}
 		if i.Features == nil {
 			i.Features = []string{}
 		}
@@ -642,6 +649,10 @@ func (a *app) backupRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	args.Name = r.PathValue("name")
+	// Its way in from outside first: that may not stay behind.
+	if !a.call(w, r, "vpnserver.allow", wireguard.AllowArgs{Agent: args.Name}, nil) {
+		return
+	}
 	if a.call(w, r, "backup.remove", args, nil) {
 		a.agents.remove(args.Name)
 		w.WriteHeader(http.StatusNoContent)
@@ -796,6 +807,7 @@ func (a *app) agentCheckin(w http.ResponseWriter, r *http.Request) {
 		resp.Syncs = a.syncsFor(r, name)
 	}
 	resp.Update = update
+	resp.VPN = a.agentVPN(r.Context(), name, req)
 	resp.TLS = a.agentTLS(r.Context(), hostOnly(r.Host))
 	writeJSON(w, http.StatusOK, resp)
 }

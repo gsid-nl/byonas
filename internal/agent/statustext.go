@@ -60,6 +60,8 @@ func (s *Status) Lines(now time.Time) []Line {
 		add(LevelBusy, "%s", t)
 	case l == nil:
 		add(LevelOK, "No backup yet")
+	case l.Stopped && l.Error == LeftHome:
+		add(LevelOK, "The last backup stopped at %s, when this machine left home", When(l.End, now))
 	case l.Stopped:
 		add(LevelOK, "The last backup was stopped from byonas (%s)", When(l.End, now))
 	case !l.OK:
@@ -97,6 +99,21 @@ func (s *Status) Lines(now time.Time) []Line {
 		}
 	}
 
+	if v := s.VPN; v != nil && !s.Stale && !s.Unknown {
+		switch {
+		case v.Error != "":
+			add(LevelWarn, "VPN: %s", v.Error)
+		case v.On != nil:
+			add(LevelOK, "VPN: on since %s, you reach home from here", When(*v.On, now))
+		case v.Off:
+			add(LevelOK, "VPN: switched off")
+		case v.Home:
+			add(LevelOK, "VPN: not needed, this machine is at home")
+		default:
+			add(LevelOK, "VPN: off, the NAS cannot be reached from here")
+		}
+	}
+
 	for _, f := range s.Syncs {
 		l := Line{Folder: f.Local, Level: LevelOK}
 		switch {
@@ -127,6 +144,8 @@ func (s *Status) About(now time.Time) []Line {
 	add := func(f string, a ...any) { out = append(out, Line{Text: fmt.Sprintf(f, a...)}) }
 	switch {
 	case s.Next == nil || s.Stale || s.Unknown:
+	case s.VPN != nil && s.VPN.Waits:
+		add("Next backup: when this machine is home")
 	case s.Next.After(now):
 		add("Next backup: %s", When(*s.Next, now))
 	case s.Unreachable != nil:
