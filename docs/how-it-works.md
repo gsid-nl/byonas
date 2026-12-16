@@ -286,9 +286,10 @@ a file older than three minutes means the service does not run. `byonas-agent tr
 the notification area of the person at the machine, started at login (`/etc/xdg/autostart` on
 Linux, the Run key of the machine on Windows, both written by the service): its colour is the
 worst of the status (green, blue while busy, grey away from home, amber when something waits,
-red when something failed), its menu says it line by line, and it notifies when a backup fails, a
-restore ends, deletes wait to be allowed, both sides changed a file, a sync keeps failing or the
-service is gone. On Windows the tray is `byonas-agent-tray.exe`, a copy of the agent the service
+red when something failed). A click opens its menu, which says it line by line, with the next
+backup, the NAS it talks to and the agent's version below; only "Open the Backups page" goes to
+byonas. It notifies when a backup fails, a restore ends, deletes wait to be allowed, both sides
+changed a file, a sync keeps failing or the service is gone. On Windows the tray is `byonas-agent-tray.exe`, a copy of the agent the service
 makes with its header marked as a windowed program, so no console window opens; when the agent
 updates itself, the tray sees the new version in `status.json` and starts the new copy.
 

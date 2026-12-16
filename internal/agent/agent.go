@@ -348,18 +348,32 @@ func (a *Agent) wakeUp() {
 	}
 }
 
-// due says whether a backup should start: none yet, the last good one is
-// EveryHours old, but not within RetryAfter of a failed one, nor within
-// EveryHours of one byonas stopped ("Back up now" still starts one).
+// due says whether a backup should start.
 func due(now time.Time, s agentproto.Settings, lastGood time.Time, last *agentproto.Run) bool {
+	return !now.Before(nextBackup(s, lastGood, last))
+}
+
+// nextBackup is when a backup should start: at once (the zero time) when
+// there is none yet, else when the last good one is EveryHours old, but not
+// within RetryAfter of a failed one, nor within EveryHours of one byonas
+// stopped ("Back up now" still starts one).
+func nextBackup(s agentproto.Settings, lastGood time.Time, last *agentproto.Run) time.Time {
 	every := time.Duration(max(s.EveryHours, 1)) * time.Hour
-	if last != nil && last.Stopped && now.Sub(last.End) < every {
-		return false
+	var next time.Time
+	if !lastGood.IsZero() {
+		next = lastGood.Add(every)
 	}
-	if last != nil && !last.OK && !last.Stopped && now.Sub(last.End) < RetryAfter {
-		return false
+	if last == nil || last.OK && !last.Stopped {
+		return next
 	}
-	return lastGood.IsZero() || now.Sub(lastGood) >= every
+	wait := RetryAfter
+	if last.Stopped {
+		wait = every
+	}
+	if t := last.End.Add(wait); t.After(next) {
+		next = t
+	}
+	return next
 }
 
 // Run checks in until ctx ends, or until the agent updated itself

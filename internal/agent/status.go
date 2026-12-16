@@ -50,6 +50,8 @@ type Status struct {
 	Progress   *agentproto.Progress `json:"progress,omitempty"`
 	Last       *agentproto.Run      `json:"last,omitempty"`
 	LastGood   *time.Time           `json:"last_good,omitempty"`
+	// Next is when the next backup starts, when byonas can be reached then.
+	Next *time.Time `json:"next,omitempty"`
 	// Restore is the restore that runs, or the last one.
 	Restore *agentproto.RestoreRun `json:"restore,omitempty"`
 	Syncs   []SyncStatus           `json:"syncs,omitempty"`
@@ -84,6 +86,11 @@ func (a *Agent) Status() Status {
 	if !a.cfg.LastGood.IsZero() {
 		t := a.cfg.LastGood
 		s.LastGood = &t
+	}
+	if len(s.Paths) > 0 && a.running == nil {
+		if t := nextBackup(a.cfg.Settings, a.cfg.LastGood, a.cfg.Last); !t.IsZero() {
+			s.Next = &t
+		}
 	}
 	if a.restore != nil {
 		r := *a.restore

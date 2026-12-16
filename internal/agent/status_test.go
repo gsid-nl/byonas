@@ -73,3 +73,30 @@ func TestHeadline(t *testing.T) {
 		t.Errorf("lines %+v", got)
 	}
 }
+
+func TestAbout(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.Local)
+	at := func(d time.Duration) *time.Time { t := now.Add(d); return &t }
+	base := Status{Version: "1.2.3", URL: "https://nas.home", Started: now.Add(-3 * time.Hour), Reached: at(-time.Hour)}
+	for _, c := range []struct {
+		name string
+		set  func(*Status)
+		want []string
+	}{
+		{"well", func(s *Status) { s.Next = at(2 * time.Hour) }, []string{"Next backup: 14:00", "NAS: nas.home, connected", "Agent version 1.2.3, runs since 09:00"}},
+		{"away", func(s *Status) { s.Next, s.Unreachable = at(-time.Minute), at(-time.Hour) },
+			[]string{"Next backup: as soon as byonas can be reached", "NAS: nas.home, last contact 11:00", "Agent version 1.2.3, runs since 09:00"}},
+		{"new", func(s *Status) { s.Reached = nil }, []string{"NAS: nas.home, no contact yet", "Agent version 1.2.3, runs since 09:00"}},
+		{"stale", func(s *Status) { s.Next, s.Stale = at(time.Hour), true }, []string{"NAS: nas.home, last contact 11:00", "Agent version 1.2.3"}},
+	} {
+		s := base
+		c.set(&s)
+		var got []string
+		for _, l := range s.About(now) {
+			got = append(got, l.Text)
+		}
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}

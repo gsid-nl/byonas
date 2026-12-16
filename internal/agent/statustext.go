@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"net/url"
 	"time"
 )
 
@@ -115,6 +116,38 @@ func (s *Status) Lines(now time.Time) []Line {
 			l.Text += fmt.Sprintf(" (%s)", plural(f.Troubles, "file", "files")+" could not be synced, see the Backups page")
 		}
 		out = append(out, l)
+	}
+	return out
+}
+
+// About is what the machine knows of its own agent: the next backup, the NAS
+// it talks to, its version and since when it runs.
+func (s *Status) About(now time.Time) []Line {
+	var out []Line
+	add := func(f string, a ...any) { out = append(out, Line{Text: fmt.Sprintf(f, a...)}) }
+	switch {
+	case s.Next == nil || s.Stale || s.Unknown:
+	case s.Next.After(now):
+		add("Next backup: %s", When(*s.Next, now))
+	case s.Unreachable != nil:
+		add("Next backup: as soon as byonas can be reached")
+	}
+	nas := s.URL
+	if u, err := url.Parse(s.URL); err == nil && u.Host != "" {
+		nas = u.Host
+	}
+	switch {
+	case s.Reached == nil:
+		add("NAS: %s, no contact yet", nas)
+	case s.Unreachable != nil || s.Stale:
+		add("NAS: %s, last contact %s", nas, When(*s.Reached, now))
+	default:
+		add("NAS: %s, connected", nas)
+	}
+	if s.Stale || s.Started.IsZero() {
+		add("Agent version %s", s.Version)
+	} else {
+		add("Agent version %s, runs since %s", s.Version, When(s.Started, now))
 	}
 	return out
 }

@@ -193,11 +193,11 @@ func status(w io.Writer, dirs agent.Dirs, args []string) error {
 		return enc.Encode(s)
 	}
 	now := time.Now()
-	fmt.Fprintf(w, "%s, backs up to %s (agent %s)\n", s.Name, s.URL, s.Version)
+	fmt.Fprintf(w, "%s, backs up to %s\n", s.Name, s.URL)
 	if level, head := s.Headline(now); level == agent.LevelOK {
 		fmt.Fprintln(w, head)
 	}
-	for _, l := range s.Lines(now) {
+	for _, l := range append(s.Lines(now), s.About(now)...) {
 		fmt.Fprintf(w, "  %s\n", l.Text)
 	}
 	return nil

@@ -19,8 +19,10 @@ import (
 
 // The tray icon runs in the session of the person at the machine, started
 // at login. It reads the status.json the service writes, every
-// trayEvery: its colour is the worst of what the status says, its menu
-// says it line by line, and it gives a notification when something goes
+// trayEvery: its colour is the worst of what the status says. A click
+// opens its menu, which says it line by line, with what the machine knows
+// of its own agent, such as its version; only "Open the Backups page"
+// goes to byonas. It gives a notification when something goes
 // wrong or waits for the person. When the service runs a newer version
 // than the tray, the tray starts the new one in its place.
 
@@ -28,6 +30,8 @@ const (
 	trayEvery = 2 * time.Second
 	// trayLines is how many lines of the status the menu shows.
 	trayLines = 16
+	// trayAbout is how many lines Status.About has at most.
+	trayAbout = 3
 	// trayRestarted is set for a tray that a tray started for the version
 	// in it, so it does not start itself again when its version is not
 	// that one after all.
@@ -61,6 +65,7 @@ type trayApp struct {
 	shown  []string
 	header *systray.MenuItem
 	items  []*systray.MenuItem
+	about  []*systray.MenuItem
 
 	// For the notifications: when each was sent, by key; what was seen
 	// at the poll before.
@@ -77,8 +82,8 @@ func (t *trayApp) ready() {
 	t.level = -1
 	t.first = true
 	systray.SetTitle("byonas")
-	t.header = systray.AddMenuItem("byonas", "Open the Backups page")
-	go t.clicks(t.header, -1)
+	t.header = systray.AddMenuItem("byonas", "")
+	t.header.Disable()
 	systray.AddSeparator()
 	for i := range trayLines {
 		it := systray.AddMenuItem("", "")
@@ -87,14 +92,25 @@ func (t *trayApp) ready() {
 		go t.clicks(it, i)
 	}
 	systray.AddSeparator()
+	for range trayAbout {
+		it := systray.AddMenuItem("", "")
+		it.Disable()
+		it.Hide()
+		t.about = append(t.about, it)
+	}
+	systray.AddSeparator()
 	open := systray.AddMenuItem("Open the Backups page", "")
-	go t.clicks(open, -1)
+	go func() {
+		for range open.ClickedCh {
+			t.openBackups()
+		}
+	}()
 	quit := systray.AddMenuItem("Quit", "Hide this icon until the next login")
 	go func() {
 		<-quit.ClickedCh
 		systray.Quit()
 	}()
-	systray.SetOnTapped(t.openBackups)
+	// Without SetOnTapped, a click on the icon opens the menu.
 	go func() {
 		for {
 			t.poll()
@@ -103,20 +119,18 @@ func (t *trayApp) ready() {
 	}()
 }
 
-// clicks: a line about a folder opens it, every other line the Backups
-// page.
+// clicks: a line about a folder opens it; the other lines only say
+// something.
 func (t *trayApp) clicks(it *systray.MenuItem, line int) {
 	for range it.ClickedCh {
 		t.mu.Lock()
 		folder := ""
-		if line >= 0 && line < len(t.lines) {
+		if line < len(t.lines) {
 			folder = t.lines[line].Folder
 		}
 		t.mu.Unlock()
 		if folder != "" {
 			openPath(folder)
-		} else {
-			t.openBackups()
 		}
 	}
 }
@@ -157,13 +171,14 @@ func (t *trayApp) poll() {
 func (t *trayApp) show(s *agent.Status, now time.Time) {
 	var level agent.Level
 	var head string
-	var lines []agent.Line
+	var lines, about []agent.Line
 	if s == nil {
 		level, head = agent.LevelError, "The byonas agent does not run"
 		lines = []agent.Line{{Text: "Start it: " + startHint, Level: agent.LevelError}}
+		about = []agent.Line{{Text: "Agent version " + agent.Version}}
 	} else {
 		level, head = s.Headline(now)
-		lines = s.Lines(now)
+		lines, about = s.Lines(now), s.About(now)
 	}
 	if len(lines) > trayLines {
 		lines = append(lines[:trayLines-1], agent.Line{Text: "More on the Backups page"})
@@ -185,7 +200,7 @@ func (t *trayApp) show(s *agent.Status, now time.Time) {
 	if len(tip) > 120 {
 		tip = tip[:117] + "..."
 	}
-	shown := append([]string{tip}, texts(lines)...)
+	shown := slices.Concat([]string{tip}, texts(lines), []string{""}, texts(about))
 	if slices.Equal(shown, t.shown) {
 		return
 	}
@@ -195,6 +210,19 @@ func (t *trayApp) show(s *agent.Status, now time.Time) {
 	for i, it := range t.items {
 		if i < len(lines) {
 			it.SetTitle(lines[i].Text)
+			if lines[i].Folder != "" {
+				it.Enable()
+			} else {
+				it.Disable()
+			}
+			it.Show()
+		} else {
+			it.Hide()
+		}
+	}
+	for i, it := range t.about {
+		if i < len(about) {
+			it.SetTitle(about[i].Text)
 			it.Show()
 		} else {
 			it.Hide()
