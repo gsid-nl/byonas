@@ -25,6 +25,11 @@ var systemDirs = []string{"/etc", "/root", "/boot", "/usr", "/bin", "/sbin", "/l
 // fullCaps are capabilities that are as good as root on the host.
 var fullCaps = []string{"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "DAC_READ_SEARCH", "BPF"}
 
+// dockerCaps are the capabilities Docker gives every container: adding one,
+// as a file that drops ALL first does, is nothing beyond a normal container.
+var dockerCaps = []string{"AUDIT_WRITE", "CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "MKNOD", "NET_BIND_SERVICE", "NET_RAW",
+	"SETFCAP", "SETGID", "SETPCAP", "SETUID", "SYS_CHROOT"}
+
 // composeService is what byonas reads of a service to say what it may do.
 type composeService struct {
 	Privileged  bool     `yaml:"privileged"`
@@ -93,6 +98,9 @@ func composeAccess(data []byte) []Access {
 		full := false
 		for _, c := range s.CapAdd {
 			c = strings.TrimPrefix(strings.ToUpper(c), "CAP_")
+			if slices.Contains(dockerCaps, c) {
+				continue
+			}
 			caps = append(caps, c)
 			full = full || slices.Contains(fullCaps, c)
 		}

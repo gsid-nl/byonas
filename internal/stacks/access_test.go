@@ -21,6 +21,8 @@ func TestComposeAccess(t *testing.T) {
 		{"services:\n  b:\n    volumes:\n      - /etc\n", ""},
 		{"services:\n  b:\n    pid: host\n", "b full sees and can signal every process on the NAS (pid: host)"},
 		{"services:\n  b:\n    cap_add: [NET_ADMIN]\n", "b note has extra powers: NET_ADMIN"},
+		{"services:\n  b:\n    cap_drop: [ALL]\n    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, cap_setuid]\n", ""},
+		{"services:\n  b:\n    cap_add: [CHOWN, NET_ADMIN]\n", "b note has extra powers: NET_ADMIN"},
 		{"services:\n  b:\n    cap_add: [net_admin, CAP_SYS_ADMIN]\n", "b full has extra powers: NET_ADMIN, SYS_ADMIN"},
 		{"services:\n  b:\n    security_opt: [\"seccomp:unconfined\", \"no-new-privileges:true\"]\n", "b full runs without the kernel's limits on containers (seccomp:unconfined)"},
 		{"services:\n  b:\n    network_mode: host\n", "b note uses the NAS's network directly, not just the ports it publishes"},

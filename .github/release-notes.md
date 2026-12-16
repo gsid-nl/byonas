@@ -7,8 +7,9 @@ byonas is a web control panel for a NAS on plain Debian 13.
   NVIDIA a reservation. System, Graphics names the apps that use each chip.
 - NVIDIA's container toolkit, which Debian does not have, installs with one click from NVIDIA's own
   repository, pinned to the toolkit alone. Docker restarts after it, and so do the apps.
-- Fewer warnings: an HTTPS certificate that is fine and a graphics chip in an app are no longer
-  pointed out. The certificate is when renewing it keeps failing, or in its last week.
+- Fewer warnings: an HTTPS certificate that is fine, a graphics chip in an app and the powers
+  Docker gives every container are no longer pointed out. The certificate is when renewing it
+  keeps failing, or in its last week.
 - A compose file with an empty list in it is no longer rewritten when you only open its form.
 
 ## Install

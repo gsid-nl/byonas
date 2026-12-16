@@ -391,6 +391,9 @@ export interface Access {
 
 const SYSTEM_DIRS = ['/etc', '/root', '/boot', '/usr', '/bin', '/sbin', '/lib', '/lib64', '/var/lib/docker', '/proc', '/sys', '/dev', '/run', '/var/run']
 const FULL_CAPS = ['ALL', 'SYS_ADMIN', 'SYS_MODULE', 'SYS_PTRACE', 'SYS_RAWIO', 'DAC_READ_SEARCH', 'BPF']
+// What Docker gives every container: adding one, as a file that drops ALL
+// first does, is nothing beyond a normal container.
+const DOCKER_CAPS = ['AUDIT_WRITE', 'CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID', 'KILL', 'MKNOD', 'NET_BIND_SERVICE', 'NET_RAW', 'SETFCAP', 'SETGID', 'SETPCAP', 'SETUID', 'SYS_CHROOT']
 const UNCONFINED = ['seccomp:unconfined', 'seccomp=unconfined', 'apparmor:unconfined', 'apparmor=unconfined', 'label:disable', 'label=disable']
 
 // cleanPath is path.Clean for an absolute path.
@@ -440,7 +443,9 @@ export function access(text: string): Access[] {
       else if (SYSTEM_DIRS.some((d) => src === d || src.startsWith(d + '/'))) add(true, `sees the system folder ${src}`)
     }
     if (s.pid === 'host') add(true, 'sees and can signal every process on the NAS (pid: host)')
-    const caps = (Array.isArray(s.cap_add) ? s.cap_add : []).map((c) => String(c).toUpperCase().replace(/^CAP_/, ''))
+    const caps = list(s.cap_add)
+      .map((c) => String(c).toUpperCase().replace(/^CAP_/, ''))
+      .filter((c) => !DOCKER_CAPS.includes(c))
     if (caps.length) add(caps.some((c) => FULL_CAPS.includes(c)), `has extra powers: ${caps.join(', ')}`)
     for (const o of Array.isArray(s.security_opt) ? s.security_opt : []) {
       if (UNCONFINED.includes(String(o))) add(true, `runs without the kernel's limits on containers (${o})`)

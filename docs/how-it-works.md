@@ -63,7 +63,8 @@ settings it does not show stay as they were. Editing a compose file is root on t
 anyone in the docker group: that is why only the admin group can log in. The editor and the Apps
 page say which settings reach beyond the app's own containers: privileged, the Docker socket, system
 folders or `/`, `pid: host`, capabilities such as `SYS_ADMIN` and an unconfined seccomp or AppArmor
-profile can take over the NAS; `network_mode: host`, devices (other than a graphics chip) and other capabilities are noted. Per container byonas shows
+profile can take over the NAS; `network_mode: host`, devices (other than a graphics chip) and other capabilities beyond the ones Docker gives every
+container are noted. Per container byonas shows
 the image's version (its OCI label, else `<NAME>_VERSION` in its environment, else the tag), the
 addresses Traefik or caddy-docker-proxy serve it on (from its labels), memory and CPU (from its
 cgroup, as `docker stats` counts them) and whether the registry has a newer image: byonasd asks
