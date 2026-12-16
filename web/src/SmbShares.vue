@@ -145,8 +145,10 @@ function startEdit(s: SmbShare) {
 
 const usersOf = (f: Form) => (f.who === 'all' ? [] : [...f.picked, ...f.extra.split(/[\s,]+/).filter(Boolean)])
 
-// Accounts a share names that cannot log in to Samba yet.
-const noPassword = (users: string[]) => users.filter((u) => !u.startsWith('@') && !withPassword.value.has(u))
+// Accounts a share names that cannot log in to Samba yet. A group (@, + or &)
+// and one of Samba's variables (%S in [homes]: the folder's own account) are
+// no account.
+const noPassword = (users: string[]) => users.filter((u) => !/^[@+&]|%/.test(u) && !withPassword.value.has(u))
 
 const shared = computed(() => new Set(status.value?.shares.map((s) => s.path)))
 const suggestions = computed(() => folders.value.filter((f) => !shared.value.has(f)))
