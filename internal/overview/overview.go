@@ -491,8 +491,9 @@ func percentUp(part, whole uint64) int {
 	return int((part*100 + whole - 1) / whole)
 }
 
-// certNotes says how long the HTTPS certificate is still valid, and warns
-// when byonasd fails to renew it in time.
+// certNotes warns when byonasd fails to renew the HTTPS certificate in time.
+// It renews 30 days before the end and tries again every day: a certificate
+// that is fine, or a first failure, is nothing to say anything about.
 func certNotes(now time.Time, c *certs.Status) (attention, notes []string) {
 	if c.Host == "" {
 		return nil, nil
@@ -513,7 +514,7 @@ func certNotes(now time.Time, c *certs.Status) (attention, notes []string) {
 		attention = append(attention, "The HTTPS certificate for "+c.Host+" has expired: browsers refuse the page by that name and passkeys stop working."+failed)
 	case days < 7:
 		attention = append(attention, fmt.Sprintf("The HTTPS certificate for %s ends in %d days.%s", c.Host, days, failed))
-	default:
+	case days < 21 && failed != "":
 		notes = append(notes, fmt.Sprintf("The HTTPS certificate for %s is valid for %d more days.%s", c.Host, days, failed))
 	}
 	return attention, notes

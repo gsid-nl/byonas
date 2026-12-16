@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/certs"
 	"github.com/gsid-nl/byonas/internal/hardware"
 	"github.com/gsid-nl/byonas/internal/mdraid"
 	"github.com/gsid-nl/byonas/internal/mounts"
@@ -154,5 +155,33 @@ func TestHotProcessor(t *testing.T) {
 	}
 	if o := Build(Input{Hardware: temp(70)}); hot(o) {
 		t.Errorf("fine: %q", o.Notes)
+	}
+}
+
+// TestCertNotes: a certificate is only worth a line when byonasd has failed
+// to renew it for over a week, and needs attention in its last week.
+func TestCertNotes(t *testing.T) {
+	now := time.Unix(1797400000, 0)
+	failed := &certs.Attempt{Message: "no zone"}
+	for _, tc := range []struct {
+		days      int
+		last      *certs.Attempt
+		att, note string
+	}{
+		{85, &certs.Attempt{OK: true}, "", ""},
+		{25, failed, "", ""},
+		{20, nil, "", ""},
+		{20, failed, "", "valid for 20 more days. Renewing failed: no zone"},
+		{5, nil, "ends in 5 days.", ""},
+		{-2, failed, "has expired", ""},
+	} {
+		c := &certs.Status{Last: tc.last, Cert: &certs.CertInfo{Names: []string{"nas.example.org"},
+			NotAfter: now.Add(time.Duration(tc.days)*24*time.Hour + time.Hour).Unix()}}
+		c.Host = "nas.example.org"
+		att, notes := certNotes(now, c)
+		a, n := strings.Join(att, "|"), strings.Join(notes, "|")
+		if !strings.Contains(a, tc.att) || (tc.att == "") != (a == "") || !strings.Contains(n, tc.note) || (tc.note == "") != (n == "") {
+			t.Errorf("%d days, last %+v: attention %q, notes %q", tc.days, tc.last, a, n)
+		}
 	}
 }
