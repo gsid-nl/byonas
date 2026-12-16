@@ -35,7 +35,8 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 ## Status
 
-0.3.0. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.2.0: packages
+0.3.1. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.3.0: a graphics
+chip for an app with one tick, and NVIDIA's container toolkit with one click. 0.3.0 brought packages
 for arm64 (a Raspberry Pi 4 or 5 with the 64-bit Raspberry Pi OS, or another 64-bit ARM machine
 with Debian 13), and agents that keep trusting the NAS when its certificate is renewed or moves to
 Let's Encrypt. 0.2.0 brought the backup agent for Windows, agents that update themselves, folder

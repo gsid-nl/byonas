@@ -2,14 +2,14 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- Packages for arm64: a Raspberry Pi 4 or 5 with the 64-bit Raspberry Pi OS, or another 64-bit
-  ARM machine with Debian 13. install.sh picks the right one and knows the Pi's kernel headers
-  for ZFS. Tested on an emulated arm64 machine, not yet on a real Pi.
-- The overview names ARM processors and boards, and lists the graphics in an ARM chip, such as
-  a Pi's V3D.
-- The agents keep trusting the NAS when its certificate is renewed or moves to Let's Encrypt:
-  a renewed self-signed certificate keeps its key, and the NAS tells the agents what to trust.
-  An agent of 0.2.0 learns this after it has updated itself; nothing to do by hand.
+- An app gets a graphics chip with one tick in its compose form, to convert video in hardware
+  (Jellyfin, Plex, Immich). For Intel and AMD byonas writes the chip's device and its group, for
+  NVIDIA a reservation. System, Graphics names the apps that use each chip.
+- NVIDIA's container toolkit, which Debian does not have, installs with one click from NVIDIA's own
+  repository, pinned to the toolkit alone. Docker restarts after it, and so do the apps.
+- Fewer warnings: an HTTPS certificate that is fine and a graphics chip in an app are no longer
+  pointed out. The certificate is when renewing it keeps failing, or in its last week.
+- A compose file with an empty list in it is no longer rewritten when you only open its form.
 
 ## Install
 
