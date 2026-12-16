@@ -2,14 +2,16 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- How busy the disks are. The Overview shows the busiest disk, how much of the time programs waited
-  for a disk, and what is read and written, now and over the last hour or day. Disks shows it per
-  disk, with the time a read or write takes. Before, a NAS held up by its disks looked idle, because
-  waiting for a disk counts as idle time of the processor. Measuring does not wake a sleeping disk.
-- A click on the tray icon of the backup agent opens its menu instead of the browser. The menu now
-  also says when the next backup starts, which NAS the agent talks to and whether it is connected,
-  and the version of the agent. "Open the Backups page" still goes to byonas, and
-  `byonas-agent status` prints the same.
+- Security: update soon. Someone who had broken into byonas-web, the part that serves the pages,
+  could have byonasd run code as root, through files byonasd kept in byonas-web's folder. byonasd
+  now keeps them in a folder of its own, `/var/lib/byonasd`, and moves the old ones there at the
+  first start. A change to the network or a WireGuard tunnel that waits to be confirmed during the
+  update is taken back.
+- byonas says when there is a new version, on the System page, on About and on the Overview, and
+  installs it with one button. It looks once a day, and sends nothing about the NAS; System, Updates
+  turns that off. This update is the last one that needs the install command.
+- Releases are signed. byonas installs only a release that is signed with the byonas release key,
+  and so does `install.sh`. The private key is not at GitHub.
 
 ## Install
 
