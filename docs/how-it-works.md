@@ -342,7 +342,10 @@ pins the key too, and every check-in tells it the current fingerprint and key an
 server's certificate for restic (or, once that one is from Let's Encrypt, the name to use), so a
 renewed certificate or a move to Let's Encrypt needs no new pairing.
 `byonas-agent install` pairs: byonas-web makes the machine's account and repository and gives the
-agent a token (kept as a hash in `/var/lib/byonas/agents.json`, with the machine's settings). The
+agent a token (kept as a hash in `/var/lib/byonas/agents.json`, with the machine's settings). With a
+new code it also pairs a machine that was paired before, such as one you removed from the Backups page:
+once the code worked, the new pairing takes the place of the old one, whose config stays beside it as
+`agent.json.old`. Without a code it only installs the agent and keeps the pairing. The
 agent then runs as the systemd service `byonas-agent` (root, Nice=19, idle I/O) with its config in
 `/etc/byonas-agent`. It checks in over HTTPS: it reports its last backup and the progress of a
 running one, and gets its settings back (folders, what to skip, every how many hours, an upload

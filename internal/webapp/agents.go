@@ -607,7 +607,7 @@ func (a *app) backupPair(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, m := range st.Machines {
 		if m.Name == args.Name {
-			writeJSON(w, http.StatusBadRequest, apiError{Error: "There is a machine " + args.Name + " already."})
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "There is a machine " + args.Name + " already: take another name, or remove that one with its backups first."})
 			return
 		}
 	}

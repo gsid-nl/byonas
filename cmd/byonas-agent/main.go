@@ -28,9 +28,10 @@ import (
 const usage = `byonas-agent backs up this machine to a NAS with byonas.
 
   byonas-agent install -url URL -code CODE [-fingerprint SHA256]
-        pair with byonas and run as a system service (as root)
+        pair with byonas and run as a system service (as root); on a machine
+        that is paired already, without -url and -code: only install
   byonas-agent pair -url URL -code CODE [-fingerprint SHA256]
-        only pair: write the config, start nothing
+        only pair: write the config and stop the service, start nothing
   byonas-agent run       check in with byonas and back up when due (the service)
   byonas-agent backup    back up once now, in the foreground
   byonas-agent status [-json]
@@ -63,7 +64,7 @@ func main() {
 	case "install":
 		err = install(ctx, dirs, os.Args[2:])
 	case "pair":
-		_, err = pair(ctx, dirs, os.Args[2:])
+		err = pair(ctx, dirs, os.Args[2:])
 	case "run":
 		err = run(ctx, log, dirs)
 		if errors.Is(err, agent.ErrRestart) {
@@ -93,27 +94,51 @@ func main() {
 	}
 }
 
-func pair(ctx context.Context, dirs agent.Dirs, args []string) (*agent.Config, error) {
+// pair pairs this machine with the code in args. One that is paired already
+// gets the new pairing in place of the old one, but only when the code
+// worked.
+func pair(ctx context.Context, dirs agent.Dirs, args []string) error {
 	fs := flag.NewFlagSet("pair", flag.ExitOnError)
 	url := fs.String("url", "", "byonas's address, such as https://nas.home")
 	code := fs.String("code", "", "the code from the Backups page")
 	fp := fs.String("fingerprint", "", "SHA-256 of the NAS's certificate, when it is self-signed")
 	fs.Parse(args)
 	if *url == "" || *code == "" {
-		return nil, errors.New("give -url and -code, as the Backups page shows them")
+		return errors.New("give -url and -code, as the Backups page shows them")
 	}
-	if _, err := agent.Load(dirs); err == nil {
-		return nil, fmt.Errorf("this machine is paired already (%s): byonas-agent uninstall, and delete that file, to pair it again", filepath.Join(dirs.Config, "agent.json"))
-	}
+	again := agent.Paired(dirs)
 	cfg, err := agent.Pair(ctx, *url, *code, *fp)
 	if err != nil {
-		return nil, err
+		if again {
+			return fmt.Errorf("%w\nThis machine stays paired as it was. To install the agent and keep that, leave -url and -code out", err)
+		}
+		return err
 	}
-	if err := cfg.Save(dirs); err != nil {
-		return nil, err
+	if again {
+		// The running agent could write its old config back.
+		if err := stopAgent(ctx); err != nil {
+			return err
+		}
+	}
+	if err := cfg.Replace(dirs); err != nil {
+		if again {
+			return fmt.Errorf("%w\nThe agent is stopped: byonas-agent install, without -url and -code, starts it again", err)
+		}
+		return err
 	}
 	fmt.Printf("Paired as %s with %s. Backs up: %v.\n", cfg.Name, cfg.URL, cfg.Settings.Paths)
-	return cfg, nil
+	return nil
+}
+
+// pairForInstall pairs when install got a code, or when this machine is
+// not paired yet.
+func pairForInstall(ctx context.Context, dirs agent.Dirs, args []string) error {
+	if len(args) == 0 {
+		if _, err := agent.Load(dirs); err == nil {
+			return nil
+		}
+	}
+	return pair(ctx, dirs, args)
 }
 
 func run(ctx context.Context, log *slog.Logger, dirs agent.Dirs) error {

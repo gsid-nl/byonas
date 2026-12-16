@@ -40,10 +40,8 @@ func install(ctx context.Context, dirs agent.Dirs, args []string) error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("run this in PowerShell as Administrator, so the agent can read every user's files")
 	}
-	if _, err := agent.Load(dirs); err != nil {
-		if _, err := pair(ctx, dirs, args); err != nil {
-			return err
-		}
+	if err := pairForInstall(ctx, dirs, args); err != nil {
+		return err
 	}
 	m, err := mgr.Connect()
 	if err != nil {
@@ -118,6 +116,21 @@ func install(ctx context.Context, dirs agent.Dirs, args []string) error {
 	fmt.Println("byonas-agent runs as a service now (Get-Service byonas-agent). The first backup starts within a minute.")
 	fmt.Println("The tray icon (in the notification area) says how it goes, and starts at every login.")
 	return nil
+}
+
+// stopAgent stops the service, if there is one.
+func stopAgent(context.Context) error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(serviceName)
+	if err != nil {
+		return nil
+	}
+	defer s.Close()
+	return stopService(s)
 }
 
 // stopService stops the service and waits until it has.

@@ -45,10 +45,8 @@ func install(ctx context.Context, dirs agent.Dirs, args []string) error {
 	if _, err := agent.FindRestic(); err != nil {
 		return err
 	}
-	if _, err := agent.Load(dirs); err != nil {
-		if _, err := pair(ctx, dirs, args); err != nil {
-			return err
-		}
+	if err := pairForInstall(ctx, dirs, args); err != nil {
+		return err
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -72,6 +70,17 @@ func install(ctx context.Context, dirs agent.Dirs, args []string) error {
 	fmt.Println("byonas-agent runs as a service now (byonas-agent status says how it goes). The first backup starts within a minute.")
 	if fi, err := os.Stat(filepath.Dir(autostartFile)); err == nil && fi.IsDir() {
 		fmt.Println("The tray icon starts at your next login; to see it now, run byonas-agent tray as yourself.")
+	}
+	return nil
+}
+
+// stopAgent stops the service, if there is one.
+func stopAgent(ctx context.Context) error {
+	if _, err := os.Stat(unitFile); err != nil {
+		return nil
+	}
+	if out, err := exec.CommandContext(ctx, "systemctl", "stop", "byonas-agent.service").CombinedOutput(); err != nil {
+		return fmt.Errorf("systemctl stop byonas-agent: %s", out)
 	}
 	return nil
 }
