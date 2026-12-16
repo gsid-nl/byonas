@@ -35,6 +35,8 @@ on the site; the language can still be changed in the CeeMS editor.
    inotify on both sides, the Folder sync card
 7. Build Your Own NAS: reaching it from outside (draft: 07-reach-the-nas-from-outside.md), the NAS as a
    WireGuard server: why not Headscale, a QR code per device, rules that hold next to Docker's
+8. Build Your Own NAS: searching a share from a Mac (draft: 08-searching-from-a-mac.md), Spotlight search
+   without Elasticsearch: the one request Samba makes, a list in SQLite, fanotify on ZFS
 
 Topic posts, still to write:
 
