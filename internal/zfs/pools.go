@@ -35,3 +35,21 @@ func Attach(ctx context.Context, pool, target, device string) error {
 	_, err := run(ctx, "zpool", "attach", "-f", pool, target, device)
 	return err
 }
+
+// Replace puts device in the place of old, a disk of the pool named by its
+// guid, which zpool takes also when that disk is gone. ZFS copies onto
+// device what belongs there (a resilver) and drops old when that is done;
+// the pool stays in use meanwhile. -f as in CreatePool.
+func Replace(ctx context.Context, pool, old, device string) error {
+	_, err := run(ctx, "zpool", "replace", "-f", "--", pool, old, device)
+	return err
+}
+
+// Clear forgets a pool's error counts and lets a SUSPENDED pool go on once
+// its disks are back. When they are not, it can wait in the kernel without
+// end, where not even SIGKILL reaches it: give it a ctx that is never done,
+// and stop waiting for it instead.
+func Clear(ctx context.Context, pool string) error {
+	_, err := run(ctx, "zpool", "clear", "--", pool)
+	return err
+}

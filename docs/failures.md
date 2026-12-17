@@ -11,8 +11,16 @@ may use `sudo`.
 ## A disk fails
 
 **In a mirror or RAID-Z.** Shares and apps go on. The overview says the pool is DEGRADED, and a mail
-goes out when mail is set up. Check the cable first: when the disk comes back, ZFS brings it up to
-date by itself. Is it really dead, then replace it. byonas has no button for that yet:
+goes out when mail is set up. On Storage, the pool names the disk by model and serial number, so you
+pull out the right one. Check the cable first: when the disk comes back, ZFS brings it up to date by
+itself, and Clear errors makes it forget the errors it counted.
+
+Is the disk really dead, connect a new one and press Replace next to the old one on Storage. Choose
+the new disk (byonas only offers free disks that are large enough) and type its name to confirm.
+ZFS copies onto it what belongs there, a resilver, and the pool shows how far it is and how long it
+still takes. The same button replaces a disk that still works, such as one with SMART warnings or
+one you swap for a bigger one: leave it connected until the resilver is done, so the pool keeps its
+redundancy meanwhile. The same by hand:
 
 ```
 zpool status tank                                  # the name of the failed disk
@@ -22,17 +30,15 @@ sudo zpool replace tank OLD /dev/disk/by-id/NEW
 
 **The only disk of a pool, or more disks than its layout can miss.** ZFS stops the pool: it is
 SUSPENDED. Programs that use it hang until it is back, byonas itself and the other pools go on.
-byonas refuses a scrub or a change of that pool, because those would hang too. Connect the disks
-again and run:
+byonas refuses a scrub or a change of that pool, because those would hang too. Storage lists the
+disks the pool misses and which of them are connected again. Connect them all, then press Resume
+pool. That runs `zpool clear tank`, and the pool goes on where it was.
 
-```
-sudo zpool clear tank
-```
-
-The pool goes on where it was. If that command hangs or fails, restart the NAS with the disks
-connected. A file that was being written at that moment can be damaged: the overview then speaks of
-permanent data errors, and `sudo zpool status -v tank` names the file. Put it back from a snapshot or
-a backup, and run a scrub.
+If ZFS still waits for a disk, byonas stops waiting after 20 seconds and says so; ZFS keeps trying in
+the background, and a second press waits for that. Then restart the NAS with the disks connected. A
+file that was being written at that moment can be damaged: the overview then speaks of permanent
+data errors, and `sudo zpool status -v tank` names the file. Put it back from a snapshot or a
+backup, and run a scrub.
 
 **While a pool is being made.** You get the error from ZFS and there is no half pool. Connect the
 disk and try again. If byonas says a disk is in use by a pool you do not have, erase that disk on the

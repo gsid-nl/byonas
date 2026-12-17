@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { getDisks, getPools, scrub, Unauthorized, type Disk, type Scan, type ZPool } from './api'
-import { ago, bytes } from './format'
+import { clearPool, getDisks, getPools, scrub, Unauthorized, type Disk, type Scan, type Vdev, type ZPool } from './api'
+import { ago, bytes, duration } from './format'
+import { diskOf, identity, leaves, replaceable, troubled } from './pooldisks'
 import { CircleCheck, Plus } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,6 +14,7 @@ import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
 import PoolCreate from './PoolCreate.vue'
 import PoolGrow from './PoolGrow.vue'
+import PoolReplace from './PoolReplace.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
 import { useTab } from './nav'
@@ -29,6 +31,11 @@ const error = ref('')
 const busy = ref('')
 const creating = ref(false)
 const growing = ref('')
+// The disk being replaced: its pool and guid.
+const replacing = ref<{ pool: string; guid: string } | null>(null)
+// The pool a zpool clear runs for, and what it said.
+const clearing = ref('')
+const cleared = ref<Record<string, string>>({})
 
 
 function fail(e: unknown) {
@@ -58,14 +65,41 @@ async function toggleScrub(pool: ZPool, stop: boolean) {
   }
 }
 
+// zpool clear: forget the errors, and let a SUSPENDED pool go on. byonasd
+// answers within 20 s, also when ZFS keeps waiting for the disks.
+async function clear(pool: ZPool) {
+  clearing.value = pool.name
+  cleared.value = { ...cleared.value, [pool.name]: '' }
+  try {
+    await clearPool(pool.name)
+    await load()
+  } catch (e) {
+    if (e instanceof Unauthorized) emit('unauthorized')
+    else cleared.value = { ...cleared.value, [pool.name]: (e as Error).message }
+  } finally {
+    clearing.value = ''
+  }
+}
+
 const running = (s?: Scan) => s?.state === 'SCANNING'
 const usedPercent = (p: ZPool) => (p.size ? Math.floor((p.alloc * 100) / p.size) : 0)
-const progress = (s: Scan) => (s.to_examine ? Math.floor((s.examined * 100) / s.to_examine) : 0)
+// As zpool counts it: what has been issued (read and checked, or written)
+// of what is to be examined.
+const done = (s: Scan) => s.issued || s.examined
+const progress = (s: Scan) => (s.to_examine ? Math.min(100, Math.floor((done(s) * 100) / s.to_examine)) : 0)
+
+// left estimates the time to go from the pace since this pass started.
+function left(s: Scan): string {
+  const spent = Date.now() / 1000 - (s.pass_start || s.start)
+  const d = done(s)
+  if (s.paused || spent < 30 || !d || d >= s.to_examine) return ''
+  return `, about ${duration(((s.to_examine - d) * spent) / d)} to go`
+}
 
 function scanText(s?: Scan): string {
   if (!s) return 'Never scrubbed.'
   const what = s.function === 'RESILVER' ? 'Resilver' : 'Scrub'
-  if (s.state === 'SCANNING') return `${what} running: ${progress(s)}% done${s.paused ? ' (paused)' : ''}.`
+  if (s.state === 'SCANNING') return `${what} running: ${progress(s)}% done${s.paused ? ' (paused)' : left(s)}.`
   if (s.state === 'CANCELED') return `${what} stopped ${ago(s.end || s.start)}.`
   const found = s.errors ? `found ${s.errors} errors` : 'no errors'
   return `${what} finished ${ago(s.end)}, ${found}.`
@@ -82,9 +116,21 @@ function loadDisks() {
 function changed() {
   creating.value = false
   growing.value = ''
+  replacing.value = null
   load()
   loadDisks()
 }
+
+function startReplace(p: ZPool, v: Vdev) {
+  growing.value = ''
+  replacing.value = { pool: p.name, guid: v.guid ?? '' }
+}
+
+const guids = (p: ZPool) => (p.health === 'SUSPENDED' ? [] : replaceable(p.vdevs).flatMap((v) => (v.guid ? [v.guid] : [])))
+// The disks of a SUSPENDED pool, each connected or not: ZFS itself may
+// still call a disk that is gone ONLINE.
+const members = (p: ZPool) => leaves(p.vdevs).filter((v) => v.type === 'disk')
+const backAgain = (v: Vdev) => !!diskOf(v, disks.value)
 
 const tab = useTab('storage', ['pools', 'datasets'] as const)
 
@@ -130,15 +176,49 @@ onMounted(loadDisks)
           </CardTitle>
           <CardAction class="flex items-center gap-3">
             <span class="text-sm whitespace-nowrap text-muted-foreground">{{ bytes(p.free) }} free</span>
-            <Button v-if="growing !== p.name" variant="outline" size="sm" @click="growing = p.name"><Plus />Add disks</Button>
+            <Button v-if="growing !== p.name" variant="outline" size="sm" @click="(growing = p.name), (replacing = null)"><Plus />Add disks</Button>
           </CardAction>
         </CardHeader>
         <PoolGrow v-if="growing === p.name" :pool="p" :disks="disks" @done="changed" @cancel="growing = ''" @unauthorized="emit('unauthorized')" />
+        <PoolReplace
+          v-if="replacing?.pool === p.name"
+          :key="replacing.guid"
+          :pool="p"
+          :disks="disks"
+          :old="replacing.guid"
+          @done="changed"
+          @cancel="replacing = null"
+          @unauthorized="emit('unauthorized')"
+        />
         <CardContent class="grid gap-4 pt-4">
           <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
           <p v-if="p.layout">{{ p.layout }}</p>
 
-          <Notice v-if="p.message" kind="warn">{{ p.message }} <template v-if="p.action">{{ p.action }}</template></Notice>
+          <Notice v-if="p.health === 'SUSPENDED'" kind="bad">
+            <div class="grid gap-2">
+              <p>
+                ZFS stopped this pool because it lost more disks than it can miss. What uses it waits. Connect the disks again, then resume the pool: it goes
+                on where it was.
+              </p>
+              <ul class="grid gap-1">
+                <li v-for="v in members(p)" :key="v.guid ?? v.name">
+                  <strong>{{ backAgain(v) ? 'Connected' : 'Missing' }}:</strong>
+                  {{ identity(v, disks) || (v.path ?? v.name).split('/').pop() }}<template v-if="backAgain(v)"> (disk {{ diskOf(v, disks)?.name }})</template>
+                </li>
+              </ul>
+              <div class="flex flex-wrap items-center gap-3">
+                <Button size="sm" :disabled="clearing === p.name" @click="clear(p)">{{ clearing === p.name ? 'Waiting for ZFS…' : 'Resume pool' }}</Button>
+                <span v-if="clearing === p.name" class="text-sm">This takes up to 20 seconds.</span>
+              </div>
+              <p v-if="cleared[p.name]">{{ cleared[p.name] }}</p>
+            </div>
+          </Notice>
+          <Notice v-else-if="p.message" kind="warn">{{ p.message }} <template v-if="p.action">{{ p.action }}</template></Notice>
+          <div v-if="p.health !== 'SUSPENDED' && troubled(p.vdevs)" class="flex flex-wrap items-center justify-between gap-3">
+            <span class="text-sm">Once the cause is gone, such as a loose cable or a disk that is back, ZFS can forget the errors and try the disks again.</span>
+            <Button variant="outline" size="sm" :disabled="clearing === p.name" @click="clear(p)">{{ clearing === p.name ? 'Working…' : 'Clear errors' }}</Button>
+            <p v-if="cleared[p.name]" class="text-sm text-bad">{{ cleared[p.name] }}</p>
+          </div>
           <Notice v-if="p.errors" kind="bad">
             Permanent data errors: <code class="font-mono text-xs">zpool status -v {{ p.name }}</code> lists the damaged files.
           </Notice>
@@ -161,7 +241,7 @@ onMounted(loadDisks)
 
           <div class="grid gap-2">
             <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Made of</h3>
-            <VdevTree :vdevs="p.vdevs" :disks="disks" />
+            <VdevTree :vdevs="p.vdevs" :disks="disks" :replace="guids(p)" @replace="(v) => startReplace(p, v)" />
           </div>
         </CardContent>
       </Card>

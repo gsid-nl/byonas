@@ -336,7 +336,7 @@ func (o *Overview) addPools(pools []zfs.Pool, datasets []zfs.Dataset, err error,
 				msg += " " + p.Message
 			}
 			if p.Health == zfs.Suspended {
-				msg += fmt.Sprintf(" ZFS stopped writing to it, and apps that use it hang. Connect its disks again, then run: zpool clear %s.", p.Name)
+				msg += " ZFS stopped writing to it, and apps that use it hang. Connect its disks again, then resume it on Storage."
 			}
 			o.Attention = append(o.Attention, msg)
 		}

@@ -1,0 +1,59 @@
+import type { Disk, Vdev } from './api'
+
+// The disks of a pool as people know them: by kernel name while connected,
+// and by model and serial number always, so that the right one is pulled out.
+
+// diskOf finds the disk a leaf sits on: zpool names it by its stable id
+// (ata-..., nvme-..., with -partN when it is a partition) or by its kernel
+// name (sda, sda1). Undefined when the disk is not connected.
+export function diskOf(v: Vdev, disks?: Disk[]): Disk | undefined {
+  if (v.children?.length) return undefined
+  const base = (v.path ?? v.name).split('/').pop() ?? ''
+  const id = base.replace(/-part\d+$/, '')
+  return disks?.find((d) => d.id === id || d.name === base || d.used_by.some((u) => u.device === base))
+}
+
+// fromId reads model and serial number from a /dev/disk/by-id name, which
+// is all there is to go on once a disk is gone: ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1234567
+// is model WDC WD40EFRX-68N32N0, serial WD-WCC7K1234567. wwn- and eui. names
+// hold neither.
+export function fromId(path?: string): { model: string; serial: string } | undefined {
+  const base = (path ?? '').split('/').pop()?.replace(/-part\d+$/, '') ?? ''
+  const m = /^(?:ata|nvme|scsi-[0-9A-Z]*ATA|scsi-SATA|usb)-(.+)_([^_]+)$/.exec(base)
+  if (!m || m[1].startsWith('eui.')) return undefined
+  return { model: m[1].replace(/_/g, ' '), serial: m[2].replace(/-\d+:\d+$/, '') }
+}
+
+// identity is a leaf's model and serial number in words, from the disk
+// itself when it is there, from its by-id name otherwise.
+export function identity(v: Vdev, disks?: Disk[]): string {
+  const d = diskOf(v, disks)
+  const m = d?.model || d?.serial ? { model: d.model ?? '', serial: d.serial ?? '' } : fromId(v.path)
+  if (!m) return ''
+  return [m.model, m.serial && `serial ${m.serial}`].filter(Boolean).join(', ')
+}
+
+// gone: the leaf's disk is not connected (or not answering). zpool status
+// -j says CANT_OPEN where its text says UNAVAIL.
+export const gone = (v: Vdev) => ['UNAVAIL', 'CANT_OPEN', 'REMOVED', 'FAULTED'].includes(v.state ?? '')
+
+// replaceable returns the disks of a pool that can be replaced: those in
+// its data groups and logs that are not being replaced already. Cache and
+// spare devices are removed and added instead. byonasd checks it again.
+export function replaceable(vdevs: Vdev[], top = true): Vdev[] {
+  const out: Vdev[] = []
+  for (const v of vdevs) {
+    if (top && (v.type === 'cache' || v.type === 'spares')) continue
+    if (v.type === 'replacing') continue
+    if (v.children?.length) out.push(...replaceable(v.children, false))
+    else if (v.guid) out.push(v)
+  }
+  return out
+}
+
+// leaves are all disks of a pool, in groups or not.
+export const leaves = (vdevs: Vdev[]): Vdev[] => vdevs.flatMap((v) => (v.children?.length ? leaves(v.children) : [v]))
+
+// troubled: a disk of the pool counted errors or dropped out, which zpool
+// clear forgets once the cause is gone.
+export const troubled = (vdevs: Vdev[]) => leaves(vdevs).some((v) => gone(v) || v.read_errors + v.write_errors + v.checksum_errors > 0)

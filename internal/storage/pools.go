@@ -65,6 +65,19 @@ func devicePath(d disks.Disk) string {
 // freeDisks returns the named disks as zpool should see them, after
 // checking that each exists, is named once and is not in use.
 func (a *Actions) freeDisks(ctx context.Context, names []string) ([]string, error) {
+	found, err := a.findFree(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, len(found))
+	for i, d := range found {
+		paths[i] = devicePath(d)
+	}
+	return paths, nil
+}
+
+// findFree is freeDisks, returning the disks themselves.
+func (a *Actions) findFree(ctx context.Context, names []string) ([]disks.Disk, error) {
 	if len(names) == 0 {
 		return nil, rpc.BadRequest("choose at least one disk")
 	}
@@ -72,7 +85,7 @@ func (a *Actions) freeDisks(ctx context.Context, names []string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	var paths []string
+	var found []disks.Disk
 	for i, n := range names {
 		if slices.Contains(names[:i], n) {
 			return nil, rpc.BadRequest("%s is named twice", n)
@@ -85,9 +98,9 @@ func (a *Actions) freeDisks(ctx context.Context, names []string) ([]string, erro
 			u := all[j].UsedBy[0]
 			return nil, rpc.BadRequest("%s is in use (%s %s on %s): byonas only uses disks nothing else uses", n, u.Kind, u.Name, u.Device)
 		}
-		paths = append(paths, devicePath(all[j]))
+		found = append(found, all[j])
 	}
-	return paths, nil
+	return found, nil
 }
 
 // HandleCreatePool is pools.create.

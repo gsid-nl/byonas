@@ -82,3 +82,32 @@ func TestStatusTank(t *testing.T) {
 		t.Errorf("vdevs %+v", s.Vdevs)
 	}
 }
+
+// status-removed.json: tank with its second SATA disk pulled out (deleted
+// from the kernel); status-suspended.json: solo, a pool of one disk, after
+// that disk was pulled out during a write. The disks keep their guid and
+// the size a replacement needs. The JSON names states by their kernel name:
+// CANT_OPEN is what zpool status shows as UNAVAIL. (A minute later the same
+// pool called its missing disk ONLINE again.)
+func TestStatusDiskGone(t *testing.T) {
+	read := func(file, pool string) Status {
+		b, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := parseStatus(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st[pool]
+	}
+	gone := read("status-removed.json", "tank").Vdevs[0].Children[1]
+	if gone.State != "REMOVED" || gone.GUID != "9387467440965560729" || gone.ReplaceSize != 2017984512 ||
+		gone.Path != "/dev/disk/by-id/ata-QEMU_HARDDISK_BYOSATA2-part1" {
+		t.Errorf("removed disk %+v", gone)
+	}
+	solo := read("status-suspended.json", "solo")
+	if len(solo.Vdevs) != 1 || solo.Vdevs[0].GUID != "12006687503720969561" || solo.Vdevs[0].State != "CANT_OPEN" {
+		t.Errorf("suspended pool %+v", solo.Vdevs)
+	}
+}

@@ -205,6 +205,8 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("pools.scrub", storageActions.HandleScrub)
 	srv.Handle("pools.create", storageActions.HandleCreatePool)
 	srv.Handle("pools.grow", storageActions.HandleGrowPool)
+	srv.Handle("pools.replace", storageActions.HandleReplace)
+	srv.Handle("pools.clear", storageActions.HandleClear)
 	srv.Handle("datasets.list", storageActions.HandleListDatasets)
 	srv.Handle("datasets.create", storageActions.HandleCreate)
 	srv.Handle("datasets.set", storageActions.HandleSet)

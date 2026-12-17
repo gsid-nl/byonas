@@ -20,6 +20,9 @@ export interface Scan {
   to_examine: number
   errors: number
   paused: boolean
+  // What zpool's "% done" counts, since pass_start (unix seconds).
+  issued: number
+  pass_start: number
 }
 
 export interface Vdev {
@@ -30,6 +33,10 @@ export interface Vdev {
   write_errors: number
   checksum_errors: number
   path?: string
+  // Names a disk for zpool also once it is gone.
+  guid?: string
+  // How large a disk that replaces this one must be at least, in bytes.
+  replace_size?: number
   children?: Vdev[]
 }
 
@@ -301,6 +308,10 @@ export const growPool = (pool: string, how: string, disks: string[], target = ''
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/grow`, { how, disks, target })
 export const scrub = (pool: string, stop = false) =>
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/scrub`, { stop })
+export const replaceDisk = (pool: string, old: string, disk: string, confirm: string) =>
+  request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/replace`, { old, disk, confirm })
+// clearPool is zpool clear: forget the errors, and go on after SUSPENDED.
+export const clearPool = (pool: string) => request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/clear`, {})
 
 export interface Prop {
   value: string

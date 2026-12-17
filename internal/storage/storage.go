@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -34,6 +36,8 @@ type ZFS interface {
 	CreatePool(ctx context.Context, name string, props, fsProps map[string]string, vdevs []string) error
 	AddVdevs(ctx context.Context, pool string, vdevs []string) error
 	Attach(ctx context.Context, pool, target, device string) error
+	Replace(ctx context.Context, pool, old, device string) error
+	Clear(ctx context.Context, pool string) error
 }
 
 type system struct{}
@@ -68,6 +72,10 @@ func (system) AddVdevs(ctx context.Context, pool string, vdevs []string) error {
 func (system) Attach(ctx context.Context, pool, target, device string) error {
 	return zfs.Attach(ctx, pool, target, device)
 }
+func (system) Replace(ctx context.Context, pool, old, device string) error {
+	return zfs.Replace(ctx, pool, old, device)
+}
+func (system) Clear(ctx context.Context, pool string) error { return zfs.Clear(ctx, pool) }
 
 // Actions are the storage actions, for rpc.Server.Handle.
 type Actions struct {
@@ -75,6 +83,12 @@ type Actions struct {
 	ZFS ZFS
 	// Disks lists the disks with their uses, read at the moment of asking.
 	Disks func(ctx context.Context) ([]disks.Disk, error)
+
+	// clearing holds the pools a zpool clear still runs for; clearWait is
+	// how long pools.clear waits for one, clearLimit when 0.
+	mu        sync.Mutex
+	clearing  map[string]bool
+	clearWait time.Duration
 }
 
 // New returns Actions backed by the zpool and zfs commands.
@@ -108,7 +122,7 @@ func (a *Actions) pool(ctx context.Context, name string) error {
 // without end, and nothing can stop it.
 func working(p zfs.Pool) error {
 	if p.Health == zfs.Suspended {
-		return rpc.BadRequest("pool %s is suspended, because it lost its disks: connect them again, then run zpool clear %s", p.Name, p.Name)
+		return rpc.BadRequest("pool %s is suspended, because it lost its disks: connect them again, then resume the pool", p.Name)
 	}
 	return nil
 }

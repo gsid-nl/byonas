@@ -45,7 +45,7 @@ func TestBuild(t *testing.T) {
 			[]string{"Pool apps is full: nothing can be written to it, and no snapshot made. Remove snapshots you can miss first: what is in one stays on the disks, also after you delete the file."},
 			[]string{"No dataset has automatic snapshots. A schedule on a pool covers every dataset in it."}},
 		{"suspended pool", Input{Pools: []zfs.Pool{{Name: "apps", Size: 100, Alloc: 10, Health: "SUSPENDED", Status: scrubbed}}}, false,
-			[]string{"Pool apps is SUSPENDED. ZFS stopped writing to it, and apps that use it hang. Connect its disks again, then run: zpool clear apps."}, []string{}},
+			[]string{"Pool apps is SUSPENDED. ZFS stopped writing to it, and apps that use it hang. Connect its disks again, then resume it on Storage."}, []string{}},
 		{"degraded with zpool's message", Input{Pools: []zfs.Pool{{Name: "apps", Health: "DEGRADED", Status: zfs.Status{Scan: scrubbed.Scan, Message: "One or more devices has been taken offline."}}}}, false,
 			[]string{"Pool apps is DEGRADED. One or more devices has been taken offline."}, []string{}},
 		{"nearly full pool", Input{Pools: []zfs.Pool{healthy, {Name: "apps", Size: 100, Alloc: 85, Health: "ONLINE", Status: scrubbed}}}, false,

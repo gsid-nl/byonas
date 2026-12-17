@@ -19,6 +19,10 @@ import (
 type fakeZFS struct {
 	did   []string
 	pools []zfs.Pool // tank when nil
+	// hang, when set, keeps Clear waiting until it is closed; Clear
+	// returns clearErr.
+	hang     chan struct{}
+	clearErr error
 }
 
 func (f *fakeZFS) ListPools(context.Context) ([]zfs.Pool, error) {
@@ -38,6 +42,16 @@ func (f *fakeZFS) AddVdevs(_ context.Context, pool string, vdevs []string) error
 func (f *fakeZFS) Attach(_ context.Context, pool, target, device string) error {
 	f.did = append(f.did, fmt.Sprintf("attach %s %s %s", pool, target, device))
 	return nil
+}
+func (f *fakeZFS) Replace(_ context.Context, pool, old, device string) error {
+	f.did = append(f.did, fmt.Sprintf("replace %s %s %s", pool, old, device))
+	return nil
+}
+func (f *fakeZFS) Clear(_ context.Context, pool string) error {
+	if f.hang != nil {
+		<-f.hang
+	}
+	return f.clearErr
 }
 func (f *fakeZFS) ListDatasets(context.Context) ([]zfs.Dataset, error) {
 	return []zfs.Dataset{{Name: "tank", Type: "filesystem"}, {Name: "tank/media", Type: "filesystem"}, {Name: "tank/vol", Type: "volume"}}, nil
@@ -156,7 +170,7 @@ func TestSuspended(t *testing.T) {
 			return err
 		}(),
 	} {
-		if !badRequest(err) || !strings.Contains(err.Error(), "zpool clear tank") || len(f.did) > 0 {
+		if !badRequest(err) || !strings.Contains(err.Error(), "resume the pool") || len(f.did) > 0 {
 			t.Errorf("%s: %v, did %v", name, err, f.did)
 		}
 	}

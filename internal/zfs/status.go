@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -18,6 +19,10 @@ type Scan struct {
 	ToExamine uint64 `json:"to_examine"`
 	Errors    uint64 `json:"errors"`
 	Paused    bool   `json:"paused"`
+	// Issued is how much of ToExamine has been read and checked or
+	// written: what zpool's "% done" counts, since PassStart.
+	Issued    uint64 `json:"issued"`
+	PassStart int64  `json:"pass_start"` // unix seconds
 }
 
 // Vdev is one node of a pool's layout: a mirror or raidz group, or a disk.
@@ -29,8 +34,15 @@ type Vdev struct {
 	Write    uint64 `json:"write_errors"`
 	Checksum uint64 `json:"checksum_errors"`
 	// Path is a disk's or file's device path, e.g. /dev/disk/by-id/...-part1.
-	Path     string `json:"path,omitempty"`
-	Children []Vdev `json:"children,omitempty"`
+	// A disk that is gone keeps the path it had, and is named by its guid.
+	Path string `json:"path,omitempty"`
+	// GUID names a vdev for zpool also when its disk is gone. A string,
+	// because it does not fit in a JavaScript number.
+	GUID string `json:"guid,omitempty"`
+	// ReplaceSize is how large a disk that replaces this one must be at
+	// least, in bytes.
+	ReplaceSize uint64 `json:"replace_size,omitempty"`
+	Children    []Vdev `json:"children,omitempty"`
 }
 
 // Status is the part of `zpool status` byonas uses.
@@ -63,6 +75,8 @@ type rawVdev struct {
 	Write    uint64          `json:"write_errors"`
 	Checksum uint64          `json:"checksum_errors"`
 	Path     string          `json:"path"`
+	GUID     uint64          `json:"guid"`
+	RepSize  uint64          `json:"rep_dev_size"`
 	Vdevs    json.RawMessage `json:"vdevs"`
 }
 
@@ -84,6 +98,8 @@ type rawPool struct {
 		Examined  uint64 `json:"examined"`
 		Errors    uint64 `json:"errors"`
 		Pause     int64  `json:"scrub_pause"`
+		Issued    uint64 `json:"issued"`
+		PassStart int64  `json:"pass_start"`
 	} `json:"scan_stats"`
 }
 
@@ -101,7 +117,7 @@ func parseStatus(out []byte) (map[string]Status, error) {
 			s.Scan = &Scan{
 				Function: p.Scan.Function, State: p.Scan.State, Start: p.Scan.Start, End: p.Scan.End,
 				Examined: p.Scan.Examined, ToExamine: p.Scan.ToExamine, Errors: p.Scan.Errors,
-				Paused: p.Scan.Pause != 0,
+				Paused: p.Scan.Pause != 0, Issued: p.Scan.Issued, PassStart: p.Scan.PassStart,
 			}
 		}
 		// vdevs holds one root vdev named after the pool; its children are
@@ -151,7 +167,12 @@ func vdevList(raw json.RawMessage) ([]Vdev, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Vdev{Name: r.Name, Type: r.Type, State: r.State, Read: r.Read, Write: r.Write, Checksum: r.Checksum, Path: r.Path, Children: children})
+		v := Vdev{Name: r.Name, Type: r.Type, State: r.State, Read: r.Read, Write: r.Write, Checksum: r.Checksum, Path: r.Path,
+			ReplaceSize: r.RepSize, Children: children}
+		if r.GUID != 0 {
+			v.GUID = strconv.FormatUint(r.GUID, 10)
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }
