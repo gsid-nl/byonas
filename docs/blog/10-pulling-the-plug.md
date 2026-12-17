@@ -1,5 +1,5 @@
 Notes (not published): tenth post, about the failure tests of 2026-12-16 (card "Faaltests"). The repairs
-are in 0.5.1: publish after that release is out, because the post names a fault in 0.5.0 that empties the
+are in 0.5.1, replacing a disk in 0.6.0: publish once 0.6.0 is out, because the post names a fault in 0.5.0 that empties the
 Samba settings on a full system disk. All of it was done on a virtual machine, not on the real
 NAS. The cases and how to recover are in docs/failures.md. First person singular, English, about 900
 words. Screenshot to make: the overview with a full pool.
@@ -65,7 +65,7 @@ A mirror that loses a disk went as it should. The overview turned red, everythin
 
 With a pool on a single disk, ZFS stops everything and waits for the disk to come back. The rest of byonas kept working, but when I asked for a check of that pool, the page waited too. Forever. Now it refuses, and tells you to connect the disk and which command to run.
 
-There I also found something that's simply missing: byonas can tell you a disk is broken, but it can't replace one for you. For that you still need the command line. It's on the list.
+There I also found something that was simply missing: byonas could tell you a disk was broken, but it couldn't replace one for you. That came next. Since 0.6.0, Storage names the broken disk by model and serial number, so you pull out the right one, and a Replace button puts a new disk in its place.
 
 ## And byonas itself
 

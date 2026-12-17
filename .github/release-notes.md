@@ -2,27 +2,23 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-Update soon: 0.5.0 and older could lose your Samba settings. With a completely full system disk, saving
-a share emptied `smb.conf` and said it had worked. A full disk now gives an error, and you keep the
-settings you had. The network settings had the same fault.
+- When a disk fails, Storage names it by model and serial number, so you pull out the right one, and
+  Replace puts a new disk in its place. ZFS copies onto it what belongs there, and the pool shows how
+  far it is and how long it still takes. Replace also swaps a disk that still works (one with SMART
+  warnings, or a small one for a bigger one), and a cache or spare disk.
+- A pool that lost its disks (SUSPENDED) lists which of them are connected again, and Resume pool lets
+  it go on once they all are. Clear errors makes a pool forget the errors it counted once the cause is
+  gone.
+- [When something breaks](https://github.com/gsid-nl/byonas/blob/main/docs/failures.md) describes these
+  buttons, with the commands that do the same by hand.
 
-- A laptop that backs up to the NAS finds its own way home: on the VPN page, Add device lists the
-  machines with a byonas agent, and one click gives one access. It turns the VPN on when it is away and
-  off when it is home, on Linux (with NetworkManager) and Windows. Its tray icon has a switch for it.
-- The name of your house can follow its internet address (dynamic DNS), for a domain at ClouDNS. Turn it
-  on on the VPN page.
-- The update button works again after an update that was cut off, by a power cut for example.
-- A pool with no room left is called full, and the overview says what to remove first. A pool that lost
-  its disks no longer keeps a scrub waiting forever: byonas says how to get it going again.
-- A machine you removed from the Backups page can be paired again with a new code.
-- [When something breaks](https://github.com/gsid-nl/byonas/blob/main/docs/failures.md): what byonas does
-  when a disk, the power or an update fails, and how to recover.
+Replacing was tested on virtual machines, with disks pulled out and faulted on purpose, not yet with a
+disk that really died. If it does not work for you, [tell me](https://github.com/gsid-nl/byonas/issues).
 
-The VPN of the agent was tested on virtual machines, not yet on a laptop in a real hotel. If it does not
-find its way home, [tell me](https://github.com/gsid-nl/byonas/issues).
-
-New in 0.5.0, if you skipped it: searching a share from a Mac. See [the notes of
-0.5.0](https://github.com/gsid-nl/byonas/releases/tag/0.5.0).
+Coming from 0.5.0 or older? Update soon: those could lose your Samba settings. With a completely full
+system disk, saving a share emptied `smb.conf` and said it had worked. 0.5.1 fixed that, and brought a
+laptop that turns the VPN on by itself when it is away from home. See [the notes of
+0.5.1](https://github.com/gsid-nl/byonas/releases/tag/0.5.1).
 
 Coming from a version before 0.3.4? Update soon: 0.3.4 closed a security hole, and this version has
 that fix too. What it was is in [the notes of

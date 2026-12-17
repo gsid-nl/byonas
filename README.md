@@ -40,10 +40,12 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 ## Status
 
-0.5.1. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.5.0: a laptop with
-the byonas agent turns the VPN on by itself when it is away, the name of the house can follow its
-internet address, and what went wrong when disks, the power and updates failed in a day of tests is
-repaired, such as a full system disk that emptied `smb.conf`. 0.5.0 brought the search field of the
+0.6.0. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.5.1: when a disk
+fails, byonas names it by model and serial number and puts a new one in its place (also a disk that
+still works, or a cache or spare disk), and a pool that lost its disks goes on once they are back. 0.5.1
+brought a laptop with the byonas agent that turns the VPN on by itself when it is away, the name of the
+house following its internet address, and repairs for what went wrong when disks, the power and updates
+failed in a day of tests, such as a full system disk that emptied `smb.conf`. 0.5.0 brought the search field of the
 Finder on a Mac, answered by the NAS per SMB share (tested with Samba's own search client, not yet with
 a real Mac). 0.4.1 brought the steps per device for the VPN, and a Linux
 desktop set up with one command. 0.4.0 brought the NAS as a WireGuard server, so that your phone and
