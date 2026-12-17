@@ -15,6 +15,8 @@ on the site; the language can still be changed in the CeeMS editor.
 - Every step worth reading about gets a post, including what went wrong.
 - No internal IP addresses, customer hostnames or passwords in a post.
 - Every post has a card on the byonas board: draft in Review, Done once published.
+- A finished draft goes into CeeMS as an unpublished article straight away, and Guido is told in so many
+  words that it waits there for review. A draft only in this folder is a draft nobody knows about.
 
 ## Series
 
@@ -30,16 +32,19 @@ on the site; the language can still be changed in the CeeMS editor.
 5. Build Your Own NAS: installing byonas, on a new machine or the one you have (draft:
    05-installing-byonas.md, live as byonas-installing), Debian 13 with ZFS on a new machine, or
    an existing Debian 13 or TrueNAS SCALE machine with its pools and apps
-6. Build Your Own NAS: keeping a folder in sync with the NAS (draft: 06-folder-sync.md), byonas's
+6. Build Your Own NAS: keeping a folder in sync with the NAS (draft: 06-folder-sync.md, unpublished in CeeMS as byonas-folder-sync), byonas's
    own two-way sync in the agent: three-way compare with an archive, trash and delete guard,
    inotify on both sides, the Folder sync card
-7. Build Your Own NAS: reaching it from outside (draft: 07-reach-the-nas-from-outside.md), the NAS as a
+7. Build Your Own NAS: reaching it from outside (draft: 07-reach-the-nas-from-outside.md, unpublished in CeeMS as
+   byonas-reaching-it-from-outside), the NAS as a
    WireGuard server: why not Headscale, a QR code per device, rules that hold next to Docker's
-8. Build Your Own NAS: searching a share from a Mac (draft: 08-searching-from-a-mac.md), Spotlight search
+8. Build Your Own NAS: searching a share from a Mac (draft: 08-searching-from-a-mac.md, unpublished in CeeMS as
+   byonas-searching-from-a-mac), Spotlight search
    without Elasticsearch: the one request Samba makes, a list in SQLite, fanotify on ZFS
-9. Build Your Own NAS: a laptop that finds its way home (draft: 09-a-laptop-that-finds-its-way-home.md),
+9. Build Your Own NAS: a laptop that finds its way home (draft: 09-a-laptop-that-finds-its-way-home.md, unpublished in
+   CeeMS as byonas-a-laptop-that-finds-its-way-home),
    the VPN in byonas-agent: one button on the NAS, knowing when you are home, trying before turning on
-10. Build Your Own NAS: pulling the plug (draft: 10-pulling-the-plug.md), the failure tests: full disks,
+10. Build Your Own NAS: pulling the plug (draft: 10-pulling-the-plug.md, unpublished in CeeMS as byonas-pulling-the-plug), the failure tests: full disks,
     power cuts during a network change and an update, pulled disks, and the save that emptied smb.conf
 
 Topic posts, still to write:
