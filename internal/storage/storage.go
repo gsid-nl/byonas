@@ -37,6 +37,7 @@ type ZFS interface {
 	AddVdevs(ctx context.Context, pool string, vdevs []string) error
 	Attach(ctx context.Context, pool, target, device string) error
 	Replace(ctx context.Context, pool, old, device string) error
+	Remove(ctx context.Context, pool, device string) error
 	Clear(ctx context.Context, pool string) error
 }
 
@@ -74,6 +75,9 @@ func (system) Attach(ctx context.Context, pool, target, device string) error {
 }
 func (system) Replace(ctx context.Context, pool, old, device string) error {
 	return zfs.Replace(ctx, pool, old, device)
+}
+func (system) Remove(ctx context.Context, pool, device string) error {
+	return zfs.Remove(ctx, pool, device)
 }
 func (system) Clear(ctx context.Context, pool string) error { return zfs.Clear(ctx, pool) }
 

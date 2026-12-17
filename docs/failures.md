@@ -28,6 +28,17 @@ ls -l /dev/disk/by-id                              # the name of the new one
 sudo zpool replace tank OLD /dev/disk/by-id/NEW
 ```
 
+**A cache or spare disk.** Replace works for these too, but there is nothing to copy: byonas adds
+the new disk as cache or spare, then removes the old one. A lost cache disk costs no data, only
+speed. A new spare must be as large as the largest disk it may stand in for. A spare that already
+stands in for a failed disk is not replaced: replace the failed disk, and the spare waits again. ZFS
+leaves its label on the old disk: erase it on Disks to use it again. By hand:
+
+```
+sudo zpool add tank cache /dev/disk/by-id/NEW      # or: spare
+sudo zpool remove tank OLD
+```
+
 **The only disk of a pool, or more disks than its layout can miss.** ZFS stops the pool: it is
 SUSPENDED. Programs that use it hang until it is back, byonas itself and the other pools go on.
 byonas refuses a scrub or a change of that pool, because those would hang too. Storage lists the

@@ -14,9 +14,10 @@ import (
 )
 
 // repairActions has tank, a mirror of ata-A (guid 11) and a disk that is
-// gone (guid 22), with nvme-C (guid 33) as cache; busy, where disk 44 is
-// being replaced by 45; and gone, SUSPENDED. Free are sdc (2000 bytes) and
-// sdd (500 bytes); a replacement must hold 1000.
+// gone (guid 22), with nvme-C (guid 33) as cache and ata-S (guid 66) as
+// spare; busy, where disk 44 is being replaced by 45; standin, where spare
+// 78 stands in for disk 77; and gone, SUSPENDED. Free are sdc (2000 bytes)
+// and sdd (500 bytes); a replacement must hold 1000.
 func repairActions() (*Actions, *fakeZFS) {
 	a, f := actions()
 	leaf := func(guid, name, state string) zfs.Vdev {
@@ -26,6 +27,14 @@ func repairActions() (*Actions, *fakeZFS) {
 		{Name: "tank", Health: "DEGRADED", Status: zfs.Status{Vdevs: []zfs.Vdev{
 			{Name: "mirror-0", Type: "mirror", Children: []zfs.Vdev{leaf("11", "ata-A-part1", "ONLINE"), leaf("22", "22", "UNAVAIL")}},
 			{Name: "cache", Type: "cache", Children: []zfs.Vdev{leaf("33", "nvme-C", "ONLINE")}},
+			{Name: "spares", Type: "spares", Children: []zfs.Vdev{leaf("66", "ata-S", "AVAIL")}},
+		}}},
+		{Name: "standin", Health: "DEGRADED", Status: zfs.Status{Vdevs: []zfs.Vdev{
+			{Name: "mirror-0", Type: "mirror", Children: []zfs.Vdev{
+				leaf("76", "ata-G", "ONLINE"),
+				{Name: "spare-1", Type: "spare", Children: []zfs.Vdev{leaf("77", "77", "UNAVAIL"), leaf("78", "ata-T", "INUSE")}},
+			}},
+			{Name: "spares", Type: "spares", Children: []zfs.Vdev{leaf("78", "ata-T", "INUSE")}},
 		}}},
 		{Name: "busy", Health: "DEGRADED", Status: zfs.Status{Vdevs: []zfs.Vdev{
 			{Name: "mirror-0", Type: "mirror", Children: []zfs.Vdev{
@@ -58,7 +67,11 @@ func TestReplace(t *testing.T) {
 		{"not confirmed", `{"pool":"tank","old":"22","disk":"sdc","confirm":"sdd"}`, ""},
 		{"too small", `{"pool":"tank","old":"22","disk":"sdd","confirm":"sdd"}`, ""},
 		{"a disk in use", `{"pool":"tank","old":"22","disk":"sda","confirm":"sda"}`, ""},
-		{"the cache", `{"pool":"tank","old":"33","disk":"sdc","confirm":"sdc"}`, ""},
+		{"the cache", `{"pool":"tank","old":"33","disk":"sdd","confirm":"sdd"}`, "add tank [cache /dev/disk/by-id/ata-D]; remove tank 33"},
+		{"the spare", `{"pool":"tank","old":"66","disk":"sdc","confirm":"sdc"}`, "add tank [spare /dev/disk/by-id/ata-C]; remove tank 66"},
+		{"a spare too small for the pool", `{"pool":"tank","old":"66","disk":"sdd","confirm":"sdd"}`, ""},
+		{"the failed disk a spare stands in for", `{"pool":"standin","old":"77","disk":"sdc","confirm":"sdc"}`, "replace standin 77 /dev/disk/by-id/ata-C"},
+		{"the spare standing in", `{"pool":"standin","old":"78","disk":"sdc","confirm":"sdc"}`, ""},
 		{"no such disk in the pool", `{"pool":"tank","old":"43","disk":"sdc","confirm":"sdc"}`, ""},
 		{"no old disk", `{"pool":"tank","disk":"sdc","confirm":"sdc"}`, ""},
 		{"being replaced already", `{"pool":"busy","old":"44","disk":"sdc","confirm":"sdc"}`, ""},
@@ -83,6 +96,17 @@ func TestReplace(t *testing.T) {
 				t.Errorf("did %s, want %s", got, c.did)
 			}
 		})
+	}
+}
+
+// When the old cache or spare cannot be removed, the new one is in: the
+// answer says so, and how to remove the old one by hand.
+func TestReplaceRemoveFails(t *testing.T) {
+	a, f := repairActions()
+	f.removeErr = &rpc.Error{Code: rpc.CodeFailed, Message: "cannot remove 33: no such device"}
+	_, err := a.HandleReplace(context.Background(), json.RawMessage(`{"pool":"tank","old":"33","disk":"sdc","confirm":"sdc"}`))
+	if err == nil || !strings.Contains(err.Error(), "sdc is added as cache") || !strings.Contains(err.Error(), "zpool remove tank 33") {
+		t.Fatalf("err %v", err)
 	}
 }
 

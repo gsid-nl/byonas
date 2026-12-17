@@ -13,8 +13,8 @@ import (
 )
 
 // Repairing pools: a new disk in the place of a failed one (or of a healthy
-// one that is to go), and a SUSPENDED pool that goes on once its disks are
-// back.
+// one that is to go), also for a cache or spare disk, and a SUSPENDED pool
+// that goes on once its disks are back.
 
 // ReplaceArgs are the arguments of pools.replace.
 type ReplaceArgs struct {
@@ -33,14 +33,11 @@ type ClearArgs struct {
 // a second when the disks are back.
 const clearLimit = 20 * time.Second
 
-// findDisk returns the disk with guid among a pool's data and log disks,
-// and the type of the group it is in ("" at the top). Cache and spare
-// devices are not replaced: they are removed and added.
+// findDisk returns the disk with guid in a pool, and the type of the group
+// it is in: "" at the top, mirror, raidz, spare (a hot spare standing in),
+// logs, cache or spares.
 func findDisk(vdevs []zfs.Vdev, guid, parent string) (zfs.Vdev, string, bool) {
 	for _, v := range vdevs {
-		if parent == "" && (v.Type == "cache" || v.Type == "spares") {
-			continue
-		}
 		if len(v.Children) == 0 {
 			if v.GUID == guid {
 				return v, parent, true
@@ -52,6 +49,27 @@ func findDisk(vdevs []zfs.Vdev, guid, parent string) (zfs.Vdev, string, bool) {
 		}
 	}
 	return zfs.Vdev{}, "", false
+}
+
+// spareNeeds is the size a hot spare must have to stand in for every data
+// and log disk of a pool.
+func spareNeeds(vdevs []zfs.Vdev) uint64 {
+	var n uint64
+	var walk func([]zfs.Vdev, bool)
+	walk = func(vs []zfs.Vdev, top bool) {
+		for _, v := range vs {
+			if top && (v.Type == "cache" || v.Type == "spares") {
+				continue
+			}
+			if len(v.Children) > 0 {
+				walk(v.Children, false)
+			} else {
+				n = max(n, v.ReplaceSize)
+			}
+		}
+	}
+	walk(vdevs, true)
+	return n
 }
 
 // HandleReplace is pools.replace.
@@ -84,19 +102,68 @@ func (a *Actions) HandleReplace(ctx context.Context, raw json.RawMessage) (any, 
 	if parent == "replacing" {
 		return nil, rpc.BadRequest("that disk is being replaced already: wait until the resilver is done")
 	}
+	if parent == "spare" && spareInUse(pools[i].Vdevs, args.Old) {
+		return nil, rpc.BadRequest("that is the spare standing in for a failed disk: replace the failed disk next to it, and the spare waits again")
+	}
+	if parent == "spares" && old.State == "INUSE" {
+		return nil, rpc.BadRequest("that spare stands in for a failed disk now: replace the failed disk, and the spare waits again")
+	}
 	found, err := a.findFree(ctx, []string{args.Disk})
 	if err != nil {
 		return nil, err
 	}
-	if d := found[0]; d.Size < old.ReplaceSize {
-		return nil, rpc.BadRequest("%s holds %s, and the disk it replaces needs at least %s", d.Name, size(d.Size), size(old.ReplaceSize))
+	need := old.ReplaceSize
+	switch parent {
+	case "cache":
+		need = 0 // a read cache of any size will do
+	case "spares":
+		need = spareNeeds(pools[i].Vdevs)
+	}
+	if d := found[0]; d.Size < need {
+		return nil, rpc.BadRequest("%s holds %s, and the disk it replaces needs at least %s", d.Name, size(d.Size), size(need))
 	}
 	path := devicePath(found[0])
+
+	if parent == "cache" || parent == "spares" {
+		// zpool replace does not take these: the new one is added, then the
+		// old one removed. In that order, so that a failure leaves the pool
+		// with one too many rather than none.
+		kind := map[string]string{"cache": "cache", "spares": "spare"}[parent]
+		if err := a.ZFS.AddVdevs(ctx, args.Pool, []string{kind, path}); err != nil {
+			return nil, err
+		}
+		if err := a.ZFS.Remove(ctx, args.Pool, args.Old); err != nil {
+			var e *rpc.Error
+			if errors.As(err, &e) {
+				return nil, &rpc.Error{Code: e.Code, Message: fmt.Sprintf(
+					"%s is added as %s, but the old one could not be removed (%s). Remove it with: zpool remove %s %s", found[0].Name, kind, e.Message, args.Pool, args.Old)}
+			}
+			return nil, err
+		}
+		a.Log.Info("disk replaced", "pool", args.Pool, "as", kind, "old", args.Old, "old_path", old.Path, "new", path)
+		return struct{}{}, nil
+	}
+
 	if err := a.ZFS.Replace(ctx, args.Pool, args.Old, path); err != nil {
 		return nil, err
 	}
 	a.Log.Info("disk replaced", "pool", args.Pool, "old", args.Old, "old_path", old.Path, "new", path)
 	return struct{}{}, nil
+}
+
+// spareInUse says whether guid is one of the pool's hot spares: inside a
+// spare group, the disk that stands in has the guid of a spare.
+func spareInUse(vdevs []zfs.Vdev, guid string) bool {
+	for _, v := range vdevs {
+		if v.Type == "spares" {
+			for _, c := range v.Children {
+				if c.GUID == guid {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // HandleClear is pools.clear: zpool clear, which forgets the error counts

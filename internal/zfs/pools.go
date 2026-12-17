@@ -45,6 +45,14 @@ func Replace(ctx context.Context, pool, old, device string) error {
 	return err
 }
 
+// Remove takes device out of a pool: here a cache or spare disk, named by
+// its guid, which zpool takes also when that disk is gone. A spare that
+// stands in for a failed disk cannot be removed.
+func Remove(ctx context.Context, pool, device string) error {
+	_, err := run(ctx, "zpool", "remove", "--", pool, device)
+	return err
+}
+
 // Clear forgets a pool's error counts and lets a SUSPENDED pool go on once
 // its disks are back. When they are not, it can wait in the kernel without
 // end, where not even SIGKILL reaches it: give it a ctx that is never done,

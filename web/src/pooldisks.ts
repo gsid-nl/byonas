@@ -37,19 +37,36 @@ export function identity(v: Vdev, disks?: Disk[]): string {
 // -j says CANT_OPEN where its text says UNAVAIL.
 export const gone = (v: Vdev) => ['UNAVAIL', 'CANT_OPEN', 'REMOVED', 'FAULTED'].includes(v.state ?? '')
 
-// replaceable returns the disks of a pool that can be replaced: those in
-// its data groups and logs that are not being replaced already. Cache and
-// spare devices are removed and added instead. byonasd checks it again.
-export function replaceable(vdevs: Vdev[], top = true): Vdev[] {
-  const out: Vdev[] = []
-  for (const v of vdevs) {
-    if (top && (v.type === 'cache' || v.type === 'spares')) continue
-    if (v.type === 'replacing') continue
-    if (v.children?.length) out.push(...replaceable(v.children, false))
-    else if (v.guid) out.push(v)
-  }
-  return out
+// replaceable returns the disks of a pool that can be replaced: every disk
+// that is not being replaced already, except a hot spare that stands in for
+// a failed disk (replace that disk instead). byonasd checks it again.
+export function replaceable(vdevs: Vdev[]): Vdev[] {
+  const spares = vdevs.filter((v) => v.type === 'spares').flatMap((v) => leaves(v.children ?? []))
+  const standIn = new Set(spares.filter((v) => v.state === 'INUSE').map((v) => v.guid))
+  const walk = (vs: Vdev[]): Vdev[] =>
+    vs.flatMap((v) => {
+      if (v.type === 'replacing') return []
+      if (v.children?.length) return walk(v.children)
+      return v.guid && !standIn.has(v.guid) ? [v] : []
+    })
+  return walk(vdevs)
 }
+
+// roleOf says what a disk of a pool is for: a read cache, a hot spare, or
+// data (logs included), which zpool replace handles.
+export function roleOf(vdevs: Vdev[], guid: string): 'cache' | 'spare' | 'data' {
+  for (const v of vdevs) {
+    if ((v.type === 'cache' || v.type === 'spares') && leaves(v.children ?? []).some((c) => c.guid === guid)) {
+      return v.type === 'cache' ? 'cache' : 'spare'
+    }
+  }
+  return 'data'
+}
+
+// spareNeeds is the size a hot spare must have to stand in for every data
+// and log disk of the pool.
+export const spareNeeds = (vdevs: Vdev[]) =>
+  Math.max(0, ...leaves(vdevs.filter((v) => v.type !== 'cache' && v.type !== 'spares')).map((v) => v.replace_size ?? 0))
 
 // leaves are all disks of a pool, in groups or not.
 export const leaves = (vdevs: Vdev[]): Vdev[] => vdevs.flatMap((v) => (v.children?.length ? leaves(v.children) : [v]))
