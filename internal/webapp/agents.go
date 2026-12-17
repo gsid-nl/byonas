@@ -40,14 +40,17 @@ const PairingValid = time.Hour
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 type agentRecord struct {
-	TokenHash string              `json:"token_hash"`
-	Hostname  string              `json:"hostname"`
-	OS        string              `json:"os"`
-	Version   string              `json:"version"`
-	Paired    time.Time           `json:"paired"`
-	Settings  agentproto.Settings `json:"settings"`
-	Last      *agentproto.Run     `json:"last,omitempty"`
-	RunNow    bool                `json:"run_now,omitempty"`
+	TokenHash string `json:"token_hash"`
+	Hostname  string `json:"hostname"`
+	OS        string `json:"os"`
+	Version   string `json:"version"`
+	// Features are what the agent said it can do at its last check-in,
+	// kept with its version so that both are known after a restart.
+	Features []string            `json:"features,omitempty"`
+	Paired   time.Time           `json:"paired"`
+	Settings agentproto.Settings `json:"settings"`
+	Last     *agentproto.Run     `json:"last,omitempty"`
+	RunNow   bool                `json:"run_now,omitempty"`
 }
 
 type pairing struct {
@@ -125,7 +128,7 @@ type PendingPairing struct {
 func openAgents(log *slog.Logger, file string) *agentStore {
 	s := &agentStore{log: log, file: file, now: time.Now, machines: map[string]*agentRecord{},
 		seen: map[string]time.Time{}, running: map[string]*time.Time{}, progress: map[string]*agentproto.Progress{},
-		pairings: map[string]pairing{}, features: map[string][]string{}, stop: map[string]bool{}, stopping: map[string]bool{},
+		pairings: map[string]pairing{}, stop: map[string]bool{}, stopping: map[string]bool{},
 		listing: map[string]map[string]bool{}, folders: map[string]map[string]agentproto.Folder{}, pokes: map[string]chan struct{}{},
 		restoreReq: map[string]*agentproto.Restore{}, restores: map[string]*agentproto.RestoreRun{},
 		syncs: map[string][]agentproto.SyncState{}, vpn: map[string]*agentproto.VPNState{}}
@@ -247,7 +250,6 @@ func (s *agentStore) remove(name string) {
 		delete(s.seen, name)
 		delete(s.running, name)
 		delete(s.progress, name)
-		delete(s.features, name)
 		delete(s.stop, name)
 		delete(s.stopping, name)
 		delete(s.listing, name)
@@ -285,7 +287,6 @@ func (s *agentStore) checkin(name string, req agentproto.CheckinRequest) (resp a
 	s.seen[name] = s.now()
 	s.running[name] = req.Running
 	s.progress[name] = req.Progress
-	s.features[name] = req.Features
 	s.syncs[name] = req.Syncs
 	s.vpn[name] = req.VPN
 	if req.Running == nil {
@@ -305,8 +306,8 @@ func (s *agentStore) checkin(name string, req agentproto.CheckinRequest) (resp a
 		s.folders[name][f.Path] = f
 		delete(s.listing[name], f.Path)
 	}
-	changed := rec.Hostname != req.Hostname || rec.OS != req.OS || rec.Version != req.Version
-	rec.Hostname, rec.OS, rec.Version = req.Hostname, req.OS, req.Version
+	changed := rec.Hostname != req.Hostname || rec.OS != req.OS || rec.Version != req.Version || !slices.Equal(rec.Features, req.Features)
+	rec.Hostname, rec.OS, rec.Version, rec.Features = req.Hostname, req.OS, req.Version, req.Features
 	if req.Last != nil && (rec.Last == nil || !req.Last.End.Equal(rec.Last.End)) {
 		rec.Last, changed = req.Last, true
 	}
@@ -434,7 +435,7 @@ func (s *agentStore) info() map[string]AgentInfo {
 	for name, rec := range s.machines {
 		i := AgentInfo{Hostname: rec.Hostname, OS: rec.OS, Version: rec.Version, Paired: rec.Paired, Last: rec.Last,
 			Settings: rec.Settings, RunNow: rec.RunNow, Running: s.running[name], Progress: s.progress[name],
-			Features: s.features[name], Stopping: (s.stop[name] || s.stopping[name]) && s.running[name] != nil,
+			Features: slices.Clone(rec.Features), Stopping: (s.stop[name] || s.stopping[name]) && s.running[name] != nil,
 			Restore: s.restores[name], RestorePending: s.restoreReq[name], Syncs: s.syncs[name], VPN: s.vpn[name]}
 		if i.Features == nil {
 			i.Features = []string{}

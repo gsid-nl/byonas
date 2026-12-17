@@ -47,16 +47,22 @@ func TestAgentCheckinKeepsState(t *testing.T) {
 	}
 	s.runNow("laptop")
 	end := time.Date(2026, 12, 13, 3, 0, 0, 0, time.UTC)
-	resp, hold := s.checkin("laptop", agentproto.CheckinRequest{Hostname: "lt", OS: "linux", Last: &agentproto.Run{End: end, OK: true}, WaitSeconds: 25})
+	resp, hold := s.checkin("laptop", agentproto.CheckinRequest{Hostname: "lt", OS: "linux", Version: "0.5.1", Features: []string{agentproto.FeatureUpdate},
+		Last: &agentproto.Run{End: end, OK: true}, WaitSeconds: 25})
 	if !resp.RunNow || resp.Settings.EveryHours != 24 || hold {
 		t.Errorf("first checkin: %+v, hold %v", resp, hold)
 	}
-	if resp, _ := s.checkin("laptop", agentproto.CheckinRequest{}); resp.RunNow {
+	if resp, _ := s.checkin("laptop", agentproto.CheckinRequest{Hostname: "lt", OS: "linux", Version: "0.5.1", Features: []string{agentproto.FeatureUpdate}}); resp.RunNow {
 		t.Error("run now given twice")
 	}
 	again := openAgents(slog.Default(), file)
 	if rec := again.machines["laptop"]; rec == nil || rec.Last == nil || !rec.Last.End.Equal(end) {
 		t.Errorf("not kept over a restart: %+v", rec)
+	}
+	// What the agent can do is known before it checks in again: it is not
+	// called too old to update itself.
+	if i := again.info()["laptop"]; i.Version != "0.5.1" || !slices.Contains(i.Features, agentproto.FeatureUpdate) || i.Seen != nil {
+		t.Errorf("after a restart: version %q, features %v, seen %v", i.Version, i.Features, i.Seen)
 	}
 }
 

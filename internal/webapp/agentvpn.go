@@ -79,9 +79,9 @@ func (a *app) vpnServer(w http.ResponseWriter, r *http.Request) {
 		a.log.Warn("dynamic DNS", "err", err)
 	}
 	for name, i := range a.agents.info() {
-		able := i.VPN != nil && slices.Contains(i.Features, agentproto.FeatureVPN)
-		out.Agents[name] = vpnAgent{OS: i.OS, Seen: i.Seen, Able: able, State: i.VPN,
-			Outdated: !able && agentproto.Newer(a.agentVersion, i.Version)}
+		can := slices.Contains(i.Features, agentproto.FeatureVPN)
+		out.Agents[name] = vpnAgent{OS: i.OS, Seen: i.Seen, Able: i.VPN != nil && can, State: i.VPN,
+			Outdated: !can && agentproto.Newer(a.agentVersion, i.Version)}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
