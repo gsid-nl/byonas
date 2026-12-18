@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { clearPool, expandPool, getDisks, getPools, getPoolSchedules, scrub, stopRemoval, Unauthorized, type Disk, type PoolSchedule as Schedule, type Scan, type Vdev, type ZPool } from './api'
+import { computed, onMounted, ref } from 'vue'
+import { clearPool, getDisks, getPools, getPoolSchedules, scrub, stopRemoval, Unauthorized, type Disk, type PoolSchedule as Schedule, type Scan, type Vdev, type ZPool } from './api'
 import { ago, bytes, duration } from './format'
-import { diskOf, findVdev, identity, leaves, troubled } from './pooldisks'
-import { CircleCheck, Plus } from '@lucide/vue'
+import { diskOf, identity, leaves, troubled } from './pooldisks'
+import { CircleCheck, Plus, Settings2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import Notice from './components/Notice.vue'
@@ -14,8 +14,6 @@ import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
 import PoolCreate from './PoolCreate.vue'
 import PoolGrow from './PoolGrow.vue'
-import PoolSchedule from './PoolSchedule.vue'
-import PoolRemove from './PoolRemove.vue'
 import PoolSettings from './PoolSettings.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
@@ -34,8 +32,9 @@ const error = ref('')
 const busy = ref('')
 const creating = ref(false)
 const growing = ref('')
-// The disk or group being taken out of a pool, chosen in its tree.
-const removing = ref<{ pool: string; guid: string } | null>(null)
+// The pool whose Settings dialog is open.
+const setting = ref('')
+const settingPool = computed(() => pools.value?.find((p) => p.name === setting.value))
 // The pool a zpool clear runs for, and what it said.
 const clearing = ref('')
 const cleared = ref<Record<string, string>>({})
@@ -107,27 +106,6 @@ async function stopLeaving(pool: ZPool) {
     busy.value = ''
   }
 }
-// After bigger disks replaced smaller ones with autoexpand off: take the
-// space they have over what the pool uses.
-async function expand(pool: ZPool) {
-  busy.value = pool.name
-  error.value = ''
-  try {
-    await expandPool(pool.name)
-    await load()
-  } catch (e) {
-    fail(e)
-  } finally {
-    busy.value = ''
-  }
-}
-
-const removingIn = (p: ZPool) => (removing.value?.pool === p.name ? findVdev(p, removing.value.guid) : undefined)
-function removed() {
-  removing.value = null
-  changed()
-}
-
 const running = (s?: Scan) => s?.state === 'SCANNING'
 const usedPercent = (p: ZPool) => (p.size ? Math.floor((p.alloc * 100) / p.size) : 0)
 // As zpool counts it: what has been issued (read and checked, or written)
@@ -232,16 +210,13 @@ onMounted(() => {
           <CardAction class="flex items-center gap-3">
             <span class="text-sm whitespace-nowrap text-muted-foreground">{{ bytes(p.free) }} free</span>
             <Button v-if="growing !== p.name" variant="outline" size="sm" @click="growing = p.name"><Plus />Add disks</Button>
+            <Button v-if="p.health !== 'SUSPENDED'" variant="outline" size="sm" @click="setting = p.name"><Settings2 />Settings</Button>
           </CardAction>
         </CardHeader>
         <PoolGrow v-if="growing === p.name" :pool="p" :disks="disks" @done="changed" @cancel="growing = ''" @unauthorized="emit('unauthorized')" />
         <CardContent class="grid gap-4 pt-4">
           <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
           <p v-if="p.layout">{{ p.layout }}</p>
-          <div v-if="p.expandsize > 0 && p.health !== 'SUSPENDED'" class="flex flex-wrap items-center justify-between gap-3">
-            <span>The disks have {{ bytes(p.expandsize) }} more than the pool uses: bigger disks took the place of smaller ones.</span>
-            <Button size="sm" :disabled="busy === p.name" @click="expand(p)">Use the full space</Button>
-          </div>
 
           <Notice v-if="p.health === 'SUSPENDED'" kind="bad">
             <div class="grid gap-2">
@@ -293,33 +268,24 @@ onMounted(() => {
             <Button variant="outline" size="sm" :disabled="busy === p.name" @click="stopLeaving(p)">Stop</Button>
           </div>
 
-          <div v-if="scheduleOf(p)" class="grid gap-2">
-            <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Schedule</h3>
-            <PoolSchedule :schedule="scheduleOf(p)!" @changed="loadSchedules" @unauthorized="emit('unauthorized')" />
-          </div>
-
-          <div v-if="p.health !== 'SUSPENDED'" class="grid gap-2">
-            <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Settings</h3>
-            <PoolSettings :pool="p" :ssd="!!scheduleOf(p)?.ssd" @changed="load" @unauthorized="emit('unauthorized')" />
-          </div>
-
           <div class="grid gap-2">
             <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Made of</h3>
-            <VdevTree :vdevs="p.vdevs" :disks="disks" :pool="p" @remove="(v) => (removing = { pool: p.name, guid: v.guid! })" />
-            <PoolRemove
-              v-if="removingIn(p)"
-              :key="removing!.guid"
-              :pool="p"
-              :vdev="removingIn(p)!"
-              :disks="disks"
-              @done="removed"
-              @cancel="removing = null"
-              @unauthorized="emit('unauthorized')"
-            />
+            <VdevTree :vdevs="p.vdevs" :disks="disks" />
           </div>
         </CardContent>
       </Card>
     </div>
+
+    <PoolSettings
+      v-if="settingPool"
+      :pool="settingPool"
+      :schedule="scheduleOf(settingPool)"
+      :disks="disks"
+      @close="setting = ''"
+      @changed="changed"
+      @scheduled="loadSchedules"
+      @unauthorized="emit('unauthorized')"
+    />
   </template>
 
   <template v-else>

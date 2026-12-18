@@ -378,7 +378,7 @@ func (m *Manager) scrubSender(ctx context.Context, always, zedMails bool) Sender
 	}
 	switch {
 	case len(off) > 0:
-		s.Text = strings.Join(off, ", ") + " never scrubbed: errors on data that is rarely read stay unnoticed until it is needed. Storage, Pools sets a schedule."
+		s.Text = strings.Join(off, ", ") + " never scrubbed: errors on data that is rarely read stay unnoticed until it is needed. Settings of the pool on Storage, Pools sets a schedule."
 		return s
 	case len(when) == 0:
 		s.OK, s.Text = true, "There is no pool to scrub yet."

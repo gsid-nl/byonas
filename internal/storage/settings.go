@@ -9,16 +9,16 @@ import (
 )
 
 // SettingsArgs are the arguments of pools.settings: the pool properties to
-// change, each on or off; one left out stays as it is.
+// change, each on or off; one left out stays as it is. Only autotrim:
+// autoexpand and autoreplace act on a disk without being asked (autoreplace
+// wipes any disk put in the bay of one that left), which byonas does not
+// offer.
 type SettingsArgs struct {
-	Pool        string `json:"pool"`
-	Autotrim    *bool  `json:"autotrim"`
-	Autoexpand  *bool  `json:"autoexpand"`
-	Autoreplace *bool  `json:"autoreplace"`
+	Pool     string `json:"pool"`
+	Autotrim *bool  `json:"autotrim"`
 }
 
-// HandleSettings is pools.settings: autotrim, autoexpand and autoreplace
-// on or off.
+// HandleSettings is pools.settings: autotrim on or off.
 func (a *Actions) HandleSettings(ctx context.Context, raw json.RawMessage) (any, error) {
 	args, err := decode[SettingsArgs](raw)
 	if err != nil {
@@ -35,7 +35,7 @@ func (a *Actions) HandleSettings(ctx context.Context, raw json.RawMessage) (any,
 	for _, s := range []struct {
 		prop string
 		to   *bool
-	}{{"autotrim", args.Autotrim}, {"autoexpand", args.Autoexpand}, {"autoreplace", args.Autoreplace}} {
+	}{{"autotrim", args.Autotrim}} {
 		if s.to == nil {
 			continue
 		}
@@ -61,8 +61,8 @@ type ExpandArgs struct {
 }
 
 // HandleExpand is pools.expand: the pool takes the space its disks have
-// over what it uses, after bigger disks replaced smaller ones while
-// autoexpand was off (zpool online -e on every disk that holds data).
+// over what it uses, after bigger disks replaced smaller ones with
+// autoexpand off (zpool online -e on every disk that holds data).
 func (a *Actions) HandleExpand(ctx context.Context, raw json.RawMessage) (any, error) {
 	args, err := decode[ExpandArgs](raw)
 	if err != nil {

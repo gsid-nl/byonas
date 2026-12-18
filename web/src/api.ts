@@ -59,11 +59,9 @@ export interface ZPool {
   alloc: number
   free: number
   health: string
-  // Pool properties; expandsize is space on the disks the pool does not
-  // use yet, after bigger disks took the place of smaller ones.
+  // autotrim is the pool property; expandsize is space on the disks the
+  // pool does not use yet, after bigger disks took the place of smaller ones.
   autotrim: boolean
-  autoexpand: boolean
-  autoreplace: boolean
   expandsize: number
   errors: number
   scan?: Scan
@@ -347,7 +345,7 @@ export interface PoolSchedule {
 export const getPoolSchedules = () => request<PoolSchedule[]>('GET', '/api/pools/schedules')
 export const setPoolSchedule = (pool: string, kind: 'scrub' | 'trim', every: Every) =>
   request<void>('PUT', `/api/pools/${encodeURIComponent(pool)}/schedule`, { kind, every })
-export type PoolSetting = 'autotrim' | 'autoexpand' | 'autoreplace'
+export type PoolSetting = 'autotrim'
 export const setPoolSetting = (pool: string, setting: PoolSetting, on: boolean) =>
   request<void>('PATCH', `/api/pools/${encodeURIComponent(pool)}/settings`, { [setting]: on })
 // expandPool lets a pool use all the space of its disks (zpool online -e).

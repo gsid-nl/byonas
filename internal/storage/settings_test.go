@@ -15,7 +15,8 @@ func TestSettings(t *testing.T) {
 		refusal string
 	}{
 		{`{"pool":"tank","autotrim":true}`, []string{"set tank autotrim=on"}, ""},
-		{`{"pool":"tank","autoexpand":false,"autoreplace":true}`, []string{"set tank autoexpand=off", "set tank autoreplace=on"}, ""},
+		{`{"pool":"tank","autotrim":false}`, []string{"set tank autotrim=off"}, ""},
+		{`{"pool":"tank","autoreplace":true}`, nil, "unknown field"},
 		{`{"pool":"tank"}`, nil, "no setting to change"},
 		{`{"pool":"nope","autotrim":true}`, nil, "no pool named nope"},
 		{`{"pool":"-x","autotrim":true}`, nil, "invalid pool name"},

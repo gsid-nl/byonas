@@ -62,8 +62,8 @@ func Online(ctx context.Context, pool, device string) error {
 }
 
 // Expand lets the pool use all of the given disks, named by their guids:
-// the space a bigger disk has over the one it replaced, while autoexpand
-// was off. A disk with no more space to give is left as it is.
+// the space a bigger disk has over the one it replaced, with autoexpand
+// off. A disk with no more space to give is left as it is.
 func Expand(ctx context.Context, pool string, devices []string) error {
 	_, err := run(ctx, "zpool", append([]string{"online", "-e", "--", pool}, devices...)...)
 	return err
