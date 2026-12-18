@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gsid-nl/byonas/internal/periodic"
 	"github.com/gsid-nl/byonas/internal/rpc"
 )
 
@@ -82,8 +83,10 @@ func setup(t *testing.T) (*Manager, *fake, string) {
 	m := &Manager{
 		Conf: filepath.Join(dir, "msmtprc"), Aliases: filepath.Join(dir, "aliases"),
 		Zed: filepath.Join(dir, "zed.rc"), Smartd: filepath.Join(dir, "smartd.conf"),
-		Mdadm: filepath.Join(dir, "mdadm.conf"), Cron: filepath.Join(dir, "cron"),
-		Timers:       filepath.Join(dir, "timers"),
+		Mdadm: filepath.Join(dir, "mdadm.conf"),
+		Schedules: func(context.Context) ([]periodic.Pool, error) {
+			return []periodic.Pool{{Pool: "tank", Scrub: periodic.Plan{Every: "monthly", When: "on the second Sunday of the month, at 00:24"}}}, nil
+		},
 		SendmailPath: filepath.Join(dir, "bin/sendmail"), Msmtp: filepath.Join(dir, "bin/msmtp"),
 		MailCmd: filepath.Join(dir, "bin/mail"), WatchFile: filepath.Join(dir, "state/alerts.json"),
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -277,7 +280,6 @@ func TestSetMailRefused(t *testing.T) {
 func TestStatus(t *testing.T) {
 	m, f, _ := setup(t)
 	os.WriteFile(m.Smartd, []byte("# smartd.conf\nDEVICESCAN -d removable -n standby -m root -M exec /usr/share/smartmontools/smartd-runner\n"), 0o644)
-	os.WriteFile(m.Cron, []byte("# Scrub the second Sunday of every month.\n24 0 8-14 * * root if [ $(date +\\%w) -eq 0 ] && [ -x /usr/lib/zfs-linux/scrub ]; then /usr/lib/zfs-linux/scrub; fi\n"), 0o644)
 
 	st, err := m.Status(context.Background())
 	if err != nil {
@@ -449,5 +451,25 @@ func TestSmartdNVMeLines(t *testing.T) {
 	out, _, _ = smartdNVMeLines([]string{"DEFAULT -W 4,45,55 -m admin@x", "DEVICESCAN -a"}, []string{"nvme0"})
 	if out[3] != "/dev/nvme0 -a -m admin@x" || out[4] != "DEFAULT -W 4,45,55 -m admin@x" {
 		t.Errorf("DEFAULT = %q", out)
+	}
+}
+
+func TestScrubSender(t *testing.T) {
+	m, _, _ := setup(t)
+	pools := []periodic.Pool{
+		{Pool: "tank", Scrub: periodic.Plan{Every: "weekly", When: "every Monday, between 00:00 and 01:00"}},
+		{Pool: "backup", Scrub: periodic.Plan{Every: "off"}},
+	}
+	m.Schedules = func(context.Context) ([]periodic.Pool, error) { return pools, nil }
+	if s := m.scrubSender(context.Background(), false, true); s.OK || !strings.HasPrefix(s.Text, "backup never scrubbed") {
+		t.Errorf("one off: %+v", s)
+	}
+	pools = pools[:1]
+	if s := m.scrubSender(context.Background(), false, true); !s.OK || !strings.Contains(s.Text, "tank weekly (every Monday") {
+		t.Errorf("weekly: %+v", s)
+	}
+	pools = nil
+	if s := m.scrubSender(context.Background(), false, true); !s.OK || s.Text != "There is no pool to scrub yet." {
+		t.Errorf("no pool: %+v", s)
 	}
 }

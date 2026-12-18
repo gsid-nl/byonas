@@ -18,6 +18,7 @@ import (
 	"github.com/gsid-nl/byonas/internal/netconf"
 	"github.com/gsid-nl/byonas/internal/network"
 	"github.com/gsid-nl/byonas/internal/openvpn"
+	"github.com/gsid-nl/byonas/internal/periodic"
 	"github.com/gsid-nl/byonas/internal/power"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/services"
@@ -84,6 +85,14 @@ func (a *app) pools(w http.ResponseWriter, r *http.Request) {
 	var pools []zfs.Pool
 	if a.call(w, r, "pools.list", nil, &pools) {
 		writeJSON(w, http.StatusOK, pools)
+	}
+}
+
+// poolSchedules says how often each pool is scrubbed and trimmed.
+func (a *app) poolSchedules(w http.ResponseWriter, r *http.Request) {
+	var list []periodic.Pool
+	if a.call(w, r, "pools.schedules", nil, &list) {
+		writeJSON(w, http.StatusOK, list)
 	}
 }
 

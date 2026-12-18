@@ -308,6 +308,25 @@ export const growPool = (pool: string, how: string, disks: string[], target = ''
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/grow`, { how, disks, target })
 export const scrub = (pool: string, stop = false) =>
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/scrub`, { stop })
+// How often a pool is scrubbed and trimmed: Debian's monthly cron job, a
+// weekly or monthly timer, or not at all.
+export type Every = 'off' | 'weekly' | 'monthly'
+export interface Plan {
+  every: Every
+  when?: string // "on the second Sunday of the month, at 00:24"
+  by?: string // the cron file or the timer unit
+  next?: number // unix seconds
+  note?: string // why it is off, when nobody chose that
+}
+export interface PoolSchedule {
+  pool: string
+  scrub: Plan
+  trim: Plan
+  ssd: boolean // TRIM matters: not every disk spins
+}
+export const getPoolSchedules = () => request<PoolSchedule[]>('GET', '/api/pools/schedules')
+export const setPoolSchedule = (pool: string, kind: 'scrub' | 'trim', every: Every) =>
+  request<void>('PUT', `/api/pools/${encodeURIComponent(pool)}/schedule`, { kind, every })
 export const replaceDisk = (pool: string, old: string, disk: string, confirm: string) =>
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/replace`, { old, disk, confirm })
 // offlineDisk is the first step of replacing a disk: zpool offline (a cache

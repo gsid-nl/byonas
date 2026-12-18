@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/atomicfile"
+	"github.com/gsid-nl/byonas/internal/periodic"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/statedir"
 )
@@ -94,11 +95,12 @@ func (s Status) Notes() []string {
 // Manager reads and changes the alert setup. The paths are fields so
 // tests can point them elsewhere.
 type Manager struct {
-	Conf, Aliases                string // /etc/msmtprc, /etc/aliases (when the file names none)
-	Zed, Smartd, Mdadm, Cron     string
-	SmartdRunner                 string // Debian's smartd-runner, which mails through run.d
-	NVMe                         string // /sys/class/nvme: the NVMe controllers
-	Timers                       string // where enabled systemd timers are linked
+	Conf, Aliases      string // /etc/msmtprc, /etc/aliases (when the file names none)
+	Zed, Smartd, Mdadm string
+	SmartdRunner       string // Debian's smartd-runner, which mails through run.d
+	NVMe               string // /sys/class/nvme: the NVMe controllers
+	// Schedules says how often each pool is scrubbed.
+	Schedules                    func(ctx context.Context) ([]periodic.Pool, error)
 	SendmailPath, Msmtp, MailCmd string
 	// WatchFile keeps the alerts byonas itself mails (Watch).
 	WatchFile string
@@ -119,8 +121,6 @@ func NewManager(log *slog.Logger) *Manager {
 		SmartdRunner: "/usr/share/smartmontools/smartd-runner",
 		NVMe:         "/sys/class/nvme",
 		Mdadm:        "/etc/mdadm/mdadm.conf",
-		Cron:         "/etc/cron.d/zfsutils-linux",
-		Timers:       "/etc/systemd/system/timers.target.wants",
 		SendmailPath: "/usr/sbin/sendmail",
 		Msmtp:        "/usr/bin/msmtp",
 		MailCmd:      "/usr/bin/mail",
@@ -306,7 +306,7 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 			s.OK, s.Text = true, "zed mails a pool that degrades or faults, a disk that fails or is removed, and data errors, to "+addr+"."
 		}
 		st.Senders = append(st.Senders, s)
-		st.Senders = append(st.Senders, m.scrubSender(st.ScrubsAlways, s.OK))
+		st.Senders = append(st.Senders, m.scrubSender(ctx, st.ScrubsAlways, s.OK))
 	}
 
 	if conf, err := readLines(m.Smartd); err == nil && conf != nil {
@@ -357,42 +357,41 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 }
 
 // scrubSender says whether pools are scrubbed, and what of it is mailed.
-func (m *Manager) scrubSender(always, zedMails bool) Sender {
+func (m *Manager) scrubSender(ctx context.Context, always, zedMails bool) Sender {
 	s := Sender{ID: "scrub"}
-	when := ""
-	if cron, _ := readLines(m.Cron); cron != nil {
-		for _, l := range cron {
-			t := strings.TrimSpace(l)
-			if !strings.HasPrefix(t, "#") && strings.Contains(t, "/usr/lib/zfs-linux/scrub") {
-				when = "Every pool is scrubbed by " + m.Cron
-				if f := strings.Fields(t); len(f) > 2 && f[2] == "8-14" {
-					when = "Every pool is scrubbed monthly, on the second Sunday (" + m.Cron + ")"
-				}
-			}
-		}
+	if m.Schedules == nil {
+		s.Text = "byonas cannot see the scrub schedule here."
+		return s
 	}
-	timers, _ := filepath.Glob(filepath.Join(m.Timers, "zfs-scrub-*.timer"))
-	if len(timers) > 0 {
-		names := make([]string, len(timers))
-		for i, t := range timers {
-			names[i] = filepath.Base(t)
-		}
-		if when == "" {
-			when = "Scrubbed by " + strings.Join(names, ", ")
+	pools, err := m.Schedules(ctx)
+	if err != nil {
+		s.Text = "The scrub schedule could not be read: " + err.Error()
+		return s
+	}
+	var when, off []string
+	for _, p := range pools {
+		if p.Scrub.Every == periodic.Off {
+			off = append(off, p.Pool)
 		} else {
-			when += ", and by " + strings.Join(names, ", ")
+			when = append(when, p.Pool+" "+p.Scrub.Every+" ("+p.Scrub.When+")")
 		}
 	}
 	switch {
-	case when == "":
-		s.Text = "No scrub is scheduled: errors on data that is rarely read stay unnoticed until it is needed."
-		s.Fix = "systemctl enable --now zfs-scrub-monthly@POOL.timer"
+	case len(off) > 0:
+		s.Text = strings.Join(off, ", ") + " never scrubbed: errors on data that is rarely read stay unnoticed until it is needed. Storage, Pools sets a schedule."
+		return s
+	case len(when) == 0:
+		s.OK, s.Text = true, "There is no pool to scrub yet."
+		return s
+	}
+	text := "Scrubbed: " + strings.Join(when, ", ")
+	switch {
 	case !zedMails:
-		s.Text = when + ", but zed does not mail the result."
+		s.Text = text + ", but zed does not mail the result."
 	case always:
-		s.OK, s.Text = true, when+"; zed mails every finished scrub."
+		s.OK, s.Text = true, text+"; zed mails every finished scrub."
 	default:
-		s.OK, s.Text = true, when+"; zed mails a finished scrub only when it found a problem."
+		s.OK, s.Text = true, text+"; zed mails a finished scrub only when it found a problem."
 	}
 	return s
 }

@@ -147,6 +147,7 @@ func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (h
 	mux.HandleFunc("GET /api/hardware/history", a.requireSession(a.hardwareHistory))
 	mux.HandleFunc("GET /api/gpu", a.requireSession(a.gpu))
 	mux.HandleFunc("GET /api/pools", a.requireSession(a.pools))
+	mux.HandleFunc("GET /api/pools/schedules", a.requireSession(a.poolSchedules))
 	// Each change takes its arguments from the JSON body, with the name of
 	// what it changes from the path. byonasd checks them all again.
 	mux.HandleFunc("POST /api/pools", a.requireSession(act[storage.CreatePoolArgs](a, "pools.create", nil)))
@@ -162,6 +163,8 @@ func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (h
 		func(v *storage.DiskArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("POST /api/pools/{pool}/clear", a.requireSession(act(a, "pools.clear",
 		func(v *storage.ClearArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
+	mux.HandleFunc("PUT /api/pools/{pool}/schedule", a.requireSession(act(a, "pools.schedule",
+		func(v *storage.ScheduleArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("GET /api/disks", a.requireSession(a.disks))
 	mux.HandleFunc("GET /api/disks/activity", a.requireSession(a.disksActivity))
 	mux.HandleFunc("GET /api/disks/seen", a.requireSession(a.disksSeen))

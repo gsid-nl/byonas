@@ -184,7 +184,7 @@ func run(log *slog.Logger, socket, group string, logins *login.Checker, readOnly
 var reads = []string{
 	"daemon.mode", "auth.login", "auth.account",
 	"system.info", "hardware.info", "hardware.history", "hardware.disks", "gpu.status",
-	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
+	"pools.list", "pools.schedules", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
 	"disks.list", "disks.seen", "services.list", "services.logs", "updates.status", "packages.job", "byonas.status", "byonas.check",
 	"network.status", "netconf.list", "wireguard.list", "vpnserver.status", "dyndns.status", "openvpn.list", "openvpn.logs",
 	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery", "foldersync.syncs", "foldersync.watch",
@@ -209,6 +209,8 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("pools.offline", storageActions.HandleOffline)
 	srv.Handle("pools.online", storageActions.HandleOnline)
 	srv.Handle("pools.clear", storageActions.HandleClear)
+	srv.Handle("pools.schedules", storageActions.HandleSchedules)
+	srv.Handle("pools.schedule", storageActions.HandleSchedule)
 	srv.Handle("datasets.list", storageActions.HandleListDatasets)
 	srv.Handle("datasets.create", storageActions.HandleCreate)
 	srv.Handle("datasets.set", storageActions.HandleSet)
@@ -287,6 +289,7 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("openvpn.delete", ovpn.HandleDelete)
 	srv.Handle("openvpn.logs", ovpn.HandleLogs)
 	mail := alerts.NewManager(log)
+	mail.Schedules = storageActions.Schedules
 	srv.Handle("alerts.status", mail.HandleStatus)
 	srv.Handle("alerts.mail", mail.HandleMail)
 	srv.Handle("alerts.scrubs", mail.HandleScrubs)

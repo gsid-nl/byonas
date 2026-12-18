@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { clearPool, getDisks, getPools, scrub, Unauthorized, type Disk, type Scan, type Vdev, type ZPool } from './api'
+import { clearPool, getDisks, getPools, getPoolSchedules, scrub, Unauthorized, type Disk, type PoolSchedule as Schedule, type Scan, type Vdev, type ZPool } from './api'
 import { ago, bytes, duration } from './format'
 import { diskOf, identity, leaves, troubled } from './pooldisks'
 import { CircleCheck, Plus } from '@lucide/vue'
@@ -14,6 +14,7 @@ import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
 import PoolCreate from './PoolCreate.vue'
 import PoolGrow from './PoolGrow.vue'
+import PoolSchedule from './PoolSchedule.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
 import { useTab } from './nav'
@@ -26,6 +27,7 @@ const emit = defineEmits<{ unauthorized: [] }>()
 
 const pools = ref<ZPool[] | null>(null)
 const disks = ref<Disk[]>([])
+const schedules = ref<Schedule[]>([])
 const error = ref('')
 const busy = ref('')
 const creating = ref(false)
@@ -110,11 +112,23 @@ function loadDisks() {
     .catch(() => {})
 }
 
+// How often each pool is scrubbed and trimmed: read on opening and after a
+// change, not every 5 s (it asks zfs and lsblk about every pool).
+function loadSchedules() {
+  getPoolSchedules()
+    .then((s) => (schedules.value = s))
+    .catch((e) => {
+      if (e instanceof Unauthorized) emit('unauthorized')
+    })
+}
+const scheduleOf = (p: ZPool) => schedules.value.find((s) => s.pool === p.name)
+
 function changed() {
   creating.value = false
   growing.value = ''
   load()
   loadDisks()
+  loadSchedules()
 }
 
 // The disks of a SUSPENDED pool, each connected or not: ZFS itself may
@@ -126,7 +140,10 @@ const tab = useTab('storage', ['pools', 'datasets'] as const)
 
 // Every 5 s: a scrub or resilver moves along.
 useLive(load, 5_000)
-onMounted(loadDisks)
+onMounted(() => {
+  loadDisks()
+  loadSchedules()
+})
 </script>
 
 <template>
@@ -217,6 +234,11 @@ onMounted(loadDisks)
             <Button v-else-if="!running(p.scan)" variant="outline" size="sm" :disabled="busy === p.name" @click="toggleScrub(p, false)">
               <CircleCheck />Scrub now
             </Button>
+          </div>
+
+          <div v-if="scheduleOf(p)" class="grid gap-2">
+            <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Schedule</h3>
+            <PoolSchedule :schedule="scheduleOf(p)!" @changed="loadSchedules" @unauthorized="emit('unauthorized')" />
           </div>
 
           <div class="grid gap-2">

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gsid-nl/byonas/internal/disks"
+	"github.com/gsid-nl/byonas/internal/periodic"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/schedule"
 	"github.com/gsid-nl/byonas/internal/zfs"
@@ -98,6 +99,8 @@ type Actions struct {
 	// Seen remembers the disks of pools, also once they are taken out;
 	// nil remembers nothing.
 	Seen *disks.Seen
+	// Periodic: how often pools are scrubbed and trimmed.
+	Periodic Periodic
 
 	// clearing holds the pools a zpool clear still runs for; clearWait is
 	// how long pools.clear waits for one, clearLimit when 0.
@@ -108,7 +111,7 @@ type Actions struct {
 
 // New returns Actions backed by the zpool and zfs commands.
 func New(log *slog.Logger) *Actions {
-	return &Actions{Log: log, ZFS: system{}, Disks: disks.Uses}
+	return &Actions{Log: log, ZFS: system{}, Disks: disks.Uses, Periodic: periodic.New()}
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {
