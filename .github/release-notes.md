@@ -2,18 +2,19 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- When a disk fails, Storage names it by model and serial number, so you pull out the right one, and
-  Replace puts a new disk in its place. ZFS copies onto it what belongs there, and the pool shows how
-  far it is and how long it still takes. Replace also swaps a disk that still works (one with SMART
-  warnings, or a small one for a bigger one), and a cache or spare disk.
-- A pool that lost its disks (SUSPENDED) lists which of them are connected again, and Resume pool lets
-  it go on once they all are. Clear errors makes a pool forget the errors it counted once the cause is
-  gone.
-- [When something breaks](https://github.com/gsid-nl/byonas/blob/main/docs/failures.md) describes these
-  buttons, with the commands that do the same by hand.
+- A disk is replaced on Disks now, on its own card, next to its maker, model and serial number: the
+  place where you look for the disk you hold in your hand. A disk a pool misses gets a card of its own
+  there, Missing disk, with Replace.
+- Pools made by TrueNAS show their disks by name, model and serial number. TrueNAS builds pools on
+  partition uuids, so Storage showed those, and Replace offered a list of uuids. Storage now names
+  every disk as Disks does, and points to Disks for one in trouble.
+- Backups: after byonas restarted, an agent on another machine was called too old to update itself
+  until it checked in again, and the VPN page called it outdated. byonas now remembers what each agent
+  can do across restarts.
 
-Replacing was tested on virtual machines, with disks pulled out and faulted on purpose, not yet with a
-disk that really died. If it does not work for you, [tell me](https://github.com/gsid-nl/byonas/issues).
+0.6.0 brought replacing a disk and resuming a pool that lost its disks; see [the notes of
+0.6.0](https://github.com/gsid-nl/byonas/releases/tag/0.6.0) and [When something
+breaks](https://github.com/gsid-nl/byonas/blob/main/docs/failures.md).
 
 Coming from 0.5.0 or older? Update soon: those could lose your Samba settings. With a completely full
 system disk, saving a share emptied `smb.conf` and said it had worked. 0.5.1 fixed that, and brought a

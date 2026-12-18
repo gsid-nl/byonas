@@ -40,8 +40,9 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 ## Status
 
-0.6.0. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.5.1: when a disk
-fails, byonas names it by model and serial number and puts a new one in its place (also a disk that
+0.6.1. It runs my own NAS; expect rough edges, and changes before 1.0. New since 0.6.0: a disk is
+replaced on its own card on Disks, next to its maker and serial number, and pools made by TrueNAS show
+their disks by name instead of partition uuids. 0.6.0 brought replacing a failed disk (also a disk that
 still works, or a cache or spare disk), and a pool that lost its disks goes on once they are back. 0.5.1
 brought a laptop with the byonas agent that turns the VPN on by itself when it is away, the name of the
 house following its internet address, and repairs for what went wrong when disks, the power and updates
