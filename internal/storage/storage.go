@@ -38,6 +38,8 @@ type ZFS interface {
 	Attach(ctx context.Context, pool, target, device string) error
 	Replace(ctx context.Context, pool, old, device string) error
 	Remove(ctx context.Context, pool, device string) error
+	Offline(ctx context.Context, pool, device string) error
+	Online(ctx context.Context, pool, device string) error
 	Clear(ctx context.Context, pool string) error
 }
 
@@ -80,6 +82,12 @@ func (system) Remove(ctx context.Context, pool, device string) error {
 	return zfs.Remove(ctx, pool, device)
 }
 func (system) Clear(ctx context.Context, pool string) error { return zfs.Clear(ctx, pool) }
+func (system) Offline(ctx context.Context, pool, device string) error {
+	return zfs.Offline(ctx, pool, device)
+}
+func (system) Online(ctx context.Context, pool, device string) error {
+	return zfs.Online(ctx, pool, device)
+}
 
 // Actions are the storage actions, for rpc.Server.Handle.
 type Actions struct {
@@ -87,6 +95,9 @@ type Actions struct {
 	ZFS ZFS
 	// Disks lists the disks with their uses, read at the moment of asking.
 	Disks func(ctx context.Context) ([]disks.Disk, error)
+	// Seen remembers the disks of pools, also once they are taken out;
+	// nil remembers nothing.
+	Seen *disks.Seen
 
 	// clearing holds the pools a zpool clear still runs for; clearWait is
 	// how long pools.clear waits for one, clearLimit when 0.

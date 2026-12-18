@@ -23,8 +23,9 @@ type fakeZFS struct {
 	// returns clearErr.
 	hang     chan struct{}
 	clearErr error
-	// removeErr is what Remove returns.
-	removeErr error
+	// removeErr is what Remove returns, offlineErr what Offline does.
+	removeErr  error
+	offlineErr error
 }
 
 func (f *fakeZFS) ListPools(context.Context) ([]zfs.Pool, error) {
@@ -52,6 +53,14 @@ func (f *fakeZFS) Replace(_ context.Context, pool, old, device string) error {
 func (f *fakeZFS) Remove(_ context.Context, pool, device string) error {
 	f.did = append(f.did, fmt.Sprintf("remove %s %s", pool, device))
 	return f.removeErr
+}
+func (f *fakeZFS) Offline(_ context.Context, pool, device string) error {
+	f.did = append(f.did, fmt.Sprintf("offline %s %s", pool, device))
+	return f.offlineErr
+}
+func (f *fakeZFS) Online(_ context.Context, pool, device string) error {
+	f.did = append(f.did, fmt.Sprintf("online %s %s", pool, device))
+	return nil
 }
 func (f *fakeZFS) Clear(_ context.Context, pool string) error {
 	if f.hang != nil {

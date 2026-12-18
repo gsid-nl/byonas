@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/gsid-nl/byonas/internal/disks"
 	"github.com/gsid-nl/byonas/internal/rpc"
 	"github.com/gsid-nl/byonas/internal/zfs"
 )
@@ -22,6 +24,13 @@ type ReplaceArgs struct {
 	Old     string `json:"old"`     // the guid of the disk to replace, as pools.list gives it
 	Disk    string `json:"disk"`    // the new disk: sdc, nvme1n1
 	Confirm string `json:"confirm"` // the new disk's name again, typed by hand
+}
+
+// DiskArgs are the arguments of pools.offline and pools.online: a disk of
+// a pool, by the guid pools.list gives it.
+type DiskArgs struct {
+	Pool string `json:"pool"`
+	Disk string `json:"disk"`
 }
 
 // ClearArgs are the arguments of pools.clear.
@@ -96,6 +105,9 @@ func (a *Actions) HandleReplace(ctx context.Context, raw json.RawMessage) (any, 
 		return nil, err
 	}
 	old, parent, ok := findDisk(pools[i].Vdevs, args.Old, "")
+	if k, out := a.takenOut(args.Pool, args.Old); !ok && out {
+		return a.addInPlace(ctx, pools[i], args, k)
+	}
 	if args.Old == "" || !ok {
 		return nil, rpc.BadRequest("%s has no disk %q that can be replaced", args.Pool, args.Old)
 	}
@@ -149,6 +161,150 @@ func (a *Actions) HandleReplace(ctx context.Context, raw json.RawMessage) (any, 
 	}
 	a.Log.Info("disk replaced", "pool", args.Pool, "old", args.Old, "old_path", old.Path, "new", path)
 	return struct{}{}, nil
+}
+
+// takenOut returns what is known of guid when it is a cache or spare disk
+// that pools.offline took out of pool, for a new one to take its place.
+func (a *Actions) takenOut(pool, guid string) (disks.Known, bool) {
+	if a.Seen == nil || guid == "" {
+		return disks.Known{}, false
+	}
+	k, ok := a.Seen.Get(guid)
+	return k, ok && k.Out && k.Pool == pool && (k.Role == "cache" || k.Role == "spares")
+}
+
+// addInPlace adds the new disk of args as cache or spare to p, in the
+// place of k, the one that was taken out.
+func (a *Actions) addInPlace(ctx context.Context, p zfs.Pool, args ReplaceArgs, k disks.Known) (any, error) {
+	if err := working(p); err != nil {
+		return nil, err
+	}
+	found, err := a.findFree(ctx, []string{args.Disk})
+	if err != nil {
+		return nil, err
+	}
+	kind := map[string]string{"cache": "cache", "spares": "spare"}[k.Role]
+	if need := spareNeeds(p.Vdevs); kind == "spare" && found[0].Size < need {
+		return nil, rpc.BadRequest("%s holds %s, and a spare of %s needs at least %s", found[0].Name, size(found[0].Size), p.Name, size(need))
+	}
+	path := devicePath(found[0])
+	if err := a.ZFS.AddVdevs(ctx, p.Name, []string{kind, path}); err != nil {
+		return nil, err
+	}
+	a.Seen.Forget(args.Old)
+	a.Log.Info("disk replaced", "pool", p.Name, "as", kind, "old", args.Old, "old_name", k.Name, "new", path)
+	return struct{}{}, nil
+}
+
+// note has Seen take in the disks as they are now, so that it knows a disk
+// before it is taken out.
+func (a *Actions) note(ctx context.Context) {
+	if a.Seen == nil {
+		return
+	}
+	if list, err := a.Disks(ctx); err == nil {
+		a.Seen.Note(list)
+	}
+}
+
+// findPool returns the pool named name.
+func (a *Actions) findPool(ctx context.Context, name string) (zfs.Pool, error) {
+	if !poolName.MatchString(name) {
+		return zfs.Pool{}, rpc.BadRequest("invalid pool name")
+	}
+	pools, err := a.ZFS.ListPools(ctx)
+	if err != nil {
+		return zfs.Pool{}, err
+	}
+	i := slices.IndexFunc(pools, func(p zfs.Pool) bool { return p.Name == name })
+	if i < 0 {
+		return zfs.Pool{}, rpc.BadRequest("no pool named %s", name)
+	}
+	return pools[i], nil
+}
+
+// HandleOffline is pools.offline: the first step of replacing a disk that
+// is to come out before the new one goes in. A disk that holds data goes
+// offline (zpool offline), and the pool goes on without it; a cache or
+// spare disk is taken out of the pool (zpool remove), and Seen remembers
+// that a new one is to take its place.
+func (a *Actions) HandleOffline(ctx context.Context, raw json.RawMessage) (any, error) {
+	args, err := decode[DiskArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	p, err := a.findPool(ctx, args.Pool)
+	if err != nil {
+		return nil, err
+	}
+	if err := working(p); err != nil {
+		return nil, err
+	}
+	old, parent, ok := findDisk(p.Vdevs, args.Disk, "")
+	if args.Disk == "" || !ok {
+		return nil, rpc.BadRequest("%s has no disk %q", p.Name, args.Disk)
+	}
+	switch {
+	case parent == "replacing":
+		return nil, rpc.BadRequest("that disk is being replaced already: wait until the resilver is done")
+	case parent == "spare" && spareInUse(p.Vdevs, args.Disk), parent == "spares" && old.State == "INUSE":
+		return nil, rpc.BadRequest("that spare stands in for a failed disk: replace the failed disk, and the spare waits again")
+	case old.State == "OFFLINE":
+		return struct{}{}, nil
+	}
+	a.note(ctx)
+
+	if parent == "cache" || parent == "spares" {
+		if err := a.ZFS.Remove(ctx, p.Name, args.Disk); err != nil {
+			return nil, err
+		}
+		if a.Seen != nil {
+			k, _ := a.Seen.Get(args.Disk)
+			k.Pool, k.Role, k.Out = p.Name, parent, true
+			a.Seen.Set(args.Disk, k)
+		}
+		a.Log.Info("disk taken out", "pool", p.Name, "as", parent, "disk", args.Disk, "path", old.Path)
+		return struct{}{}, nil
+	}
+	if err := a.ZFS.Offline(ctx, p.Name, args.Disk); err != nil {
+		var e *rpc.Error
+		if errors.As(err, &e) && strings.Contains(e.Message, "no valid replicas") {
+			return nil, rpc.BadRequest("%s keeps no other copy of what is on this disk, so it cannot come out first: put the new disk in next to it and add that one; this one comes out when the copying is done", p.Name)
+		}
+		return nil, err
+	}
+	a.Log.Info("disk taken out", "pool", p.Name, "disk", args.Disk, "path", old.Path)
+	return struct{}{}, nil
+}
+
+// HandleOnline is pools.online: undoes pools.offline. A disk that went
+// offline goes back in use, and ZFS brings it up to date; for a cache or
+// spare disk that was taken out, byonas stops waiting for a new one (the
+// pool goes on without it).
+func (a *Actions) HandleOnline(ctx context.Context, raw json.RawMessage) (any, error) {
+	args, err := decode[DiskArgs](raw)
+	if err != nil {
+		return nil, err
+	}
+	p, err := a.findPool(ctx, args.Pool)
+	if err != nil {
+		return nil, err
+	}
+	if old, _, ok := findDisk(p.Vdevs, args.Disk, ""); ok && args.Disk != "" {
+		if old.State != "OFFLINE" {
+			return nil, rpc.BadRequest("that disk is not taken out of %s", p.Name)
+		}
+		if err := a.ZFS.Online(ctx, p.Name, args.Disk); err != nil {
+			return nil, err
+		}
+		a.Log.Info("disk back in use", "pool", p.Name, "disk", args.Disk)
+		return struct{}{}, nil
+	}
+	if _, out := a.takenOut(p.Name, args.Disk); out {
+		a.Seen.Forget(args.Disk)
+		return struct{}{}, nil
+	}
+	return nil, rpc.BadRequest("%s has no disk %q", p.Name, args.Disk)
 }
 
 // spareInUse says whether guid is one of the pool's hot spares: inside a

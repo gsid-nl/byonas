@@ -45,6 +45,22 @@ func Replace(ctx context.Context, pool, old, device string) error {
 	return err
 }
 
+// Offline takes a disk of a pool, named by its guid, out of use: the first
+// step of replacing it when it is to come out before the new one goes in.
+// It stays offline over a restart. zpool refuses when the pool keeps no
+// other copy of what is on it ("no valid replicas").
+func Offline(ctx context.Context, pool, device string) error {
+	_, err := run(ctx, "zpool", "offline", "--", pool, device)
+	return err
+}
+
+// Online puts a disk that was taken offline back in use; ZFS brings it up
+// to date with what was written meanwhile.
+func Online(ctx context.Context, pool, device string) error {
+	_, err := run(ctx, "zpool", "online", "--", pool, device)
+	return err
+}
+
 // Remove takes device out of a pool: here a cache or spare disk, named by
 // its guid, which zpool takes also when that disk is gone. A spare that
 // stands in for a failed disk cannot be removed.

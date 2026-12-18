@@ -1,9 +1,23 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { eraseDisk, getDiskActivity, getDisks, getPools, startSelfTest, Unauthorized, type Disk, type DiskLoad, type DiskUse, type Vdev, type ZPool } from './api'
+import {
+  eraseDisk,
+  getDiskActivity,
+  getDisks,
+  getDisksSeen,
+  getPools,
+  startSelfTest,
+  Unauthorized,
+  type Disk,
+  type DiskLoad,
+  type DiskUse,
+  type Known,
+  type Vdev,
+  type ZPool,
+} from './api'
 import { ago, bytes, diskKind, hours, rate } from './format'
 import { diskOf, fromId, gone, leaves, replaceable } from './pooldisks'
-import PoolReplace from './PoolReplace.vue'
+import DiskReplace from './DiskReplace.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -42,8 +56,9 @@ function maker(d: Disk): string {
   return ''
 }
 
-// The disk being replaced: its pool and the guid of its vdev.
-const replacing = ref<{ pool: string; guid: string } | null>(null)
+// What byonas saw of the disks of pools, by guid: which disk a guid was,
+// also once it is taken out.
+const seen = ref<Record<string, Known>>({})
 
 // The place of a pool's disk: the pool, and the leaf zpool knows it by.
 type Place = { pool: ZPool; leaf: Vdev }
@@ -57,32 +72,75 @@ const placeOf = (u: DiskUse) => (u.kind === 'pool' && u.imported ? findPlace(u.n
 // pool (Storage resumes it), not while it is being replaced, and not for a
 // spare that stands in for a failed disk.
 const canReplace = (pl?: Place) => !!pl && pl.pool.health !== 'SUSPENDED' && replaceable(pl.pool.vdevs).some((v) => v.guid === pl.leaf.guid)
-const isReplacing = (pl: Place) => replacing.value?.pool === pl.pool.name && replacing.value.guid === pl.leaf.guid
+
+// A replacement: a disk of a pool, by guid, on its way out.
+type Job = { pool: ZPool; guid: string }
+// The one Replace… started, until its first step is done.
+const started = ref<Job | null>(null)
+// Every replacement under way, read from ZFS and what byonas remembers: a
+// disk taken out of its pool or gone, one being copied onto a new disk, a
+// cache or spare taken out; and the one just started.
+const jobs = computed<Job[]>(() => {
+  const out: Job[] = []
+  const add = (pool: ZPool, guid?: string) => {
+    if (guid && !out.some((j) => j.pool.name === pool.name && j.guid === guid)) out.push({ pool, guid })
+  }
+  for (const p of pools.value) {
+    const walk = (vs: Vdev[]) =>
+      vs.forEach((v) => {
+        if (v.type === 'replacing') add(p, v.children?.[0]?.guid) // the old one comes first
+        else if (v.children?.length) walk(v.children)
+        else if (v.type === 'disk' && (v.state === 'OFFLINE' || gone(v))) add(p, v.guid)
+      })
+    walk(p.vdevs)
+    for (const [guid, k] of Object.entries(seen.value)) {
+      if (k.out && k.pool === p.name && !leaves(p.vdevs).some((v) => v.guid === guid)) add(p, guid)
+    }
+  }
+  if (started.value) {
+    const p = pools.value.find((x) => x.name === started.value!.pool.name)
+    if (p) add(p, started.value.guid)
+  }
+  return out
+})
+// The old disk of a replacement, while it is connected.
+function diskFor(j: Job): Disk | undefined {
+  const leaf = leaves(j.pool.vdevs).find((v) => v.guid === j.guid)
+  if (leaf) return diskOf(leaf, disks.value ?? [])
+  const serial = seen.value[j.guid]?.serial
+  return serial ? disks.value?.find((d) => d.serial === serial) : undefined
+}
+const jobsOn = (d: Disk) => jobs.value.filter((j) => diskFor(j)?.name === d.name)
+const inJob = (pl: Place) => jobs.value.some((j) => j.pool.name === pl.pool.name && j.guid === pl.leaf.guid)
 function startReplace(pl: Place) {
   erasing.value = ''
   testing.value = ''
-  replacing.value = { pool: pl.pool.name, guid: pl.leaf.guid ?? '' }
+  started.value = { pool: pl.pool, guid: pl.leaf.guid ?? '' }
 }
 function replaced() {
-  replacing.value = null
+  started.value = null
   load()
 }
 
-// The role of a leaf in its pool, as disks.list gives it: mirror-0,
+// The role of a disk in its pool, as disks.list gives it: mirror-0,
 // raidz1-0, logs, cache, spares, or "" for a disk on its own.
 function roleIn(p: ZPool, guid?: string): string {
   const top = p.vdevs.find((t) => t.children?.length && leaves(t.children).some((v) => v.guid === guid))
   return !top ? '' : ['logs', 'cache', 'spares'].includes(top.type) ? top.type : top.name
 }
 
-// The disks a pool misses: zpool knows them, but no disk here is theirs.
-// What they were is read from the name zpool has for them, if it says.
+// The replacements whose old disk is not connected: each gets a card of its
+// own, named by what byonas saw of it, else by the name zpool has for it.
 const missing = computed(() =>
-  pools.value.flatMap((p) =>
-    leaves(p.vdevs)
-      .filter((v) => v.type === 'disk' && gone(v) && !diskOf(v, disks.value ?? []))
-      .map((v) => ({ pool: p, leaf: v, was: fromId(v.path), use: { kind: 'pool', name: p.name, role: roleIn(p, v.guid), imported: true, device: '' } as DiskUse })),
-  ),
+  jobs.value
+    .filter((j) => !diskFor(j))
+    .map((j) => {
+      const leaf = leaves(j.pool.vdevs).find((v) => v.guid === j.guid)
+      const k = seen.value[j.guid]
+      const was = k?.model || k?.serial ? { model: k.model ?? '', serial: k.serial ?? '' } : fromId(leaf?.path)
+      const role = leaf ? roleIn(j.pool, j.guid) : (k?.role ?? '')
+      return { ...j, leaf, was, use: { kind: 'pool', name: j.pool.name, role, imported: true, device: '' } as DiskUse }
+    }),
 )
 const pathName = (v: Vdev) => (v.path ?? v.name).split('/').pop() ?? v.name
 
@@ -102,9 +160,11 @@ function fail(e: unknown) {
 async function load() {
   try {
     // Without ZFS there are no pools, and the disks still show.
-    const [d, p] = await Promise.all([getDisks(), getPools().catch((e) => (e instanceof Unauthorized ? Promise.reject(e) : []))])
+    const soft = <T,>(f: Promise<T>, none: T) => f.catch((e) => (e instanceof Unauthorized ? Promise.reject(e) : none))
+    const [d, p, k] = await Promise.all([getDisks(), soft(getPools(), [] as ZPool[]), soft(getDisksSeen(), {} as Record<string, Known>)])
     disks.value = d
     pools.value = p
+    seen.value = k
     error.value = ''
   } catch (e) {
     fail(e)
@@ -235,45 +295,30 @@ useLive(loadActivity, 5_000)
   <p v-else-if="!disks && !error" class="text-muted-foreground">Reading the disks…</p>
 
   <div v-if="disks?.length || missing.length" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,28rem),1fr))] items-start gap-6">
-    <Card v-for="m in missing" :key="`missing-${m.pool.name}-${m.leaf.guid}`" class="gap-0 border-bad/40">
+    <Card v-for="m in missing" :key="`missing-${m.pool.name}-${m.guid}`" class="gap-0 border-bad/40">
       <CardHeader class="border-b">
         <CardTitle class="flex flex-wrap items-center gap-2.5 text-lg font-semibold">
-          <span>Missing disk</span> <StateBadge kind="bad">{{ m.leaf.state }}</StateBadge>
+          <span>Old disk, not in the NAS</span>
+          <StateBadge kind="bad">{{ m.leaf?.state ?? 'TAKEN OUT' }}</StateBadge>
         </CardTitle>
       </CardHeader>
       <CardContent class="grid gap-4 pt-4">
         <div v-if="m.was">
           <p class="font-semibold">{{ m.was.model }}</p>
-          <p class="text-sm text-muted-foreground">serial {{ m.was.serial }}</p>
+          <p v-if="m.was.serial" class="text-sm text-muted-foreground">serial {{ m.was.serial }}</p>
         </div>
         <p v-else class="text-sm text-muted-foreground">
-          The name ZFS has for it does not say which disk it was. The other disks of the pool are on this page with their serial numbers: the one that
-          is not among them is this one.
+          byonas never saw this disk connected, and the name ZFS has for it does not say which disk it was. The other disks of the pool are on this page
+          with their serial numbers: the one that is not among them is this one.
         </p>
         <div class="grid gap-2">
           <h3 :class="eyebrow">Used for</h3>
           <ul class="grid list-disc gap-1 pl-5 text-sm">
             <li>{{ useText(m.use) }}</li>
           </ul>
-          <p class="text-sm">
-            ZFS cannot reach this disk: it failed, or it is not connected. Until it is back or replaced, the pool can miss one disk fewer.
-          </p>
-          <p v-if="m.pool.health === 'SUSPENDED'" class="text-sm text-muted-foreground">The pool is stopped: resume it on Storage first.</p>
-          <p v-else-if="!canReplace(m)" class="text-sm text-muted-foreground">It is being replaced: the pool shows on Storage how far the resilver is.</p>
-          <div v-else-if="!isReplacing(m)">
-            <Button variant="ghost" size="sm" class="-ml-2.5" @click="startReplace(m)">Replace…</Button>
-          </div>
-          <PoolReplace
-            v-else
-            :pool="m.pool"
-            :disks="disks ?? []"
-            :old="m.leaf.guid!"
-            @done="replaced"
-            @cancel="replacing = null"
-            @unauthorized="emit('unauthorized')"
-          />
         </div>
-        <p class="font-mono text-xs break-all text-muted-foreground">{{ pathName(m.leaf) }}</p>
+        <DiskReplace :pool="m.pool" :guid="m.guid" :disks="disks ?? []" :seen="seen" @changed="replaced" @cancel="started = null" @unauthorized="emit('unauthorized')" />
+        <p v-if="m.leaf" class="font-mono text-xs break-all text-muted-foreground">{{ pathName(m.leaf) }}</p>
       </CardContent>
     </Card>
     <Card v-for="d in disks" :key="d.name" class="gap-0">
@@ -322,25 +367,28 @@ useLive(loadActivity, 5_000)
           </ul>
           <p v-else class="text-muted-foreground">Not in use.</p>
           <div v-if="d.erasable && erasing !== d.name">
-            <Button variant="ghost" size="sm" class="-ml-2.5" @click="(erasing = d.name), (replacing = null), (eraseName = '')">Erase…</Button>
+            <Button variant="ghost" size="sm" class="-ml-2.5" @click="(erasing = d.name), (started = null), (eraseName = '')">Erase…</Button>
           </div>
           <template v-for="u in d.used_by" :key="`replace-${u.guid ?? u.device}`">
-            <div v-if="canReplace(placeOf(u)) && !isReplacing(placeOf(u)!)">
+            <div v-if="canReplace(placeOf(u)) && !inJob(placeOf(u)!)">
               <Button variant="ghost" size="sm" class="-ml-2.5" @click="startReplace(placeOf(u)!)">
                 {{ d.used_by.filter((x) => canReplace(placeOf(x))).length > 1 ? `Replace in ${u.name}…` : 'Replace…' }}
               </Button>
             </div>
-            <PoolReplace
-              v-else-if="canReplace(placeOf(u))"
-              :pool="placeOf(u)!.pool"
-              :disks="disks ?? []"
-              :old="u.guid!"
-              @done="replaced"
-              @cancel="replacing = null"
-              @unauthorized="emit('unauthorized')"
-            />
           </template>
         </div>
+
+        <DiskReplace
+          v-for="j in jobsOn(d)"
+          :key="`job-${j.pool.name}-${j.guid}`"
+          :pool="j.pool"
+          :guid="j.guid"
+          :disks="disks ?? []"
+          :seen="seen"
+          @changed="replaced"
+          @cancel="started = null"
+          @unauthorized="emit('unauthorized')"
+        />
 
         <form v-if="erasing === d.name" class="grid gap-3 rounded-lg border border-bad/40 p-4" @submit.prevent="erase(d)">
           <p>Nothing uses this disk, but it still holds:</p>
@@ -402,7 +450,7 @@ useLive(loadActivity, 5_000)
 
           <div v-if="d.smart.can_test && (d.smart.testing || testing !== d.name)" class="flex flex-wrap items-center gap-3">
             <span v-if="d.smart.testing">Self-test running: {{ d.smart.testing }}% to go.</span>
-            <Button v-else variant="outline" size="sm" :disabled="busy === d.name" @click="(testing = d.name), (replacing = null), (testKind = 'short')">Self-test…</Button>
+            <Button v-else variant="outline" size="sm" :disabled="busy === d.name" @click="(testing = d.name), (started = null), (testKind = 'short')">Self-test…</Button>
           </div>
           <form v-if="testing === d.name" class="grid gap-4" @submit.prevent="test(d, testKind as 'short' | 'long')">
             <ChoicePicker v-model="testKind" :topic="SELFTEST" label="Which test" :name="`test-${d.name}`" cards :facts="testFacts(d)" />

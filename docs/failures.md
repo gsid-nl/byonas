@@ -11,35 +11,45 @@ may use `sudo`.
 ## A disk fails
 
 **In a mirror or RAID-Z.** Shares and apps go on. The overview says the pool is DEGRADED, and a mail
-goes out when mail is set up. Disks shows the disk with its maker, model and serial number, so you
-pull out the right one; a disk that is gone gets a card of its own there, Missing disk, with the
-model and serial number when the name ZFS has for it holds them (by-id names do, the by-partuuid
-names of a pool TrueNAS made do not: then it is the disk that is not among the others). Check the
-cable first: when the disk comes back, ZFS brings it up to date by itself, and Clear errors on
-Storage makes it forget the errors it counted.
+goes out when mail is set up. Disks shows every disk with its maker, model and serial number, so you
+pull out the right one; a disk that is gone gets a card of its own there, with the model and serial
+number byonas saw while it was connected. Check the cable first: when the disk comes back, ZFS
+brings it up to date by itself, and Clear errors on Storage makes it forget the errors it counted.
 
-Is the disk really dead, connect a new one and press Replace on the old disk's card on Disks. Choose
-the new disk (byonas only offers free disks that are large enough) and type its name to confirm.
-ZFS copies onto it what belongs there, a resilver, and the pool shows how far it is and how long it
-still takes. The same button replaces a disk that still works, such as one with SMART warnings or
-one you swap for a bigger one: leave it connected until the resilver is done, so the pool keeps its
-redundancy meanwhile. The same by hand:
+Replace on the disk's card on Disks then goes through the steps as they happen in the machine:
+
+1. **Take it out of the pool.** ZFS stops using it, and the pool goes on with its other disks. From
+   here until the new disk is filled, the pool has one disk less to fall back on. Undo puts it back.
+   A disk that failed is out of the pool already.
+2. **Take it out of the NAS.** The card names it by model and serial number, the ones on its label.
+   A NAS that cannot swap disks while it runs is shut down first (System, Power) and started again
+   with the new disk in. The page sees by itself that the disk is gone, also after a restart.
+3. **Put the new disk in**, at least as large as the old one. The page sees it by itself. A disk that
+   still holds an old pool or file system is erased on its own card first.
+4. **Add it to the pool.** Choose it and type its name to confirm. ZFS copies onto it what belongs
+   there (a resilver); the card shows how far it is, and the pool stays in use meanwhile.
+
+The same replaces a disk that still works, such as one with SMART warnings or one you swap for a
+bigger one. A disk whose pool keeps no other copy of it (a pool of one disk, or a stripe) cannot come
+out first: there the new disk goes in next to it, and the old one comes out when the copying is done.
+The same by hand:
 
 ```
-zpool status tank                                  # the name of the failed disk
+zpool status tank                                  # the name of the old disk
+sudo zpool offline tank OLD                        # then take it out, put the new one in
 ls -l /dev/disk/by-id                              # the name of the new one
 sudo zpool replace tank OLD /dev/disk/by-id/NEW
 ```
 
-**A cache or spare disk.** Replace works for these too, but there is nothing to copy: byonas adds
-the new disk as cache or spare, then removes the old one. A lost cache disk costs no data, only
+**A cache or spare disk.** The same steps, but there is nothing to copy: step 1 takes it out of the
+pool altogether, and step 4 adds the new one as cache or spare. A lost cache disk costs no data, only
 speed. A new spare must be as large as the largest disk it may stand in for. A spare that already
 stands in for a failed disk is not replaced: replace the failed disk, and the spare waits again. ZFS
 leaves its label on the old disk: erase it on Disks to use it again. By hand:
 
 ```
-sudo zpool add tank cache /dev/disk/by-id/NEW      # or: spare
 sudo zpool remove tank OLD
+sudo zpool add tank cache /dev/disk/by-id/NEW      # or: spare
 ```
 
 **The only disk of a pool, or more disks than its layout can miss.** ZFS stops the pool: it is

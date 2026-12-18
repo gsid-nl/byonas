@@ -310,6 +310,12 @@ export const scrub = (pool: string, stop = false) =>
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/scrub`, { stop })
 export const replaceDisk = (pool: string, old: string, disk: string, confirm: string) =>
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/replace`, { old, disk, confirm })
+// offlineDisk is the first step of replacing a disk: zpool offline (a cache
+// or spare: zpool remove). onlineDisk undoes it.
+export const offlineDisk = (pool: string, disk: string) =>
+  request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/offline`, { disk })
+export const onlineDisk = (pool: string, disk: string) =>
+  request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/online`, { disk })
 // clearPool is zpool clear: forget the errors, and go on after SUSPENDED.
 export const clearPool = (pool: string) => request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/clear`, {})
 
@@ -457,6 +463,20 @@ export interface Disk {
   erasable?: boolean
   smart?: Smart
 }
+
+// What byonas saw of a disk of a pool, by vdev guid: which disk it was,
+// also once it is taken out. out: a cache or spare disk taken out of its
+// pool, for a new one to take its place.
+export interface Known {
+  name: string
+  model?: string
+  serial?: string
+  size: number
+  pool: string
+  role?: string
+  out?: boolean
+}
+export const getDisksSeen = () => request<Record<string, Known>>('GET', '/api/disks/seen')
 
 export const getDiskActivity = () => request<DiskActivity>('GET', '/api/disks/activity')
 export const getDisks = () => request<Disk[]>('GET', '/api/disks')

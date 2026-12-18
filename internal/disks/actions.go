@@ -12,6 +12,8 @@ import (
 type Actions struct {
 	Log    *slog.Logger
 	Reader *Reader
+	// Seen remembers the disks of pools; nil remembers nothing.
+	Seen *Seen
 	// list and test are replaceable for tests.
 	list  func(context.Context) ([]Disk, error)
 	test  func(ctx context.Context, path, kind string) error
@@ -21,7 +23,7 @@ type Actions struct {
 // NewActions returns the actions on this machine's disks.
 func NewActions(log *slog.Logger) *Actions {
 	r := NewReader()
-	return &Actions{Log: log, Reader: r, list: r.List, test: StartTest, erase: newEraser()}
+	return &Actions{Log: log, Reader: r, Seen: NewSeen(SeenFile), list: r.List, test: StartTest, erase: newEraser()}
 }
 
 // HandleList is disks.list.
@@ -29,7 +31,11 @@ func (a *Actions) HandleList(ctx context.Context, raw json.RawMessage) (any, err
 	if err := rpc.DecodeArgs(raw, &struct{}{}); err != nil {
 		return nil, err
 	}
-	return a.list(ctx)
+	list, err := a.list(ctx)
+	if err == nil && a.Seen != nil {
+		a.Seen.Note(list)
+	}
+	return list, err
 }
 
 // TestArgs are the arguments of disks.test.

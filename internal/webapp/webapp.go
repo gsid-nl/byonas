@@ -156,10 +156,15 @@ func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (h
 		func(v *storage.ScrubArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("POST /api/pools/{pool}/replace", a.requireSession(act(a, "pools.replace",
 		func(v *storage.ReplaceArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
+	mux.HandleFunc("POST /api/pools/{pool}/offline", a.requireSession(act(a, "pools.offline",
+		func(v *storage.DiskArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
+	mux.HandleFunc("POST /api/pools/{pool}/online", a.requireSession(act(a, "pools.online",
+		func(v *storage.DiskArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("POST /api/pools/{pool}/clear", a.requireSession(act(a, "pools.clear",
 		func(v *storage.ClearArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("GET /api/disks", a.requireSession(a.disks))
 	mux.HandleFunc("GET /api/disks/activity", a.requireSession(a.disksActivity))
+	mux.HandleFunc("GET /api/disks/seen", a.requireSession(a.disksSeen))
 	mux.HandleFunc("POST /api/disks/{disk}/test", a.requireSession(act(a, "disks.test",
 		func(v *disks.TestArgs, r *http.Request) { v.Disk = r.PathValue("disk") })))
 	mux.HandleFunc("GET /api/services", a.requireSession(a.services))

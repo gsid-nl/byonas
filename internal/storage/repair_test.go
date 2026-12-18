@@ -165,3 +165,95 @@ func TestClearHangs(t *testing.T) {
 		t.Fatalf("after the first try ended: %v", err)
 	}
 }
+
+func TestOffline(t *testing.T) {
+	cases := []struct {
+		name string
+		args string
+		did  string // "" when the action must be refused
+	}{
+		{"a disk of a mirror", `{"pool":"tank","disk":"11"}`, "offline tank 11"},
+		{"the cache", `{"pool":"tank","disk":"33"}`, "remove tank 33"},
+		{"the spare", `{"pool":"tank","disk":"66"}`, "remove tank 66"},
+		{"the spare standing in", `{"pool":"standin","disk":"78"}`, ""},
+		{"being replaced already", `{"pool":"busy","disk":"44"}`, ""},
+		{"suspended pool", `{"pool":"gone","disk":"55"}`, ""},
+		{"no such disk", `{"pool":"tank","disk":"99"}`, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a, f := repairActions()
+			a.Seen = disks.NewSeen(t.TempDir() + "/seen.json")
+			_, err := a.HandleOffline(context.Background(), json.RawMessage(c.args))
+			if c.did == "" {
+				if !badRequest(err) || len(f.did) != 0 {
+					t.Fatalf("not refused: err %v, did %v", err, f.did)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(f.did, "; "); got != c.did {
+				t.Errorf("did %s, want %s", got, c.did)
+			}
+		})
+	}
+}
+
+// A cache taken out is remembered, and the next replace adds the new disk
+// in its place; online instead forgets it.
+func TestOfflineCacheThenReplace(t *testing.T) {
+	a, f := repairActions()
+	a.Seen = disks.NewSeen(t.TempDir() + "/seen.json")
+	if _, err := a.HandleOffline(context.Background(), json.RawMessage(`{"pool":"tank","disk":"33"}`)); err != nil {
+		t.Fatal(err)
+	}
+	f.pools[0].Vdevs = f.pools[0].Vdevs[:1] // zpool remove took the cache out
+	if k, _ := a.Seen.Get("33"); !k.Out || k.Pool != "tank" || k.Role != "cache" {
+		t.Fatalf("seen %+v", k)
+	}
+	f.did = nil
+	if _, err := a.HandleReplace(context.Background(), json.RawMessage(`{"pool":"tank","old":"33","disk":"sdd","confirm":"sdd"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.did, "; "); got != "add tank [cache /dev/disk/by-id/ata-D]" {
+		t.Errorf("did %s", got)
+	}
+	if _, ok := a.Seen.Get("33"); ok {
+		t.Error("still remembered after the new cache was added")
+	}
+
+	a.Seen.Set("66", disks.Known{Pool: "tank", Role: "spares", Out: true})
+	if _, err := a.HandleOnline(context.Background(), json.RawMessage(`{"pool":"tank","disk":"66"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.Seen.Get("66"); ok {
+		t.Error("online did not forget the spare taken out")
+	}
+}
+
+// zpool refuses to take out the last copy; the answer says what to do.
+func TestOfflineNoReplicas(t *testing.T) {
+	a, f := repairActions()
+	f.offlineErr = &rpc.Error{Code: rpc.CodeFailed, Message: "cannot offline 11: no valid replicas"}
+	_, err := a.HandleOffline(context.Background(), json.RawMessage(`{"pool":"tank","disk":"11"}`))
+	if !badRequest(err) || !strings.Contains(err.Error(), "put the new disk in next to it") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestOnline(t *testing.T) {
+	a, f := repairActions()
+	f.pools[0].Vdevs[0].Children[0].State = "OFFLINE"
+	if _, err := a.HandleOnline(context.Background(), json.RawMessage(`{"pool":"tank","disk":"11"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.did, "; "); got != "online tank 11" {
+		t.Errorf("did %s", got)
+	}
+	f.did = nil
+	if _, err := a.HandleOnline(context.Background(), json.RawMessage(`{"pool":"tank","disk":"33"}`)); !badRequest(err) || len(f.did) != 0 {
+		t.Fatalf("a disk in use: err %v, did %v", err, f.did)
+	}
+}

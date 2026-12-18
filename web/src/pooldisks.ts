@@ -78,3 +78,41 @@ export const leaves = (vdevs: Vdev[]): Vdev[] => vdevs.flatMap((v) => (v.childre
 // troubled: a disk of the pool counted errors or dropped out, which zpool
 // clear forgets once the cause is gone.
 export const troubled = (vdevs: Vdev[]) => leaves(vdevs).some((v) => gone(v) || v.read_errors + v.write_errors + v.checksum_errors > 0)
+
+// parentOf returns the group a disk of the pool is in (mirror, raidz,
+// replacing, spare, or the cache, logs or spares group), or undefined for a
+// disk on its own at the top.
+export function parentOf(vdevs: Vdev[], guid?: string, parent?: Vdev): Vdev | undefined {
+  for (const v of vdevs) {
+    if (!v.children?.length) {
+      if (v.guid === guid) return parent
+      continue
+    }
+    const p = parentOf(v.children, guid, v)
+    if (p) return p
+  }
+  return undefined
+}
+
+// ancestors are the groups a disk of the pool is in, from the top down.
+function ancestors(vdevs: Vdev[], guid?: string, above: Vdev[] = []): Vdev[] | undefined {
+  for (const v of vdevs) {
+    if (!v.children?.length) {
+      if (v.guid === guid) return above
+      continue
+    }
+    const a = ancestors(v.children, guid, [...above, v])
+    if (a) return a
+  }
+  return undefined
+}
+
+// copies: the pool keeps another copy of what is on this disk (a mirror or
+// RAID-Z), so it can come out before the new one goes in. A disk on its
+// own, one of a stripe, or a single log disk holds the only copy. A group
+// that replaces it, or a spare standing in, does not count.
+export function copies(vdevs: Vdev[], guid?: string): boolean {
+  const groups = (ancestors(vdevs, guid) ?? []).filter((g) => g.type !== 'replacing' && g.type !== 'spare')
+  const g = groups[groups.length - 1]
+  return !!g && !['cache', 'logs', 'spares'].includes(g.type)
+}

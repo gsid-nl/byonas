@@ -309,6 +309,15 @@ func (a *app) disks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// disksSeen is what byonas remembers of the disks of pools, by guid: which
+// disk a guid was, also once it is taken out.
+func (a *app) disksSeen(w http.ResponseWriter, r *http.Request) {
+	var seen map[string]disks.Known
+	if a.call(w, r, "disks.seen", nil, &seen) {
+		writeJSON(w, http.StatusOK, seen)
+	}
+}
+
 func (a *app) stacks(w http.ResponseWriter, r *http.Request) {
 	var list []stacks.Stack
 	if a.call(w, r, "stacks.list", nil, &list) {

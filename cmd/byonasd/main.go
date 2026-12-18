@@ -185,7 +185,7 @@ var reads = []string{
 	"daemon.mode", "auth.login", "auth.account",
 	"system.info", "hardware.info", "hardware.history", "hardware.disks", "gpu.status",
 	"pools.list", "arrays.list", "filesystems.list", "datasets.list", "snapshots.list", "snapshots.status",
-	"disks.list", "services.list", "services.logs", "updates.status", "packages.job", "byonas.status", "byonas.check",
+	"disks.list", "disks.seen", "services.list", "services.logs", "updates.status", "packages.job", "byonas.status", "byonas.check",
 	"network.status", "netconf.list", "wireguard.list", "vpnserver.status", "dyndns.status", "openvpn.list", "openvpn.logs",
 	"alerts.status", "shares.list", "smb.list", "power.status", "backup.status", "backup.snapshots", "backup.ls", "backup.dump", "cloudsync.status", "offsite.status", "offsite.recovery", "foldersync.syncs", "foldersync.watch",
 	"stacks.list", "stacks.logs", "stacks.compose", "stacks.versions", "stacks.image", "stacks.search", "nextcloud.status", "nextcloud.folders",
@@ -206,6 +206,8 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("pools.create", storageActions.HandleCreatePool)
 	srv.Handle("pools.grow", storageActions.HandleGrowPool)
 	srv.Handle("pools.replace", storageActions.HandleReplace)
+	srv.Handle("pools.offline", storageActions.HandleOffline)
+	srv.Handle("pools.online", storageActions.HandleOnline)
 	srv.Handle("pools.clear", storageActions.HandleClear)
 	srv.Handle("datasets.list", storageActions.HandleListDatasets)
 	srv.Handle("datasets.create", storageActions.HandleCreate)
@@ -371,7 +373,16 @@ func register(log *slog.Logger, srv *rpc.Server, logins *login.Checker, hw *hard
 	srv.Handle("nextcloud.folder.remove", cloud.HandleRemoveFolder)
 	srv.Handle("nextcloud.major", cloud.HandleMajor)
 	diskActions := disks.NewActions(log)
+	storageActions.Seen = diskActions.Seen
+	go func() {
+		// So that a disk that fails before anyone opens Disks is still
+		// named by its maker and serial number.
+		if list, err := disks.Uses(context.Background()); err == nil {
+			diskActions.Seen.Note(list)
+		}
+	}()
 	srv.Handle("disks.list", diskActions.HandleList)
+	srv.Handle("disks.seen", diskActions.HandleSeen)
 	srv.Handle("disks.test", diskActions.HandleTest)
 	srv.Handle("disks.erase", diskActions.HandleErase)
 	srv.Handle("system.info", func(ctx context.Context, args json.RawMessage) (any, error) {

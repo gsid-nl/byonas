@@ -161,3 +161,22 @@ func TestReaderKeepsReadings(t *testing.T) {
 		t.Fatalf("after Forget: reads %d, %+v", reads, s)
 	}
 }
+
+// Seen keeps the disks of imported pools by guid, in a file that a new
+// Seen reads back.
+func TestSeen(t *testing.T) {
+	file := t.TempDir() + "/seen.json"
+	s := NewSeen(file)
+	s.Note([]Disk{
+		{Name: "sda", Model: "WDC", Serial: "W1", Size: 4, UsedBy: []Use{{Kind: "pool", Name: "tank", Role: "raidz1-0", Imported: true, GUID: "11", Device: "sda2"}}},
+		{Name: "sdb", UsedBy: []Use{{Kind: "pool", Name: "old", Device: "sdb1"}}}, // not imported: no guid
+	})
+	got := NewSeen(file).All()
+	if len(got) != 1 || got["11"] != (Known{Name: "sda", Model: "WDC", Serial: "W1", Size: 4, Pool: "tank", Role: "raidz1-0"}) {
+		t.Fatalf("read back %+v", got)
+	}
+	s.Forget("11")
+	if len(NewSeen(file).All()) != 0 {
+		t.Fatal("forgotten guid still in the file")
+	}
+}
