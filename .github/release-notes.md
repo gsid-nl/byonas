@@ -2,19 +2,27 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- A disk is replaced on Disks now, on its own card, next to its maker, model and serial number: the
-  place where you look for the disk you hold in your hand. A disk a pool misses gets a card of its own
-  there, Missing disk, with Replace.
-- Pools made by TrueNAS show their disks by name, model and serial number. TrueNAS builds pools on
-  partition uuids, so Storage showed those, and Replace offered a list of uuids. Storage now names
-  every disk as Disks does, and points to Disks for one in trouble.
-- Backups: after byonas restarted, an agent on another machine was called too old to update itself
-  until it checked in again, and the VPN page called it outdated. byonas now remembers what each agent
-  can do across restarts.
+- Replacing a disk goes in the steps it takes in the machine: take it out of the pool, take it out
+  of the NAS, put the new one in, add that one to the pool. Each step is read from ZFS and the disks
+  as they are, so a reload or a restart between two steps finds the same place. A disk that was
+  pulled, or died, is still named by its model and serial number.
+- Every pool has Settings, behind a button on its card:
+  - how often it is scrubbed, and with SSDs in it trimmed: off, weekly or monthly. Monthly is what
+    Debian does by itself, and stays the default;
+  - for a pool with SSDs, trimming at once, as ZFS frees blocks;
+  - Use the full space, after bigger disks took the place of smaller ones;
+  - taking a disk out of the pool: a disk out of a mirror, a cache, log or spare disk, or a whole
+    mirror whose data ZFS first moves to the rest of the pool. That moving shows its progress on the
+    card, with Stop. Before anything happens, byonas says what it costs, and it does not offer what
+    ZFS cannot do, such as taking a disk out of a RAID-Z group.
+- Alerts, Who mails names each pool's scrub schedule, and warns about a pool that is never scrubbed.
 
-0.6.0 brought replacing a disk and resuming a pool that lost its disks; see [the notes of
-0.6.0](https://github.com/gsid-nl/byonas/releases/tag/0.6.0) and [When something
-breaks](https://github.com/gsid-nl/byonas/blob/main/docs/failures.md).
+Taking disks out of a pool was tested on virtual machines, not yet on a real NAS. If it does not work
+for you, [tell me](https://github.com/gsid-nl/byonas/issues).
+
+0.6.0 brought replacing a disk and resuming a pool that lost its disks, and 0.6.1 moved replacing to
+the disk's own card on Disks; see [the notes of 0.6.0](https://github.com/gsid-nl/byonas/releases/tag/0.6.0)
+and [When something breaks](https://github.com/gsid-nl/byonas/blob/main/docs/failures.md).
 
 Coming from 0.5.0 or older? Update soon: those could lose your Samba settings. With a completely full
 system disk, saving a share emptied `smb.conf` and said it had worked. 0.5.1 fixed that, and brought a
