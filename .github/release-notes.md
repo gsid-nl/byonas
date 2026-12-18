@@ -2,10 +2,12 @@ byonas is a web control panel for a NAS on plain Debian 13.
 
 ## New in this release
 
-- A disk taken out of a pool is free on Disks at once, and Add disks offers it. ZFS leaves a label
-  on a disk that leaves a mirror, or a group whose data it moved, that still names the pool; byonas
-  now clears it, so the disk no longer needs Erase first.
-- Storage: the states of a group's disks line up under each other.
+- A disk taken out of a pool shows up as free on Disks at once, not a moment later.
+- A disk with the label of a pool it is no longer part of is called that on Disks ("Left pool tank,
+  which left its label on it: Erase frees it"), not a disk of a pool that is not imported.
+
+0.7.1 cleared that label itself, so a disk taken out of a pool no longer needs Erase first; see [the
+notes of 0.7.1](https://github.com/gsid-nl/byonas/releases/tag/0.7.1).
 
 0.7.0 brought the Settings of a pool (its scrub and TRIM schedule, using the space of bigger disks,
 taking a disk out of the pool) and replacing a disk in the steps it takes in the machine; see [the

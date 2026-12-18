@@ -40,8 +40,8 @@ your data safe and available. byonas makes a self-built NAS good at that, and ea
 
 ## Status
 
-0.7.1. It runs my own NAS; expect rough edges, and changes before 1.0. 0.7.1 frees a disk taken out
-of a pool on Disks at once. New in 0.7.0: replacing a disk goes in the steps it takes in the machine,
+0.7.2. It runs my own NAS; expect rough edges, and changes before 1.0. 0.7.1 and 0.7.2 free a disk
+taken out of a pool on Disks at once. New in 0.7.0: replacing a disk goes in the steps it takes in the machine,
 and every pool has Settings: its scrub and TRIM
 schedule, using the space of bigger disks, and taking a disk out of the pool. 0.6.1 moved replacing a
 disk to its own card on Disks, and pools made by TrueNAS show their disks by name. 0.6.0 brought replacing a failed disk (also a disk that
