@@ -44,6 +44,8 @@ type ZFS interface {
 	Offline(ctx context.Context, pool, device string) error
 	Online(ctx context.Context, pool, device string) error
 	Clear(ctx context.Context, pool string) error
+	Expand(ctx context.Context, pool string, devices []string) error
+	SetPoolProp(ctx context.Context, pool, prop, value string) error
 }
 
 type system struct{}
@@ -89,6 +91,12 @@ func (system) Detach(ctx context.Context, pool, device string) error {
 	return zfs.Detach(ctx, pool, device)
 }
 func (system) Clear(ctx context.Context, pool string) error { return zfs.Clear(ctx, pool) }
+func (system) Expand(ctx context.Context, pool string, devices []string) error {
+	return zfs.Expand(ctx, pool, devices)
+}
+func (system) SetPoolProp(ctx context.Context, pool, prop, value string) error {
+	return zfs.SetPoolProp(ctx, pool, prop, value)
+}
 func (system) Offline(ctx context.Context, pool, device string) error {
 	return zfs.Offline(ctx, pool, device)
 }

@@ -167,6 +167,10 @@ func newApp(log *slog.Logger, daemon *rpc.Client, static fs.FS, opts Options) (h
 		func(v *storage.RemoveArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("PUT /api/pools/{pool}/schedule", a.requireSession(act(a, "pools.schedule",
 		func(v *storage.ScheduleArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
+	mux.HandleFunc("PATCH /api/pools/{pool}/settings", a.requireSession(act(a, "pools.settings",
+		func(v *storage.SettingsArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
+	mux.HandleFunc("POST /api/pools/{pool}/expand", a.requireSession(act(a, "pools.expand",
+		func(v *storage.ExpandArgs, r *http.Request) { v.Pool = r.PathValue("pool") })))
 	mux.HandleFunc("GET /api/disks", a.requireSession(a.disks))
 	mux.HandleFunc("GET /api/disks/activity", a.requireSession(a.disksActivity))
 	mux.HandleFunc("GET /api/disks/seen", a.requireSession(a.disksSeen))

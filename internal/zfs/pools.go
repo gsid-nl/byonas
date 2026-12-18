@@ -61,6 +61,21 @@ func Online(ctx context.Context, pool, device string) error {
 	return err
 }
 
+// Expand lets the pool use all of the given disks, named by their guids:
+// the space a bigger disk has over the one it replaced, while autoexpand
+// was off. A disk with no more space to give is left as it is.
+func Expand(ctx context.Context, pool string, devices []string) error {
+	_, err := run(ctx, "zpool", append([]string{"online", "-e", "--", pool}, devices...)...)
+	return err
+}
+
+// SetPoolProp sets one pool property; zpool set takes one at a time, and
+// no "--": pool names, which cannot start with "-", are checked first.
+func SetPoolProp(ctx context.Context, pool, prop, value string) error {
+	_, err := run(ctx, "zpool", "set", prop+"="+value, pool)
+	return err
+}
+
 // Remove takes device out of a pool: a cache, log or spare disk, a log
 // mirror, or a top-level data group or disk, named by its guid, which
 // zpool takes also when that disk is gone. A data group's data is copied

@@ -59,6 +59,12 @@ export interface ZPool {
   alloc: number
   free: number
   health: string
+  // Pool properties; expandsize is space on the disks the pool does not
+  // use yet, after bigger disks took the place of smaller ones.
+  autotrim: boolean
+  autoexpand: boolean
+  autoreplace: boolean
+  expandsize: number
   errors: number
   scan?: Scan
   removal?: Removal
@@ -341,6 +347,11 @@ export interface PoolSchedule {
 export const getPoolSchedules = () => request<PoolSchedule[]>('GET', '/api/pools/schedules')
 export const setPoolSchedule = (pool: string, kind: 'scrub' | 'trim', every: Every) =>
   request<void>('PUT', `/api/pools/${encodeURIComponent(pool)}/schedule`, { kind, every })
+export type PoolSetting = 'autotrim' | 'autoexpand' | 'autoreplace'
+export const setPoolSetting = (pool: string, setting: PoolSetting, on: boolean) =>
+  request<void>('PATCH', `/api/pools/${encodeURIComponent(pool)}/settings`, { [setting]: on })
+// expandPool lets a pool use all the space of its disks (zpool online -e).
+export const expandPool = (pool: string) => request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/expand`, {})
 // removeFromPool takes a disk or group out of a pool: out of a mirror
 // (detach), a cache, log or spare at once, or a data group after ZFS moved
 // its data elsewhere. stopRemoval stops that moving.

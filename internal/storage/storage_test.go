@@ -62,6 +62,14 @@ func (f *fakeZFS) Detach(_ context.Context, pool, device string) error {
 	f.did = append(f.did, fmt.Sprintf("detach %s %s", pool, device))
 	return nil
 }
+func (f *fakeZFS) Expand(_ context.Context, pool string, devices []string) error {
+	f.did = append(f.did, fmt.Sprintf("expand %s %v", pool, devices))
+	return nil
+}
+func (f *fakeZFS) SetPoolProp(_ context.Context, pool, prop, value string) error {
+	f.did = append(f.did, fmt.Sprintf("set %s %s=%s", pool, prop, value))
+	return nil
+}
 func (f *fakeZFS) Offline(_ context.Context, pool, device string) error {
 	f.did = append(f.did, fmt.Sprintf("offline %s %s", pool, device))
 	return f.offlineErr

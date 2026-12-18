@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { clearPool, getDisks, getPools, getPoolSchedules, scrub, stopRemoval, Unauthorized, type Disk, type PoolSchedule as Schedule, type Scan, type Vdev, type ZPool } from './api'
+import { clearPool, expandPool, getDisks, getPools, getPoolSchedules, scrub, stopRemoval, Unauthorized, type Disk, type PoolSchedule as Schedule, type Scan, type Vdev, type ZPool } from './api'
 import { ago, bytes, duration } from './format'
 import { diskOf, findVdev, identity, leaves, troubled } from './pooldisks'
 import { CircleCheck, Plus } from '@lucide/vue'
@@ -16,6 +16,7 @@ import PoolCreate from './PoolCreate.vue'
 import PoolGrow from './PoolGrow.vue'
 import PoolSchedule from './PoolSchedule.vue'
 import PoolRemove from './PoolRemove.vue'
+import PoolSettings from './PoolSettings.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
 import { useTab } from './nav'
@@ -106,6 +107,21 @@ async function stopLeaving(pool: ZPool) {
     busy.value = ''
   }
 }
+// After bigger disks replaced smaller ones with autoexpand off: take the
+// space they have over what the pool uses.
+async function expand(pool: ZPool) {
+  busy.value = pool.name
+  error.value = ''
+  try {
+    await expandPool(pool.name)
+    await load()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
 const removingIn = (p: ZPool) => (removing.value?.pool === p.name ? findVdev(p, removing.value.guid) : undefined)
 function removed() {
   removing.value = null
@@ -222,6 +238,10 @@ onMounted(() => {
         <CardContent class="grid gap-4 pt-4">
           <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
           <p v-if="p.layout">{{ p.layout }}</p>
+          <div v-if="p.expandsize > 0 && p.health !== 'SUSPENDED'" class="flex flex-wrap items-center justify-between gap-3">
+            <span>The disks have {{ bytes(p.expandsize) }} more than the pool uses: bigger disks took the place of smaller ones.</span>
+            <Button size="sm" :disabled="busy === p.name" @click="expand(p)">Use the full space</Button>
+          </div>
 
           <Notice v-if="p.health === 'SUSPENDED'" kind="bad">
             <div class="grid gap-2">
@@ -276,6 +296,11 @@ onMounted(() => {
           <div v-if="scheduleOf(p)" class="grid gap-2">
             <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Schedule</h3>
             <PoolSchedule :schedule="scheduleOf(p)!" @changed="loadSchedules" @unauthorized="emit('unauthorized')" />
+          </div>
+
+          <div v-if="p.health !== 'SUSPENDED'" class="grid gap-2">
+            <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Settings</h3>
+            <PoolSettings :pool="p" :ssd="!!scheduleOf(p)?.ssd" @changed="load" @unauthorized="emit('unauthorized')" />
           </div>
 
           <div class="grid gap-2">

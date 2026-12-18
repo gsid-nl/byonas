@@ -26,11 +26,19 @@ type Pool struct {
 	Alloc  uint64 `json:"alloc"`
 	Free   uint64 `json:"free"`
 	Health string `json:"health"`
+	// Autotrim, Autoexpand and Autoreplace are the pool properties of
+	// those names.
+	Autotrim    bool `json:"autotrim"`
+	Autoexpand  bool `json:"autoexpand"`
+	Autoreplace bool `json:"autoreplace"`
+	// ExpandSize is space on the pool's disks the pool does not use: bigger
+	// disks took the place of smaller ones while Autoexpand was off.
+	ExpandSize uint64 `json:"expandsize"`
 	Status
 }
 
 // poolColumns is the -o list for ListPools, in the order parsePoolList reads.
-var poolColumns = []string{"name", "size", "alloc", "free", "health"}
+var poolColumns = []string{"name", "size", "alloc", "free", "health", "autotrim", "autoexpand", "autoreplace", "expandsize"}
 
 // ListPools returns every imported pool with its layout, errors and last
 // scrub.
@@ -72,6 +80,22 @@ func parsePoolList(out []byte) ([]Pool, error) {
 				return nil, fmt.Errorf("zpool list: %s of %s is %q, not a number", poolColumns[i+1], p.Name, f[i+1])
 			}
 			*dst = n
+		}
+		for i, dst := range []*bool{&p.Autotrim, &p.Autoexpand, &p.Autoreplace} {
+			switch f[i+5] {
+			case "on":
+				*dst = true
+			case "off":
+			default:
+				return nil, fmt.Errorf("zpool list: %s of %s is %q, not on or off", poolColumns[i+5], p.Name, f[i+5])
+			}
+		}
+		if f[8] != "-" {
+			n, err := strconv.ParseUint(f[8], 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("zpool list: expandsize of %s is %q, not a number", p.Name, f[8])
+			}
+			p.ExpandSize = n
 		}
 		pools = append(pools, p)
 	}
