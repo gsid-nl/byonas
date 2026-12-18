@@ -95,9 +95,14 @@ func StopRemove(ctx context.Context, pool string) error {
 
 // LabelClear takes the ZFS label off a disk that left its pool: a detach
 // and the end of a removal leave one behind (txg 0) that still names the
-// pool. Without -f, zpool refuses a disk that a pool still uses.
+// pool. Without -f, zpool refuses a disk that a pool still uses. udev, and
+// so lsblk, learns of it later by itself: a change event first makes the
+// next list of disks see the disk free.
 func LabelClear(ctx context.Context, device string) error {
-	_, err := run(ctx, "zpool", "labelclear", "--", device)
+	if _, err := run(ctx, "zpool", "labelclear", "--", device); err != nil {
+		return err
+	}
+	_, err := run(ctx, "udevadm", "trigger", "--action=change", "--settle", device)
 	return err
 }
 

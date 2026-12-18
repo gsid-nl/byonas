@@ -188,6 +188,9 @@ async function test(d: Disk, kind: 'short' | 'long') {
 function useText(u: DiskUse): string {
   switch (u.kind) {
     case 'pool':
+      // A label of a pool that is imported, on a disk that is not one of
+      // its disks: left behind when the disk left that pool.
+      if (!u.imported && pools.value.some((p) => p.name === u.name)) return `Left pool ${u.name}, which left its label on it: Erase frees it`
       if (!u.imported) return u.name ? `Belongs to pool ${u.name}, which is not imported` : 'Belongs to a ZFS pool that is not imported'
       if (!u.role) return `In pool ${u.name}`
       if (u.role === 'cache') return `In pool ${u.name}, as cache`
