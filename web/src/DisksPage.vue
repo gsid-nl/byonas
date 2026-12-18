@@ -143,14 +143,16 @@ function useText(u: DiskUse): string {
     case 'swap':
       return 'Swap space'
     default:
-      return `${u.name} filesystem, not mounted`
+      // A partition nothing uses, such as the swap that TrueNAS mirrored
+      // over its data disks (linux_raid_member) next to the pool.
+      return `${u.device}: ${FS_WORDS[u.name] ?? `a ${u.name} file system`}, not in use`
   }
 }
 
 const FS_WORDS: Record<string, string> = {
   LVM2_member: 'an LVM volume group member',
   crypto_LUKS: 'an encrypted volume (LUKS)',
-  linux_raid_member: 'a member of a RAID array that is not running',
+  linux_raid_member: 'a member of a RAID array that is not running (TrueNAS kept its swap in one)',
   vfat: 'a FAT file system (an EFI boot partition of another system?)',
 }
 
