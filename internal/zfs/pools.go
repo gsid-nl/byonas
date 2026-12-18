@@ -93,6 +93,21 @@ func StopRemove(ctx context.Context, pool string) error {
 	return err
 }
 
+// LabelClear takes the ZFS label off a disk that left its pool: a detach
+// and the end of a removal leave one behind (txg 0) that still names the
+// pool. Without -f, zpool refuses a disk that a pool still uses.
+func LabelClear(ctx context.Context, device string) error {
+	_, err := run(ctx, "zpool", "labelclear", "--", device)
+	return err
+}
+
+// WaitRemove waits until the removal that runs in pool has finished or
+// was stopped.
+func WaitRemove(ctx context.Context, pool string) error {
+	_, err := run(ctx, "zpool", "wait", "-t", "remove", "--", pool)
+	return err
+}
+
 // Detach takes a disk, named by its guid, out of a mirror; the mirror goes
 // on with the other disks. zpool refuses the last disk with data.
 func Detach(ctx context.Context, pool, device string) error {

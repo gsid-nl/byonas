@@ -82,6 +82,32 @@ func TestRemove(t *testing.T) {
 	}
 }
 
+// TestRemoveClearsLabels: a disk that left keeps a label naming the pool,
+// which byonasd clears: at once after a detach, after the data moved for a
+// group that is evacuated.
+func TestRemoveClearsLabels(t *testing.T) {
+	for _, c := range []struct {
+		guid string
+		did  []string
+	}{
+		{"g1", []string{"detach tank g1", "labelclear /dev/sda1"}},
+		{"m0", []string{"remove tank m0", "wait remove tank", "labelclear /dev/sda1", "labelclear /dev/sdb1"}},
+	} {
+		a, f := actions()
+		f.pools = removePools()
+		f.pools[0].Vdevs[0].Children[0].Path = "/dev/sda1"
+		f.pools[0].Vdevs[0].Children[1].Path = "/dev/sdb1"
+		raw, _ := json.Marshal(RemoveArgs{Pool: "tank", GUID: c.guid})
+		if _, err := a.HandleRemove(context.Background(), raw); err != nil {
+			t.Fatal(err)
+		}
+		a.labels.Wait()
+		if !slices.Equal(f.did, c.did) {
+			t.Errorf("%s: did %q, want %q", c.guid, f.did, c.did)
+		}
+	}
+}
+
 func TestRemoveOutOfSpace(t *testing.T) {
 	a, f := actions()
 	f.pools = removePools()

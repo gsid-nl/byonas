@@ -41,6 +41,8 @@ type ZFS interface {
 	Remove(ctx context.Context, pool, device string) error
 	StopRemove(ctx context.Context, pool string) error
 	Detach(ctx context.Context, pool, device string) error
+	LabelClear(ctx context.Context, device string) error
+	WaitRemove(ctx context.Context, pool string) error
 	Offline(ctx context.Context, pool, device string) error
 	Online(ctx context.Context, pool, device string) error
 	Clear(ctx context.Context, pool string) error
@@ -91,6 +93,10 @@ func (system) Detach(ctx context.Context, pool, device string) error {
 	return zfs.Detach(ctx, pool, device)
 }
 func (system) Clear(ctx context.Context, pool string) error { return zfs.Clear(ctx, pool) }
+func (system) LabelClear(ctx context.Context, device string) error {
+	return zfs.LabelClear(ctx, device)
+}
+func (system) WaitRemove(ctx context.Context, pool string) error { return zfs.WaitRemove(ctx, pool) }
 func (system) Expand(ctx context.Context, pool string, devices []string) error {
 	return zfs.Expand(ctx, pool, devices)
 }
@@ -121,6 +127,8 @@ type Actions struct {
 	mu        sync.Mutex
 	clearing  map[string]bool
 	clearWait time.Duration
+	// labels runs the label clearing that waits for a removal to finish.
+	labels sync.WaitGroup
 }
 
 // New returns Actions backed by the zpool and zfs commands.

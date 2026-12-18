@@ -138,13 +138,47 @@ func (a *Actions) HandleRemove(ctx context.Context, raw json.RawMessage) (any, e
 		return nil, err
 	}
 	// Seen need not know these disks any more: they are free.
-	if a.Seen != nil {
-		for _, d := range leaves(v) {
+	var paths []string
+	for _, d := range leaves(v) {
+		if a.Seen != nil {
 			a.Seen.Forget(d.GUID)
+		}
+		if d.Path != "" {
+			paths = append(paths, d.Path)
 		}
 	}
 	a.Log.Info("taken out of pool", "pool", p.Name, "how", how, "vdev", v.Name, "guid", args.GUID)
+	// What is taken out still carries a label that names the pool, so Disks
+	// would not offer it: clear it once it has left, at once or when ZFS has
+	// moved its data. Stopped, the group stays in the pool, and zpool
+	// refuses to clear the label of a disk that is in use.
+	if len(paths) > 0 {
+		if how == howEvacuate {
+			a.labels.Add(1)
+			go func() {
+				defer a.labels.Done()
+				ctx := context.Background()
+				if err := a.ZFS.WaitRemove(ctx, p.Name); err != nil {
+					a.Log.Warn("waiting for the removal failed; Erase on Disks frees its disks", "pool", p.Name, "err", err)
+					return
+				}
+				a.clearLabels(ctx, paths)
+			}()
+		} else {
+			a.clearLabels(ctx, paths)
+		}
+	}
 	return map[string]string{"how": how}, nil
+}
+
+// clearLabels takes the ZFS label off disks that left their pool. A failure
+// only leaves the disk for Erase on Disks.
+func (a *Actions) clearLabels(ctx context.Context, paths []string) {
+	for _, p := range paths {
+		if err := a.ZFS.LabelClear(ctx, p); err != nil {
+			a.Log.Warn("label not cleared; Erase on Disks frees the disk", "device", p, "err", err)
+		}
+	}
 }
 
 func leaves(v zfs.Vdev) []zfs.Vdev {

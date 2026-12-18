@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gsid-nl/byonas/internal/rpc"
@@ -17,6 +18,7 @@ import (
 // fakeZFS has pool tank with tank/media and a volume tank/vol, and the
 // snapshot tank/media@one. It records every change asked of it.
 type fakeZFS struct {
+	mu    sync.Mutex // for what a goroutine of the actions adds to did
 	did   []string
 	pools []zfs.Pool // tank when nil
 	// hang, when set, keeps Clear waiting until it is closed; Clear
@@ -60,6 +62,18 @@ func (f *fakeZFS) StopRemove(_ context.Context, pool string) error {
 }
 func (f *fakeZFS) Detach(_ context.Context, pool, device string) error {
 	f.did = append(f.did, fmt.Sprintf("detach %s %s", pool, device))
+	return nil
+}
+func (f *fakeZFS) LabelClear(_ context.Context, device string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.did = append(f.did, "labelclear "+device)
+	return nil
+}
+func (f *fakeZFS) WaitRemove(_ context.Context, pool string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.did = append(f.did, "wait remove "+pool)
 	return nil
 }
 func (f *fakeZFS) Expand(_ context.Context, pool string, devices []string) error {
