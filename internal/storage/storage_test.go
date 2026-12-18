@@ -54,6 +54,14 @@ func (f *fakeZFS) Remove(_ context.Context, pool, device string) error {
 	f.did = append(f.did, fmt.Sprintf("remove %s %s", pool, device))
 	return f.removeErr
 }
+func (f *fakeZFS) StopRemove(_ context.Context, pool string) error {
+	f.did = append(f.did, "stop remove "+pool)
+	return nil
+}
+func (f *fakeZFS) Detach(_ context.Context, pool, device string) error {
+	f.did = append(f.did, fmt.Sprintf("detach %s %s", pool, device))
+	return nil
+}
 func (f *fakeZFS) Offline(_ context.Context, pool, device string) error {
 	f.did = append(f.did, fmt.Sprintf("offline %s %s", pool, device))
 	return f.offlineErr

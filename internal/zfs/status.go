@@ -42,14 +42,32 @@ type Vdev struct {
 	// ReplaceSize is how large a disk that replaces this one must be at
 	// least, in bytes.
 	ReplaceSize uint64 `json:"replace_size,omitempty"`
-	Children    []Vdev `json:"children,omitempty"`
+	// Alloc is what a top-level group or disk holds, in bytes: what ZFS
+	// copies elsewhere when it is removed.
+	Alloc uint64 `json:"alloc,omitempty"`
+	// Removing: ZFS is copying its data to the rest of the pool, after
+	// which it leaves the pool (zpool remove).
+	Removing bool   `json:"removing,omitempty"`
+	Children []Vdev `json:"children,omitempty"`
+}
+
+// Removal is the last removal of a group or disk from a pool, as zpool
+// remove does it: copying its data to the rest of the pool first.
+type Removal struct {
+	State  string `json:"state"` // SCANNING, FINISHED or CANCELED
+	Start  int64  `json:"start"` // unix seconds
+	End    int64  `json:"end"`   // unix seconds, 0 while running
+	ToCopy uint64 `json:"to_copy"`
+	Copied uint64 `json:"copied"`
 }
 
 // Status is the part of `zpool status` byonas uses.
 type Status struct {
 	Errors uint64 `json:"errors"` // permanent data errors
 	Scan   *Scan  `json:"scan,omitempty"`
-	Vdevs  []Vdev `json:"vdevs"`
+	// Removal is the last zpool remove that copied data, nil when none did.
+	Removal *Removal `json:"removal,omitempty"`
+	Vdevs   []Vdev   `json:"vdevs"`
 	// Layout is what the pool is made of and how many disks may fail, in
 	// words; see Layout.
 	Layout string `json:"layout"`
@@ -77,6 +95,8 @@ type rawVdev struct {
 	Path     string          `json:"path"`
 	GUID     uint64          `json:"guid"`
 	RepSize  uint64          `json:"rep_dev_size"`
+	Alloc    uint64          `json:"alloc_space"`
+	Removing int             `json:"removing"`
 	Vdevs    json.RawMessage `json:"vdevs"`
 }
 
@@ -101,6 +121,13 @@ type rawPool struct {
 		Issued    uint64 `json:"issued"`
 		PassStart int64  `json:"pass_start"`
 	} `json:"scan_stats"`
+	Removal *struct {
+		State  string `json:"state"`
+		Start  int64  `json:"start_time"`
+		End    int64  `json:"end_time"`
+		ToCopy uint64 `json:"to_copy"`
+		Copied uint64 `json:"copied"`
+	} `json:"removal_stats"`
 }
 
 func parseStatus(out []byte) (map[string]Status, error) {
@@ -119,6 +146,9 @@ func parseStatus(out []byte) (map[string]Status, error) {
 				Examined: p.Scan.Examined, ToExamine: p.Scan.ToExamine, Errors: p.Scan.Errors,
 				Paused: p.Scan.Pause != 0, Issued: p.Scan.Issued, PassStart: p.Scan.PassStart,
 			}
+		}
+		if r := p.Removal; r != nil {
+			s.Removal = &Removal{State: r.State, Start: r.Start, End: r.End, ToCopy: r.ToCopy, Copied: r.Copied}
 		}
 		// vdevs holds one root vdev named after the pool; its children are
 		// the pool's top-level groups.
@@ -168,7 +198,7 @@ func vdevList(raw json.RawMessage) ([]Vdev, error) {
 			return nil, err
 		}
 		v := Vdev{Name: r.Name, Type: r.Type, State: r.State, Read: r.Read, Write: r.Write, Checksum: r.Checksum, Path: r.Path,
-			ReplaceSize: r.RepSize, Children: children}
+			ReplaceSize: r.RepSize, Alloc: r.Alloc, Removing: r.Removing != 0, Children: children}
 		if r.GUID != 0 {
 			v.GUID = strconv.FormatUint(r.GUID, 10)
 		}

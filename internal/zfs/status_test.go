@@ -111,3 +111,27 @@ func TestStatusDiskGone(t *testing.T) {
 		t.Errorf("suspended pool %+v", solo.Vdevs)
 	}
 }
+
+// rmtest in the dev VM: two mirrors of files, ZFS copying the second one's
+// data to the first before it leaves the pool (zpool remove).
+func TestStatusRemoving(t *testing.T) {
+	b, err := os.ReadFile("testdata/status-removing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := parseStatus(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := st["rmtest"]
+	want := Removal{State: "SCANNING", Start: 1797597229, ToCopy: 26448896, Copied: 39936}
+	if s.Removal == nil || *s.Removal != want {
+		t.Errorf("removal %+v", s.Removal)
+	}
+	if len(s.Vdevs) != 2 || s.Vdevs[0].Removing || !s.Vdevs[1].Removing || s.Vdevs[1].Name != "mirror-2" {
+		t.Fatalf("vdevs %+v", s.Vdevs)
+	}
+	if s.Vdevs[1].Alloc == 0 || s.Vdevs[1].Children[0].Alloc != 0 {
+		t.Errorf("alloc %d, of a disk %d", s.Vdevs[1].Alloc, s.Vdevs[1].Children[0].Alloc)
+	}
+}

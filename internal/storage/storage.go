@@ -39,6 +39,8 @@ type ZFS interface {
 	Attach(ctx context.Context, pool, target, device string) error
 	Replace(ctx context.Context, pool, old, device string) error
 	Remove(ctx context.Context, pool, device string) error
+	StopRemove(ctx context.Context, pool string) error
+	Detach(ctx context.Context, pool, device string) error
 	Offline(ctx context.Context, pool, device string) error
 	Online(ctx context.Context, pool, device string) error
 	Clear(ctx context.Context, pool string) error
@@ -81,6 +83,10 @@ func (system) Replace(ctx context.Context, pool, old, device string) error {
 }
 func (system) Remove(ctx context.Context, pool, device string) error {
 	return zfs.Remove(ctx, pool, device)
+}
+func (system) StopRemove(ctx context.Context, pool string) error { return zfs.StopRemove(ctx, pool) }
+func (system) Detach(ctx context.Context, pool, device string) error {
+	return zfs.Detach(ctx, pool, device)
 }
 func (system) Clear(ctx context.Context, pool string) error { return zfs.Clear(ctx, pool) }
 func (system) Offline(ctx context.Context, pool, device string) error {

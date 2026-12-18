@@ -1,4 +1,4 @@
-import type { Disk, Vdev } from './api'
+import type { Disk, Vdev, ZPool } from './api'
 
 // The disks of a pool as people know them: by kernel name while connected,
 // and by model and serial number always, so that the right one is pulled out.
@@ -116,3 +116,49 @@ export function copies(vdevs: Vdev[], guid?: string): boolean {
   const g = groups[groups.length - 1]
   return !!g && !['cache', 'logs', 'spares'].includes(g.type)
 }
+
+// withParent finds the disk or group with guid, and the group it is in
+// (undefined at the top of the pool).
+function withParent(vdevs: Vdev[], guid: string, parent?: Vdev): [Vdev, Vdev | undefined] | undefined {
+  for (const v of vdevs) {
+    if (v.guid === guid) return [v, parent]
+    const found = withParent(v.children ?? [], guid, v)
+    if (found) return found
+  }
+  return undefined
+}
+
+// How a disk or group can leave a pool, as byonasd decides it (it checks
+// again): detach (a disk out of a mirror), remove (a cache, log or spare at
+// once), evacuate (a data group or disk, after ZFS copied its data to the
+// rest of the pool), or undefined when it cannot.
+export type RemoveHow = 'detach' | 'remove' | 'evacuate'
+
+export function removeHow(pool: ZPool, guid?: string): RemoveHow | undefined {
+  if (!guid || pool.removal?.state === 'SCANNING' || pool.health === 'SUSPENDED') return undefined
+  const found = withParent(pool.vdevs, guid)
+  if (!found) return undefined
+  const [v, parent] = found
+  const leaf = !v.children?.length
+  const ptype = parent?.type ?? ''
+  if (ptype === 'replacing' || ptype === 'spare') return undefined
+  if (ptype === 'spares' && v.state === 'INUSE') return undefined
+  if (['cache', 'spares', 'logs'].includes(ptype)) return 'remove'
+  if (leaf && ptype === 'mirror') return parent!.children!.some((c) => c.guid !== v.guid && c.state === 'ONLINE') ? 'detach' : undefined
+  if (leaf ? ptype !== '' : v.type !== 'mirror') return undefined
+  const data = pool.vdevs.filter((d) => !['logs', 'cache', 'spares', 'special', 'dedup'].includes(d.type))
+  if (data.length < 2 || data.some((d) => d.children?.length && d.type !== 'mirror')) return undefined
+  return 'evacuate'
+}
+
+// siblings are the other disks of the mirror a disk is in.
+export function siblings(pool: ZPool, guid: string): Vdev[] {
+  const found = withParent(pool.vdevs, guid)
+  return found?.[1]?.children?.filter((c) => c.guid !== guid) ?? []
+}
+
+// parentName is the name of the group a disk or group is in, "" at the top.
+export const parentName = (pool: ZPool, guid: string) => withParent(pool.vdevs, guid)?.[1]?.name ?? ''
+
+// findVdev returns the disk or group with guid.
+export const findVdev = (pool: ZPool, guid: string) => withParent(pool.vdevs, guid)?.[0]

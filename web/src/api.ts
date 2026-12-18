@@ -37,7 +37,20 @@ export interface Vdev {
   guid?: string
   // How large a disk that replaces this one must be at least, in bytes.
   replace_size?: number
+  // What a top-level group or disk holds, in bytes.
+  alloc?: number
+  // ZFS is copying its data to the rest of the pool, after which it leaves.
+  removing?: boolean
   children?: Vdev[]
+}
+
+// The last removal of a group or disk that copied data (zpool remove).
+export interface Removal {
+  state: string // SCANNING, FINISHED or CANCELED
+  start: number
+  end: number
+  to_copy: number
+  copied: number
 }
 
 export interface ZPool {
@@ -48,6 +61,7 @@ export interface ZPool {
   health: string
   errors: number
   scan?: Scan
+  removal?: Removal
   vdevs: Vdev[]
   // What the pool is made of and how many disks may fail, in words.
   layout: string
@@ -327,6 +341,12 @@ export interface PoolSchedule {
 export const getPoolSchedules = () => request<PoolSchedule[]>('GET', '/api/pools/schedules')
 export const setPoolSchedule = (pool: string, kind: 'scrub' | 'trim', every: Every) =>
   request<void>('PUT', `/api/pools/${encodeURIComponent(pool)}/schedule`, { kind, every })
+// removeFromPool takes a disk or group out of a pool: out of a mirror
+// (detach), a cache, log or spare at once, or a data group after ZFS moved
+// its data elsewhere. stopRemoval stops that moving.
+export const removeFromPool = (pool: string, guid: string) =>
+  request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/remove`, { guid })
+export const stopRemoval = (pool: string) => request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/remove`, { stop: true })
 export const replaceDisk = (pool: string, old: string, disk: string, confirm: string) =>
   request<void>('POST', `/api/pools/${encodeURIComponent(pool)}/replace`, { old, disk, confirm })
 // offlineDisk is the first step of replacing a disk: zpool offline (a cache

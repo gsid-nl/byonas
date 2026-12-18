@@ -61,11 +61,27 @@ func Online(ctx context.Context, pool, device string) error {
 	return err
 }
 
-// Remove takes device out of a pool: here a cache or spare disk, named by
-// its guid, which zpool takes also when that disk is gone. A spare that
-// stands in for a failed disk cannot be removed.
+// Remove takes device out of a pool: a cache, log or spare disk, a log
+// mirror, or a top-level data group or disk, named by its guid, which
+// zpool takes also when that disk is gone. A data group's data is copied
+// to the rest of the pool first, which zpool status shows as removal_stats.
+// A spare that stands in for a failed disk cannot be removed.
 func Remove(ctx context.Context, pool, device string) error {
 	_, err := run(ctx, "zpool", "remove", "--", pool, device)
+	return err
+}
+
+// StopRemove stops the copying of a running Remove; the group stays in the
+// pool, and what was copied stays where it went.
+func StopRemove(ctx context.Context, pool string) error {
+	_, err := run(ctx, "zpool", "remove", "-s", "--", pool)
+	return err
+}
+
+// Detach takes a disk, named by its guid, out of a mirror; the mirror goes
+// on with the other disks. zpool refuses the last disk with data.
+func Detach(ctx context.Context, pool, device string) error {
+	_, err := run(ctx, "zpool", "detach", "--", pool, device)
 	return err
 }
 

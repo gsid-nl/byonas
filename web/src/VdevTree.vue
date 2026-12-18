@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Disk, Vdev } from './api'
-import { diskOf, gone, identity } from './pooldisks'
+import type { Disk, Vdev, ZPool } from './api'
+import { diskOf, gone, identity, removeHow } from './pooldisks'
 import { go } from './nav'
 import { Button } from '@/components/ui/button'
 import StateBadge from './components/StateBadge.vue'
@@ -10,8 +10,10 @@ import StateBadge from './components/StateBadge.vue'
 // people know it: its kernel name while connected, and its model and serial
 // number, so that the right one is pulled out; never only by the partuuid
 // or guid zpool has for it. A disk in trouble points to Disks, where it is
-// replaced.
-defineProps<{ vdevs: Vdev[]; depth?: number; disks?: Disk[] }>()
+// replaced. With the pool given, what can leave it offers Remove.
+const props = defineProps<{ vdevs: Vdev[]; depth?: number; disks?: Disk[]; pool?: ZPool }>()
+const emit = defineEmits<{ remove: [v: Vdev] }>()
+const removable = (v: Vdev) => !!props.pool && !!removeHow(props.pool, v.guid)
 
 const errors = (v: Vdev) => v.read_errors + v.write_errors + v.checksum_errors
 const groupName = (v: Vdev) => (['logs', 'cache', 'spares'].includes(v.type) ? v.type : v.name)
@@ -40,9 +42,13 @@ const trouble = (v: Vdev) => !v.children?.length && (gone(v) || errors(v) > 0)
         <span v-if="errors(v)" class="text-sm font-semibold text-bad">
           {{ v.read_errors }} read, {{ v.write_errors }} write, {{ v.checksum_errors }} checksum errors
         </span>
-        <Button v-if="trouble(v)" variant="ghost" size="sm" class="ml-auto" @click="go('disks')">Replace on Disks</Button>
+        <StateBadge v-if="v.removing" kind="warn">LEAVING</StateBadge>
+        <span class="ml-auto flex gap-1">
+          <Button v-if="trouble(v)" variant="ghost" size="sm" @click="go('disks')">Replace on Disks</Button>
+          <Button v-if="removable(v)" variant="ghost" size="sm" @click="emit('remove', v)">Remove…</Button>
+        </span>
       </span>
-      <VdevTree v-if="v.children?.length" :vdevs="v.children" :depth="(depth ?? 0) + 1" :disks="disks" />
+      <VdevTree v-if="v.children?.length" :vdevs="v.children" :depth="(depth ?? 0) + 1" :disks="disks" :pool="pool" @remove="(c) => emit('remove', c)" />
     </li>
   </ul>
 </template>

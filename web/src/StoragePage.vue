@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { clearPool, getDisks, getPools, getPoolSchedules, scrub, Unauthorized, type Disk, type PoolSchedule as Schedule, type Scan, type Vdev, type ZPool } from './api'
+import { clearPool, getDisks, getPools, getPoolSchedules, scrub, stopRemoval, Unauthorized, type Disk, type PoolSchedule as Schedule, type Scan, type Vdev, type ZPool } from './api'
 import { ago, bytes, duration } from './format'
-import { diskOf, identity, leaves, troubled } from './pooldisks'
+import { diskOf, findVdev, identity, leaves, troubled } from './pooldisks'
 import { CircleCheck, Plus } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -15,6 +15,7 @@ import VdevTree from './VdevTree.vue'
 import PoolCreate from './PoolCreate.vue'
 import PoolGrow from './PoolGrow.vue'
 import PoolSchedule from './PoolSchedule.vue'
+import PoolRemove from './PoolRemove.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
 import { useTab } from './nav'
@@ -32,6 +33,8 @@ const error = ref('')
 const busy = ref('')
 const creating = ref(false)
 const growing = ref('')
+// The disk or group being taken out of a pool, chosen in its tree.
+const removing = ref<{ pool: string; guid: string } | null>(null)
 // The pool a zpool clear runs for, and what it said.
 const clearing = ref('')
 const cleared = ref<Record<string, string>>({})
@@ -78,6 +81,35 @@ async function clear(pool: ZPool) {
   } finally {
     clearing.value = ''
   }
+}
+
+// The group or disk that is leaving its pool: ZFS copies its data to the
+// rest of the pool first.
+const leaving = (p: ZPool) => (p.removal?.state === 'SCANNING' ? p.removal : undefined)
+function removalText(p: ZPool): string {
+  const r = p.removal!
+  const v = p.vdevs.find((x) => x.removing)
+  const pct = r.to_copy ? Math.min(100, Math.floor((r.copied * 100) / r.to_copy)) : 0
+  const spent = Date.now() / 1000 - r.start
+  const togo = spent >= 30 && r.copied && r.copied < r.to_copy ? `, about ${duration(((r.to_copy - r.copied) * spent) / r.copied)} to go` : ''
+  return `Moving the data off ${v?.name ?? 'a group'} before it leaves the pool: ${pct}% done${togo}.`
+}
+async function stopLeaving(pool: ZPool) {
+  busy.value = pool.name
+  error.value = ''
+  try {
+    await stopRemoval(pool.name)
+    await load()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+  }
+}
+const removingIn = (p: ZPool) => (removing.value?.pool === p.name ? findVdev(p, removing.value.guid) : undefined)
+function removed() {
+  removing.value = null
+  changed()
 }
 
 const running = (s?: Scan) => s?.state === 'SCANNING'
@@ -236,6 +268,11 @@ onMounted(() => {
             </Button>
           </div>
 
+          <div v-if="leaving(p)" class="flex flex-wrap items-center justify-between gap-3">
+            <span>{{ removalText(p) }}</span>
+            <Button variant="outline" size="sm" :disabled="busy === p.name" @click="stopLeaving(p)">Stop</Button>
+          </div>
+
           <div v-if="scheduleOf(p)" class="grid gap-2">
             <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Schedule</h3>
             <PoolSchedule :schedule="scheduleOf(p)!" @changed="loadSchedules" @unauthorized="emit('unauthorized')" />
@@ -243,7 +280,17 @@ onMounted(() => {
 
           <div class="grid gap-2">
             <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Made of</h3>
-            <VdevTree :vdevs="p.vdevs" :disks="disks" />
+            <VdevTree :vdevs="p.vdevs" :disks="disks" :pool="p" @remove="(v) => (removing = { pool: p.name, guid: v.guid! })" />
+            <PoolRemove
+              v-if="removingIn(p)"
+              :key="removing!.guid"
+              :pool="p"
+              :vdev="removingIn(p)!"
+              :disks="disks"
+              @done="removed"
+              @cancel="removing = null"
+              @unauthorized="emit('unauthorized')"
+            />
           </div>
         </CardContent>
       </Card>
