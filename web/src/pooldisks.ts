@@ -3,11 +3,15 @@ import type { Disk, Vdev } from './api'
 // The disks of a pool as people know them: by kernel name while connected,
 // and by model and serial number always, so that the right one is pulled out.
 
-// diskOf finds the disk a leaf sits on: zpool names it by its stable id
-// (ata-..., nvme-..., with -partN when it is a partition) or by its kernel
-// name (sda, sda1). Undefined when the disk is not connected.
+// diskOf finds the disk a leaf sits on: by the guid byonasd found on the
+// disk, whatever path zpool knows it by (a pool TrueNAS made uses
+// by-partuuid, which says nothing about the disk); else by its stable id
+// (ata-..., nvme-..., with -partN when it is a partition) or kernel name
+// (sda, sda1). Undefined when the disk is not connected.
 export function diskOf(v: Vdev, disks?: Disk[]): Disk | undefined {
   if (v.children?.length) return undefined
+  const byGuid = v.guid && disks?.find((d) => d.used_by.some((u) => u.guid === v.guid))
+  if (byGuid) return byGuid
   const base = (v.path ?? v.name).split('/').pop() ?? ''
   const id = base.replace(/-part\d+$/, '')
   return disks?.find((d) => d.id === id || d.name === base || d.used_by.some((u) => u.device === base))

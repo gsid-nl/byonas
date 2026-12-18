@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { clearPool, getDisks, getPools, scrub, Unauthorized, type Disk, type Scan, type Vdev, type ZPool } from './api'
 import { ago, bytes, duration } from './format'
-import { diskOf, identity, leaves, replaceable, troubled } from './pooldisks'
+import { diskOf, identity, leaves, troubled } from './pooldisks'
 import { CircleCheck, Plus } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,7 +14,6 @@ import DatasetsPanel from './DatasetsPanel.vue'
 import VdevTree from './VdevTree.vue'
 import PoolCreate from './PoolCreate.vue'
 import PoolGrow from './PoolGrow.vue'
-import PoolReplace from './PoolReplace.vue'
 import { useLive } from './live'
 import SubTabs from './SubTabs.vue'
 import { useTab } from './nav'
@@ -31,8 +30,6 @@ const error = ref('')
 const busy = ref('')
 const creating = ref(false)
 const growing = ref('')
-// The disk being replaced: its pool and guid.
-const replacing = ref<{ pool: string; guid: string } | null>(null)
 // The pool a zpool clear runs for, and what it said.
 const clearing = ref('')
 const cleared = ref<Record<string, string>>({})
@@ -116,17 +113,10 @@ function loadDisks() {
 function changed() {
   creating.value = false
   growing.value = ''
-  replacing.value = null
   load()
   loadDisks()
 }
 
-function startReplace(p: ZPool, v: Vdev) {
-  growing.value = ''
-  replacing.value = { pool: p.name, guid: v.guid ?? '' }
-}
-
-const guids = (p: ZPool) => (p.health === 'SUSPENDED' ? [] : replaceable(p.vdevs).flatMap((v) => (v.guid ? [v.guid] : [])))
 // The disks of a SUSPENDED pool, each connected or not: ZFS itself may
 // still call a disk that is gone ONLINE.
 const members = (p: ZPool) => leaves(p.vdevs).filter((v) => v.type === 'disk')
@@ -176,20 +166,10 @@ onMounted(loadDisks)
           </CardTitle>
           <CardAction class="flex items-center gap-3">
             <span class="text-sm whitespace-nowrap text-muted-foreground">{{ bytes(p.free) }} free</span>
-            <Button v-if="growing !== p.name" variant="outline" size="sm" @click="(growing = p.name), (replacing = null)"><Plus />Add disks</Button>
+            <Button v-if="growing !== p.name" variant="outline" size="sm" @click="growing = p.name"><Plus />Add disks</Button>
           </CardAction>
         </CardHeader>
         <PoolGrow v-if="growing === p.name" :pool="p" :disks="disks" @done="changed" @cancel="growing = ''" @unauthorized="emit('unauthorized')" />
-        <PoolReplace
-          v-if="replacing?.pool === p.name"
-          :key="replacing.guid"
-          :pool="p"
-          :disks="disks"
-          :old="replacing.guid"
-          @done="changed"
-          @cancel="replacing = null"
-          @unauthorized="emit('unauthorized')"
-        />
         <CardContent class="grid gap-4 pt-4">
           <UsageBar :label="p.name" :percent="usedPercent(p)" :size="p.size" />
           <p v-if="p.layout">{{ p.layout }}</p>
@@ -241,7 +221,7 @@ onMounted(loadDisks)
 
           <div class="grid gap-2">
             <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Made of</h3>
-            <VdevTree :vdevs="p.vdevs" :disks="disks" :replace="guids(p)" @replace="(v) => startReplace(p, v)" />
+            <VdevTree :vdevs="p.vdevs" :disks="disks" />
           </div>
         </CardContent>
       </Card>

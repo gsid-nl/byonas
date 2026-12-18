@@ -2,29 +2,28 @@
 import { computed, ref, watch } from 'vue'
 import { replaceDisk, Unauthorized, type Disk, type Vdev, type ZPool } from './api'
 import { bytes } from './format'
-import { diskOf, gone, identity, replaceable, roleOf, spareNeeds } from './pooldisks'
+import { gone, identity, replaceable, roleOf, spareNeeds } from './pooldisks'
 import HelpForm from './HelpForm.vue'
 import DiskPicker from './DiskPicker.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { NativeSelect } from '@/components/ui/native-select'
 import FormField from './components/FormField.vue'
 import LogView from './components/LogView.vue'
 
-// Replacing a disk of a pool: one that failed, or one that is to go (SMART
-// warnings, or a bigger one). ZFS copies onto the new disk what belongs
-// there (a resilver); the pool stays in use meanwhile. A cache or spare disk
-// has nothing to copy: the new one is added and the old one removed.
+// Replacing one disk of a pool, from its card on Disks: one that failed, or
+// one that is to go (SMART warnings, or a bigger one). ZFS copies onto the
+// new disk what belongs there (a resilver); the pool stays in use meanwhile.
+// A cache or spare disk has nothing to copy: the new one is added and the
+// old one removed. old is the guid of the disk to replace.
 const props = defineProps<{ pool: ZPool; disks: Disk[]; old: string }>()
 const emit = defineEmits<{ done: []; cancel: []; unauthorized: [] }>()
 
-const candidates = computed(() => replaceable(props.pool.vdevs))
-const oldGuid = ref(props.old)
-const leaf = computed<Vdev | undefined>(() => candidates.value.find((v) => v.guid === oldGuid.value))
-const role = computed(() => roleOf(props.pool.vdevs, oldGuid.value))
+const leaf = computed<Vdev | undefined>(() => replaceable(props.pool.vdevs).find((v) => v.guid === props.old))
+const role = computed(() => roleOf(props.pool.vdevs, props.old))
 // A read cache of any size will do; a spare must be able to stand in for
 // every disk of the pool.
 const need = computed(() => (role.value === 'cache' ? 0 : role.value === 'spare' ? spareNeeds(props.pool.vdevs) : (leaf.value?.replace_size ?? 0)))
+const who = computed(() => (leaf.value ? identity(leaf.value, props.disks) : ''))
 
 const free = computed(() => props.disks.filter((d) => !d.used_by.length))
 const fits = computed(() => free.value.filter((d) => d.size >= need.value))
@@ -34,14 +33,8 @@ const chosen = ref<string[]>([])
 const typed = ref('')
 const busy = ref(false)
 const error = ref('')
-watch(oldGuid, () => (chosen.value = chosen.value.filter((n) => fits.value.some((d) => d.name === n))))
+watch(fits, () => (chosen.value = chosen.value.filter((n) => fits.value.some((d) => d.name === n))))
 watch(chosen, () => (typed.value = ''))
-
-const label = (v: Vdev) => {
-  const d = diskOf(v, props.disks)
-  const name = d ? d.name : v.name === v.guid ? (v.path?.split('/').pop() ?? v.name) : v.name
-  return [name, identity(v, props.disks), v.state].filter(Boolean).join(', ')
-}
 
 async function apply() {
   if (!leaf.value?.guid) return
@@ -60,7 +53,7 @@ async function apply() {
 </script>
 
 <template>
-  <form class="border-b bg-muted/30 p-4" @submit.prevent="apply">
+  <form class="grid gap-3 rounded-lg border border-bad/40 p-4" @submit.prevent="apply">
     <HelpForm>
       <template #intro>
         <template v-if="role === 'cache'">
@@ -80,21 +73,17 @@ async function apply() {
         </template>
       </template>
 
-      <FormField label="Disk to replace">
-        <NativeSelect v-model="oldGuid" class="w-full">
-          <option v-for="v in candidates" :key="v.guid" :value="v.guid">{{ label(v) }}</option>
-        </NativeSelect>
-      </FormField>
-      <p v-if="leaf && role !== 'data'" class="text-sm">
-        Once it is removed, you can take the old disk out<template v-if="identity(leaf, disks)"> ({{ identity(leaf, disks) }})</template>. To use it
-        again in this NAS, erase it on Disks first: ZFS leaves its label on it.
+      <p v-if="!leaf" class="text-sm">This disk cannot be replaced now: it is being replaced already, or it is a spare standing in for a failed disk.</p>
+      <p v-else-if="role !== 'data'" class="text-sm">
+        Once it is removed, you can take the old disk out<template v-if="who"> ({{ who }})</template>. To use it again in this NAS, erase it here on Disks
+        first: ZFS leaves its label on it.
       </p>
-      <p v-else-if="leaf && gone(leaf)" class="text-sm">
-        This disk is not working. <template v-if="identity(leaf, disks)">Take out the one with {{ identity(leaf, disks) }}, if it is still in.</template>
+      <p v-else-if="gone(leaf)" class="text-sm">
+        This disk is not working. <template v-if="who">Take out the one with {{ who }}, if it is still in.</template>
       </p>
-      <p v-else-if="leaf" class="text-sm">
+      <p v-else class="text-sm">
         Leave this disk connected until the resilver is done: ZFS copies from it, so the pool keeps its redundancy meanwhile. Then it is free, and you can take
-        it out<template v-if="identity(leaf, disks)"> ({{ identity(leaf, disks) }})</template>.
+        it out<template v-if="who"> ({{ who }})</template>.
       </p>
 
       <DiskPicker v-model="chosen" :disks="fits" :max="1" />

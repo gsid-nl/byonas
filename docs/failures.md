@@ -11,11 +11,14 @@ may use `sudo`.
 ## A disk fails
 
 **In a mirror or RAID-Z.** Shares and apps go on. The overview says the pool is DEGRADED, and a mail
-goes out when mail is set up. On Storage, the pool names the disk by model and serial number, so you
-pull out the right one. Check the cable first: when the disk comes back, ZFS brings it up to date by
-itself, and Clear errors makes it forget the errors it counted.
+goes out when mail is set up. Disks shows the disk with its maker, model and serial number, so you
+pull out the right one; a disk that is gone gets a card of its own there, Missing disk, with the
+model and serial number when the name ZFS has for it holds them (by-id names do, the by-partuuid
+names of a pool TrueNAS made do not: then it is the disk that is not among the others). Check the
+cable first: when the disk comes back, ZFS brings it up to date by itself, and Clear errors on
+Storage makes it forget the errors it counted.
 
-Is the disk really dead, connect a new one and press Replace next to the old one on Storage. Choose
+Is the disk really dead, connect a new one and press Replace on the old disk's card on Disks. Choose
 the new disk (byonas only offers free disks that are large enough) and type its name to confirm.
 ZFS copies onto it what belongs there, a resilver, and the pool shows how far it is and how long it
 still takes. The same button replaces a disk that still works, such as one with SMART warnings or

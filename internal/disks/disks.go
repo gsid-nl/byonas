@@ -57,6 +57,11 @@ type Use struct {
 	// Imported is false for a disk of a pool that is not imported.
 	Imported bool   `json:"imported,omitempty"`
 	Device   string `json:"device"` // the partition (or the disk) in use
+	// GUID is the vdev in an imported pool that this device is, as
+	// pools.list gives it: what pools.replace takes, and how the panel finds
+	// a pool's disk whatever path zpool knows it by (by-partuuid, as TrueNAS
+	// makes pools, says nothing about the disk).
+	GUID string `json:"guid,omitempty"`
 }
 
 // virtual are block devices that are not disks: ZFS volumes, compressed
@@ -168,10 +173,10 @@ func addUses(d *Disk, b rawBlock, device string) {
 }
 
 // addPoolRoles fills in, for disks in imported pools, which part of the
-// pool they are (mirror-0, cache, ...). paths maps a vdev's device path,
+// pool they are (mirror-0, cache, ...) and the guid of their vdev. paths maps a vdev's device path,
 // resolved to /dev/<name>, to the pool and role.
 func addPoolRoles(disks []Disk, pools []zfs.Pool, resolve func(string) string) {
-	type place struct{ pool, role string }
+	type place struct{ pool, role, guid string }
 	where := map[string]place{} // by partition or disk name
 	for _, p := range pools {
 		for _, top := range p.Vdevs {
@@ -179,7 +184,7 @@ func addPoolRoles(disks []Disk, pools []zfs.Pool, resolve func(string) string) {
 			walk = func(v zfs.Vdev, role string) {
 				if len(v.Children) == 0 {
 					if v.Path != "" {
-						where[filepath.Base(resolve(v.Path))] = place{p.Name, role}
+						where[filepath.Base(resolve(v.Path))] = place{p.Name, role, v.GUID}
 					}
 					return
 				}
@@ -203,6 +208,7 @@ func addPoolRoles(disks []Disk, pools []zfs.Pool, resolve func(string) string) {
 				disks[i].UsedBy[j].Name = pl.pool
 				disks[i].UsedBy[j].Role = pl.role
 				disks[i].UsedBy[j].Imported = true
+				disks[i].UsedBy[j].GUID = pl.guid
 			}
 		}
 	}

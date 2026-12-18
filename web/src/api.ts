@@ -374,6 +374,8 @@ export interface DiskUse {
   role?: string
   imported?: boolean
   device: string
+  // The vdev in an imported pool this device is: what pools.replace takes.
+  guid?: string
 }
 
 export interface SelfTest {

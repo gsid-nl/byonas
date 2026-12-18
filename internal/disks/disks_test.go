@@ -33,17 +33,18 @@ func TestParseLsblk(t *testing.T) {
 	}
 	pools := []zfs.Pool{{Name: "tank", Status: zfs.Status{Vdevs: []zfs.Vdev{
 		{Name: "mirror-0", Type: "mirror", Children: []zfs.Vdev{
-			{Name: "a", Type: "disk", Path: "/dev/disk/by-id/ata-QEMU_HARDDISK_BYOSATA1-part1"},
-			{Name: "b", Type: "disk", Path: "/dev/disk/by-id/ata-QEMU_HARDDISK_BYOSATA2-part1"},
+			{Name: "a", Type: "disk", Path: "/dev/disk/by-id/ata-QEMU_HARDDISK_BYOSATA1-part1", GUID: "11"},
+			// As TrueNAS makes pools: by partuuid, which names no disk.
+			{Name: "b", Type: "disk", Path: "/dev/disk/by-partuuid/5b1e0c7a-93d4-4b8e-a0f1-2c6d8e9f0a1b", GUID: "22"},
 		}},
 		{Name: "cache", Type: "cache", Children: []zfs.Vdev{
-			{Name: "c", Type: "disk", Path: "/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_BYONVME1-part1"},
+			{Name: "c", Type: "disk", Path: "/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_BYONVME1-part1", GUID: "33"},
 		}},
 	}}}}
 	links := map[string]string{
-		"/dev/disk/by-id/ata-QEMU_HARDDISK_BYOSATA1-part1":   "/dev/sda1",
-		"/dev/disk/by-id/ata-QEMU_HARDDISK_BYOSATA2-part1":   "/dev/sdb1",
-		"/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_BYONVME1-part1": "/dev/nvme0n1p1",
+		"/dev/disk/by-id/ata-QEMU_HARDDISK_BYOSATA1-part1":           "/dev/sda1",
+		"/dev/disk/by-partuuid/5b1e0c7a-93d4-4b8e-a0f1-2c6d8e9f0a1b": "/dev/sdb1",
+		"/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_BYONVME1-part1":         "/dev/nvme0n1p1",
 	}
 	addPoolRoles(disks, pools, func(p string) string { return links[p] })
 
@@ -61,6 +62,16 @@ func TestParseLsblk(t *testing.T) {
 		if got := uses(d); got != want[d.Name] {
 			t.Errorf("%s: used by %q, want %q", d.Name, got, want[d.Name])
 		}
+	}
+	guids := map[string]string{}
+	for _, d := range disks {
+		guids[d.Name] = ""
+		for _, u := range d.UsedBy {
+			guids[d.Name] += u.GUID
+		}
+	}
+	if want := map[string]string{"sda": "11", "sdb": "22", "nvme0n1": "33", "nvme1n1": "", "vda": ""}; fmt.Sprint(guids) != fmt.Sprint(want) {
+		t.Errorf("guids %v, want %v", guids, want)
 	}
 	if d := disks[2]; d.Name != "sda" || d.ID != "ata-QEMU_HARDDISK_BYOSATA1" || d.Transport != "sata" || !d.Rotational || d.Size != 2<<30 || d.Serial != "BYOSATA1" {
 		t.Errorf("sda: %+v", d)
